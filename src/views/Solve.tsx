@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { BrainCircuit, Camera, Copy, FileText, ImagePlus, Loader2, MessageSquarePlus, Mic, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
 import { api, type SourceText } from '../lib/api';
-import { ACCEPT, extractFile, imageToDataUrl, isImage } from '../lib/extract';
+import { ai, isConnectionLoss, requireAi } from '../lib/ai/router';
+import { ACCEPT, imageToDataUrl, isImage } from '../lib/extract';
+import { extractTextFromMedia } from '../lib/ocr';
 import { startRecording, toWavBase64, type Recorder } from '../lib/audio';
 import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
+import { PHOTOS_READY, takePhotos } from '../state/photos';
 import { remove, update, upsert, useWorkspace } from '../state/store';
-import { aiProvider, formatDate, programmeTitle } from '../state/helpers';
+import { formatDate, programmeTitle } from '../state/helpers';
 import { Markdown } from '../ui/Markdown';
 import { Button, FileButton, Select, Textarea, cx, useUi } from '../ui/kit';
 
@@ -63,7 +66,7 @@ export default function SolveView() {
           const dataUrl = await imageToDataUrl(f);
           setPending((p) => ({ ...p, images: [...p.images, { name: f.name || 'photo.jpg', dataUrl }].slice(0, 6) }));
         } else {
-          const ex = await extractFile(f);
+          const ex = await extractTextFromMedia(f);
           if (!ex.text.trim()) throw new Error(`No text could be read from ${f.name}.`);
           setPending((p) => ({ ...p, documents: [...p.documents, { id: uid('d'), name: f.name, title: f.name, text: ex.text.slice(0, 60_000) }] }));
         }
@@ -75,6 +78,19 @@ export default function SolveView() {
     }
   };
 
+  // Photos taken with the camera button of another screen.
+  const addPhotos = useRef(addFiles);
+  addPhotos.current = addFiles;
+  useEffect(() => {
+    const take = () => {
+      const photos = takePhotos();
+      if (photos.length) void addPhotos.current(photos);
+    };
+    take();
+    window.addEventListener(PHOTOS_READY, take);
+    return () => window.removeEventListener(PHOTOS_READY, take);
+  }, []);
+
   const toggleVoice = async () => {
     if (recorder) {
       const r = recorder;
@@ -83,7 +99,7 @@ export default function SolveView() {
       try {
         const blob = await r.stop();
         const { base64 } = await toWavBase64(blob);
-        const res = await api.transcribe(base64, aiProvider());
+        const res = await ai.transcribe(base64);
         if (!res.text.trim()) throw new Error('Nothing was heard in the recording.');
         setText((t) => (t ? `${t}\n${res.text}` : res.text));
         setPending((p) => ({ ...p, voice: [...p.voice, `Voice note (${seconds}s)`] }));
@@ -95,7 +111,7 @@ export default function SolveView() {
       return;
     }
     try {
-      aiProvider();
+      await requireAi();
       setRecorder(await startRecording());
     } catch (err) {
       toast((err as Error).message || 'Microphone access was refused.', 'bad');
@@ -105,12 +121,14 @@ export default function SolveView() {
   const send = async () => {
     const body = text.trim();
     if (!body && !pending.images.length && !pending.documents.length) return;
-    let provider;
     try {
-      provider = aiProvider();
+      await requireAi();
     } catch (err) {
-      toast((err as Error).message, 'bad');
-      return;
+      // Offline without a model, matching library passages are shown instead.
+      if (!isConnectionLoss(err)) {
+        toast((err as Error).message, 'bad');
+        return;
+      }
     }
     const t = now();
     const userMsg: ChatMessage = {
@@ -133,8 +151,8 @@ export default function SolveView() {
     const context = unit ? `${programmeTitle(ws, unit)} — ${unitLabel(unit)} (Year ${unit.year})` : '';
     let reply: ChatMessage;
     try {
-      const res = await api.solve({ mode, text: body, history, images: sent.images.map((i) => i.dataUrl), documents: sent.documents.map(({ id, title, text: tx }) => ({ id, title, text: tx })), context }, provider, abort.current.signal);
-      reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], model: res.model, createdAt: now() };
+      const res = await ai.solve({ mode, text: body, history, images: sent.images.map((i) => i.dataUrl), documents: sent.documents.map(({ id, title, text: tx }) => ({ id, title, text: tx })), context }, abort.current.signal);
+      reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], model: res.model, ...(res.sources?.length ? { sources: res.sources } : {}), createdAt: now() };
     } catch (err) {
       reply = { id: uid('msg-'), role: 'assistant', content: (err as Error).message, attachments: [], error: true, createdAt: now() };
       // Keep the attachments so the tutor can resend.

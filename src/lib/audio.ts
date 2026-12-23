@@ -1,5 +1,5 @@
 // Voice notes: record with the microphone, then convert to 16 kHz mono WAV,
-// the format the server's speech-to-text accepts from every provider.
+// the format the server's speech-to-text accepts.
 
 export interface Recorder {
   stop: () => Promise<Blob>;

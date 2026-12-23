@@ -1,19 +1,24 @@
 import React from 'react';
 import { inlineRuns, outline, parseMarkdown } from '../lib/markdown';
+import { SourceTag, type Citations } from './previews';
+
+const CitationsCtx = React.createContext<Citations | undefined>(undefined);
 
 function Inline({ text }: { text: string }) {
+  const citations = React.useContext(CitationsCtx);
+  const runs = inlineRuns(text);
+  // The sentence a source tag supports, for finding the passage in the document.
+  const claimBefore = (i: number) => {
+    const before = runs.slice(0, i).filter((r) => !r.source).map((r) => r.text).join('').trim();
+    return before.split(/(?<=[.!?])\s+/).pop() ?? before;
+  };
   return (
     <>
-      {inlineRuns(text).map((r, i) => {
+      {runs.map((r, i) => {
         if (r.bold) return <strong key={i}>{r.text}</strong>;
         if (r.italic) return <em key={i}>{r.text}</em>;
         if (r.code) return <code key={i}>{r.text}</code>;
-        if (r.source)
-          return (
-            <span key={i} className="src-tag" title="Taken from one of your uploaded references">
-              {r.text}
-            </span>
-          );
+        if (r.source) return <SourceTag key={i} tag={r.text} citations={citations} claim={claimBefore(i)} />;
         if (r.link)
           return r.link.startsWith('#') ? (
             <a key={i} href={r.link}>
@@ -30,11 +35,12 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-/** Renders Markdown safely (no raw HTML). Headings get ids for in-page links. */
-export function Markdown({ source, className }: { source: string; className?: string }) {
+/** Renders Markdown safely (no raw HTML). Headings get ids for in-page links; `citations` links source tags to documents. */
+export function Markdown({ source, className, citations }: { source: string; className?: string; citations?: Citations }) {
   const slugs = outline(source).map((h) => h.slug);
   let h = 0;
   return (
+    <CitationsCtx.Provider value={citations}>
     <div className={`prose-dt ${className ?? ''}`}>
       {parseMarkdown(source).map((b, i) => {
         switch (b.type) {
@@ -112,6 +118,7 @@ export function Markdown({ source, className }: { source: string; className?: st
         }
       })}
     </div>
+    </CitationsCtx.Provider>
   );
 }
 

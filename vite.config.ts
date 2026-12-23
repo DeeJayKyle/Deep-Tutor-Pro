@@ -24,6 +24,8 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), precacheManifest()],
   build: { chunkSizeWarningLimit: 1200 },
+  worker: { format: 'es' }, // the engine worker loads its parts (SQLite, pdf.js, docx…) on demand
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   server: {
     host: '0.0.0.0',
     port: 3000,

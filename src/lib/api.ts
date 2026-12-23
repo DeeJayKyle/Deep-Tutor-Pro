@@ -3,7 +3,6 @@
 // not need AI or the cloud runs on the device.
 
 import type { Outline, UnitDetail } from './curriculum';
-import type { ProviderChoice } from './model';
 import type { fromServerQuestion, fromServerSections } from './papers';
 import { dbGet, dbSet } from './db';
 
@@ -16,13 +15,18 @@ export interface Session {
   role: string;
 }
 
+/** Why no answer arrived (status 0). */
+export type NoAnswer = 'offline' | 'unreachable' | 'timeout' | 'cancelled';
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
-  constructor(message: string, status: number, detail?: unknown) {
+  reason?: NoAnswer;
+  constructor(message: string, status: number, detail?: unknown, reason?: NoAnswer) {
     super(message);
     this.status = status;
     this.detail = detail;
+    this.reason = reason;
   }
 }
 
@@ -93,7 +97,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
 }
 
 async function send<T>(path: string, opts: RequestOptions): Promise<T> {
-  if (!isOnline()) throw new ApiError('You are offline. This needs an internet connection; everything else keeps working.', 0);
+  if (!isOnline()) throw new ApiError('You are offline. This needs an internet connection; everything else keeps working.', 0, undefined, 'offline');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), opts.timeout ?? 60_000);
   opts.signal?.addEventListener('abort', () => controller.abort(opts.signal?.reason));
@@ -110,9 +114,9 @@ async function send<T>(path: string, opts: RequestOptions): Promise<T> {
       credentials: sameOriginServer() ? 'same-origin' : 'omit',
     });
   } catch (err) {
-    if (opts.signal?.aborted) throw new ApiError('Cancelled.', 0);
-    if (controller.signal.aborted) throw new ApiError('The server took too long to answer. Try again; long documents may need a few attempts.', 0);
-    throw new ApiError('Could not reach the server. Check the internet connection (the server may also be waking up — try again in a minute).', 0, err);
+    if (opts.signal?.aborted) throw new ApiError('Cancelled.', 0, undefined, 'cancelled');
+    if (controller.signal.aborted) throw new ApiError('The server took too long to answer. Try again; long documents may need a few attempts.', 0, undefined, 'timeout');
+    throw new ApiError('Could not reach the server. Check the internet connection (the server may also be waking up — try again in a minute).', 0, err, 'unreachable');
   } finally {
     clearTimeout(timer);
   }
@@ -136,7 +140,7 @@ export interface ServerStatus {
   api: string;
   user: string;
   role: string;
-  providers: { id: 'gemini' | 'openai'; label: string; model: string }[];
+  providers: { id: string; label: string; model: string }[];
   default_provider: string;
   ai_available: boolean;
   youtube_api: boolean;
@@ -206,8 +210,16 @@ export const status = () => request<ServerStatus>('/api/tutorpro/status', { time
 // --------------------------------------------------------------------- AI --
 
 const AI_TIMEOUT = 330_000;
-const ai = <T>(path: string, body: unknown, provider: ProviderChoice, signal?: AbortSignal) =>
-  request<T & { model: string }>(`/api/tutorpro${path}`, { body: { ...(body as object), provider }, timeout: AI_TIMEOUT, signal });
+/** The Gemini model asked for: the faster one for curricula, notes and chat, the stronger one for solving and exams. */
+export const FAST_MODEL = 'gemini-2.5-flash';
+export const STRONG_MODEL = 'gemini-2.5-pro';
+const STRONG = new Set(['/solve', '/assessment', '/questions']);
+export const modelFor = (path: string, body: unknown): string =>
+  STRONG.has(path) && (body as { mode?: string }).mode !== 'tutor' ? STRONG_MODEL : FAST_MODEL;
+
+const ai = <T>(path: string, body: unknown, signal?: AbortSignal) =>
+  // Gemini only. The model is a preference: a server that picks its own Gemini model ignores it.
+  request<T & { model: string }>(`/api/tutorpro${path}`, { body: { ...(body as object), provider: 'gemini', model: modelFor(path, body) }, timeout: AI_TIMEOUT, signal });
 
 export interface SourceText {
   id: string;
@@ -232,33 +244,30 @@ export interface TopicCtx {
 }
 
 export const api = {
-  outline: (text: string, titleHint: string, provider: ProviderChoice, signal?: AbortSignal) =>
-    ai<Outline & { truncated: boolean }>('/curriculum/outline', { text, title_hint: titleHint }, provider, signal),
-  unitDetail: (programme: string, unit: UnitCtx, text: string, provider: ProviderChoice, signal?: AbortSignal) =>
-    ai<UnitDetail>('/curriculum/unit', { programme, unit, text }, provider, signal),
+  outline: (text: string, titleHint: string, signal?: AbortSignal) =>
+    ai<Outline & { truncated: boolean }>('/curriculum/outline', { text, title_hint: titleHint }, signal),
+  unitDetail: (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) =>
+    ai<UnitDetail>('/curriculum/unit', { programme, unit, text }, signal),
   notes: (
     body: { programme: string; unit: UnitCtx; topic: TopicCtx; hour_start: number; sources: SourceText[]; detail: string; audience?: string; instructions?: string },
-    provider: ProviderChoice,
     signal?: AbortSignal,
-  ) => ai<{ markdown: string }>('/notes', body, provider, signal),
-  slides: (title: string, markdown: string, provider: ProviderChoice, maxSlides = 16) => ai<{ markdown: string }>('/slides', { title, markdown, max_slides: maxSlides }, provider),
-  examFormat: (text: string, provider: ProviderChoice) =>
+  ) => ai<{ markdown: string }>('/notes', body, signal),
+  slides: (title: string, markdown: string, maxSlides = 16) => ai<{ markdown: string }>('/slides', { title, markdown, max_slides: maxSlides }),
+  examFormat: (text: string) =>
     ai<{ name: string; duration: string; instructions: string; style_notes: string; sections: { title: string; type: string; count: number; marks_each: number; choose: number; instructions: string }[] }>(
       '/exam-format',
       { text },
-      provider,
     ),
-  assessment: (body: unknown, provider: ProviderChoice, signal?: AbortSignal) =>
-    ai<{ title: string; instructions: string; duration: string; total_marks: number; sections: Parameters<typeof fromServerSections>[0] }>('/assessment', body, provider, signal),
-  questions: (body: unknown, provider: ProviderChoice, signal?: AbortSignal) =>
-    ai<{ questions: Parameters<typeof fromServerQuestion>[0][] }>('/questions', body, provider, signal),
+  assessment: (body: unknown, signal?: AbortSignal) =>
+    ai<{ title: string; instructions: string; duration: string; total_marks: number; sections: Parameters<typeof fromServerSections>[0] }>('/assessment', body, signal),
+  questions: (body: unknown, signal?: AbortSignal) =>
+    ai<{ questions: Parameters<typeof fromServerQuestion>[0][] }>('/questions', body, signal),
   solve: (
     body: { mode: 'solve' | 'tutor' | 'mark'; text: string; history: { role: 'user' | 'assistant'; content: string }[]; images: string[]; documents: SourceText[]; context?: string },
-    provider: ProviderChoice,
     signal?: AbortSignal,
-  ) => ai<{ answer: string }>('/solve', body, provider, signal),
-  transcribe: (audio: string, provider: ProviderChoice) => ai<{ text: string }>('/transcribe', { audio }, provider),
-  revise: (instruction: string, content: string, context: string, provider: ProviderChoice) => ai<{ markdown: string }>('/revise', { instruction, content, context }, provider),
+  ) => ai<{ answer: string }>('/solve', body, signal),
+  transcribe: (audio: string) => ai<{ text: string }>('/transcribe', { audio }),
+  revise: (instruction: string, content: string, context: string) => ai<{ markdown: string }>('/revise', { instruction, content, context }),
 };
 
 // ------------------------------------------------------------- research --

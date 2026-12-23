@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, ClipboardList, FileText, ListChecks, Plus, Search, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
-import { formatHours, hourRanges, sortUnits, unitTotalHours } from '../lib/curriculum';
+import { formatHours, hourRanges, moveItem, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
+import { verifyContactHours } from '../lib/schemas';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { KIND_LABEL, paperMarks } from '../lib/papers';
 import { navigate, useRoute } from '../state/router';
-import { patch, update, upsert, useWorkspace } from '../state/store';
+import { patch, store, update, upsert, useWorkspace } from '../state/store';
 import { analyseUnits, generateUnitNotes } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
 import { plural, unitReferences } from '../state/helpers';
 import { CATEGORY_LABEL } from '../state/library';
 import { useUploader } from './Library';
+import { useContextMenu, type MenuItems } from '../ui/ContextMenu';
+import { landing, startDrag } from '../ui/drag';
+import { topicMenu, unitMenu } from '../ui/menus';
+import { ApprovalBadge } from '../ui/previews';
 import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinesEditor, LinkButton, Modal, Page, Progress, Select, Tabs, Textarea, useAction, useUi } from '../ui/kit';
 
 export default function UnitsView() {
@@ -50,6 +55,7 @@ export function blankUnit(programmeId?: string, year = 1): Unit {
 }
 
 function UnitList() {
+  const openMenu = useContextMenu();
   const ws = useWorkspace();
   const route = useRoute();
   const [q, setQ] = useState('');
@@ -136,7 +142,7 @@ function UnitList() {
                     const notes = ws.notes.filter((n) => n.unitId === u.id);
                     const covered = u.topics.filter((t) => notes.some((n) => n.topicId === t.id)).length;
                     return (
-                      <a key={u.id} href={`#/units/${u.id}`} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
+                      <a key={u.id} href={`#/units/${u.id}`} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="font-mono text-xs text-muted">{u.code || 'No code'} · Semester {u.semester || '—'}</div>
@@ -253,13 +259,26 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
   const ws = useWorkspace();
   const ranges = hourRanges(unit.topics);
   const topicHours = unit.topics.reduce((s, t) => s + t.hours, 0);
-  const setTopic = (tid: string, changes: Partial<Topic>) => set({ topics: unit.topics.map((t) => (t.id === tid ? { ...t, ...changes } : t)) });
-  const move = (i: number, d: number) => {
-    const topics = [...unit.topics];
-    const [t] = topics.splice(i, 1);
-    topics.splice(i + d, 0, t);
-    set({ topics });
+  const openMenu = useContextMenu();
+  const { confirm } = useUi();
+  const check = verifyContactHours(unit);
+  // Topic changes go through here so that the hours of linked notes follow.
+  const setTopics = (topics: Topic[]) => update((w) => withTopics(w, unit.id, topics, now()));
+  const setTopic = (tid: string, changes: Partial<Topic>) => setTopics(unit.topics.map((t) => (t.id === tid ? { ...t, ...changes } : t)));
+  const addAfter = (i: number) => setTopics([...unit.topics.slice(0, i + 1), { id: uid('t-'), title: 'New topic', hours: 2, objectives: [], subtopics: [], practicals: '' }, ...unit.topics.slice(i + 1)]);
+  const deleteTopic = async (t: Topic) => {
+    const note = ws.notes.some((n) => n.topicId === t.id);
+    if (await confirm(`Delete “${t.title}” from the outline?`, { danger: true, ok: 'Delete', detail: note ? 'Its lecture notes are kept under “Other notes”.' : undefined })) setTopics(unit.topics.filter((x) => x.id !== t.id));
   };
+  const menuFor = (t: Topic, i: number): MenuItems => [
+    ...topicMenu(ws, unit, t),
+    null,
+    { label: 'Move up', icon: <ArrowUp />, disabled: i === 0, onSelect: () => move(i, -1) },
+    { label: 'Move down', icon: <ArrowDown />, disabled: i === unit.topics.length - 1, onSelect: () => move(i, 1) },
+    { label: 'Add a topic below', icon: <Plus />, onSelect: () => addAfter(i) },
+    { label: 'Delete topic', icon: <Trash2 />, danger: true, onSelect: () => void deleteTopic(t) },
+  ];
+  const move = (i: number, d: number) => setTopics(moveItem(unit.topics, i, i + d));
   const num = (v: string) => Math.max(0, Number(v) || 0);
   return (
     <div className="grid gap-5 lg:grid-cols-3">
@@ -323,23 +342,48 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
         className="lg:col-span-2"
         title={`Course outline — ${plural(unit.topics.length, 'topic')}, ${topicHours} of ${unitTotalHours(unit)} contact hours`}
         actions={
-          <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => set({ topics: [...unit.topics, { id: uid('t-'), title: 'New topic', hours: 2, objectives: [], subtopics: [], practicals: '' }] })}>
+          <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => addAfter(unit.topics.length - 1)}>
             Add topic
           </Button>
         }
       >
+        {unit.topics.length > 0 && (
+          <p className={`mb-3 flex items-start gap-2 rounded-lg p-2 text-xs ${check.level === 'ok' ? 'bg-good/10 text-good' : 'bg-warn/10 text-warn'}`}>
+            {check.level === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <TriangleAlert className="h-4 w-4 shrink-0" />}
+            {check.message}
+          </p>
+        )}
         {unit.hoursEstimated && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">The curriculum did not give hours per topic, so they were shared out from the unit total. Adjust them if needed.</p>}
         {unit.topics.length === 0 ? (
           <Empty title="No topics yet">Extract the outline from the curriculum, or add topics with their contact hours.</Empty>
         ) : (
-          <ol className="space-y-3">
+          <ol className="space-y-3" data-drop-zone={`topic:${unit.id}`}>
             {unit.topics.map((t, i) => {
               const note = ws.notes.find((n) => n.topicId === t.id);
               return (
-                <li key={t.id} className="rounded-lg border border-line p-3">
+                <li key={t.id} data-drop-item className="rounded-lg border border-line p-3" onContextMenu={(e) => openMenu(e, menuFor(t, i), t.title)}>
                   <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <span
+                      aria-hidden
+                      title="Drag to reorder"
+                      data-testid={`drag-topic-${i + 1}`}
+                      onPointerDown={(e) =>
+                        startDrag(e, {
+                          kind: 'topic',
+                          label: t.title,
+                          onDrop: ({ index }) => {
+                            const topics = store.get().units.find((u) => u.id === unit.id)?.topics ?? [];
+                            const from = topics.findIndex((x) => x.id === t.id);
+                            if (from >= 0 && landing(from, index) !== from) setTopics(moveItem(topics, from, landing(from, index)));
+                          },
+                        })
+                      }
+                      className="-ml-1 cursor-grab touch-none p-1 text-muted hover:text-ink"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </span>
                     <span className="rounded bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">{formatHours(ranges[t.id].start, ranges[t.id].end)}</span>
-                    <div className="min-w-0 flex-1">
+                    <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
                       <EditableText value={t.title} onCommit={(v) => v.trim() && setTopic(t.id, { title: v.trim() })} ariaLabel={`Topic ${i + 1} title`} className="font-medium" />
                     </div>
                     <div className="w-20">
@@ -348,7 +392,7 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
                     <span className="text-xs text-muted">h</span>
                     <Button size="sm" variant="ghost" aria-label="Move up" disabled={i === 0} icon={<ArrowUp className="h-3.5 w-3.5" />} onClick={() => move(i, -1)} />
                     <Button size="sm" variant="ghost" aria-label="Move down" disabled={i === unit.topics.length - 1} icon={<ArrowDown className="h-3.5 w-3.5" />} onClick={() => move(i, 1)} />
-                    <Button size="sm" variant="ghost" aria-label="Delete topic" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => set({ topics: unit.topics.filter((x) => x.id !== t.id) })} />
+                    <Button size="sm" variant="ghost" aria-label="Delete topic" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => void deleteTopic(t)} />
                   </div>
                   <div className="grid gap-2 md:grid-cols-2">
                     <Field label="Learning objectives">
@@ -478,7 +522,7 @@ function NotesTab({ unit }: { unit: Unit }) {
                   <span className="min-w-0 flex-1 text-sm">{t.title}</span>
                   {note ? (
                     <>
-                      <Badge tone={note.status === 'final' ? 'good' : 'warn'}>{note.status}</Badge>
+                      <ApprovalBadge item={note} />
                       <LinkButton size="sm" to={`/notes/${note.id}`} icon={<FileText className="h-3.5 w-3.5" />}>
                         Open
                       </LinkButton>
@@ -582,7 +626,7 @@ function AssessmentsTab({ unit }: { unit: Unit }) {
                 </A>
                 <span className="text-xs text-muted">{KIND_LABEL[p.kind]}</span>
                 <span className="text-xs text-muted">{paperMarks(p)} marks</span>
-                <Badge tone={p.status === 'final' ? 'good' : 'warn'}>{p.status}</Badge>
+                <ApprovalBadge item={p} />
               </li>
             ))}
           </ul>

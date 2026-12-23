@@ -1,0 +1,67 @@
+import { useSyncExternalStore } from 'react';
+
+// Choices that belong to this device, not to the tutor's workspace: they are
+// kept in localStorage and never synced or put in backups.
+
+export interface DevicePrefs {
+  density: 'comfortable' | 'compact';
+  treeOpen: boolean | null; // null = decide by screen width
+  inspectorOpen: boolean | null;
+}
+
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null };
+const KEY = 'dtp-device-prefs';
+const ID_KEY = 'dtp-device-id';
+
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private windows may refuse: the choice lasts until the app is closed.
+  }
+};
+
+function load(): DevicePrefs {
+  try {
+    const raw = JSON.parse(read(KEY) ?? '{}') as Partial<DevicePrefs>;
+    return {
+      density: raw.density === 'compact' ? 'compact' : 'comfortable',
+      treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
+      inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+let prefs = load();
+const listeners = new Set<() => void>();
+
+export const getPrefs = () => prefs;
+export function setPrefs(changes: Partial<DevicePrefs>): void {
+  prefs = { ...prefs, ...changes };
+  write(KEY, JSON.stringify(prefs));
+  listeners.forEach((l) => l());
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+export const usePrefs = () => useSyncExternalStore(subscribe, getPrefs, getPrefs);
+
+let id = '';
+/** A random name for this device, used only to tell simultaneous edits apart. */
+export function deviceId(): string {
+  if (!id) {
+    id = read(ID_KEY) || Math.random().toString(36).slice(2, 10);
+    write(ID_KEY, id);
+  }
+  return id;
+}

@@ -70,7 +70,9 @@ test('curriculum import reads the PDF on the device and builds classes, units an
 
   // Per-unit details run in the background, with each unit's own section of the document.
   await expect(page.getByText('3 topics').first()).toBeVisible({ timeout: 30_000 });
-  const unitCall = server.calls.find((c) => c.path === '/tutorpro/curriculum/unit' && (c.body as { unit: { title: string } }).unit.title === 'Dispensing Practice');
+  const findCall = () => server.calls.find((c) => c.path === '/tutorpro/curriculum/unit' && (c.body as { unit: { title: string } }).unit.title === 'Dispensing Practice');
+  await expect.poll(() => !!findCall()).toBe(true); // units are read two at a time
+  const unitCall = findCall();
   expect(String((unitCall?.body as { text: string }).text)).toContain('Labelling and counselling');
 
   // Classes per year are created and linked.

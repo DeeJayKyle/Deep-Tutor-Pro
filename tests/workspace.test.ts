@@ -166,7 +166,7 @@ describe('normalizeWorkspace', () => {
     expect(ws.chats[0].messages[0]).toMatchObject({ role: 'user', attachments: [{ kind: 'document', name: '' }] });
     expect(ws.settings.components).toEqual([{ id: expect.any(String), name: 'Component', kind: 'other', weight: 0, maxScore: 1 }]);
     expect(ws.settings.bands).toEqual(DEFAULT_BANDS);
-    expect(ws.settings).toMatchObject({ passMark: 50, theme: 'dark', provider: 'auto', autoSync: true });
+    expect(ws.settings).toMatchObject({ passMark: 50, theme: 'dark', provider: 'gemini', autoSync: true });
     expect(ws.updatedAt).toBe('12345');
   });
 

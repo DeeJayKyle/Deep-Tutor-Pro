@@ -3,13 +3,14 @@
 //
 // The bundled web app (copied into ./web by scripts/prepare-native.mjs) is
 // served from the privileged custom scheme app://tutor-pro/ instead of file://
-// so it gets a stable, secure origin: IndexedDB persists, fetch/CORS work
+// so it gets a stable, secure origin: the database persists, fetch/CORS work
 // against the DeepTutor server (which allows the app://tutor-pro origin), and
 // the microphone can be requested.
-const { app, BrowserWindow, dialog, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { recognise } = require('./ocr.cjs');
 
 const APP_ID = 'com.deejaykyle.deeptutorpro';
 const APP_TITLE = 'Deep Tutor Pro';
@@ -204,6 +205,7 @@ function createWindow() {
     backgroundColor: '#090d16',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -248,6 +250,11 @@ function start() {
   app.whenReady().then(() => {
     registerAppProtocol();
     configureSession(session.defaultSession);
+    // Text recognition for the app's own page only.
+    ipcMain.handle('dtp:ocr', (event, image) => {
+      if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
+      return recognise(image);
+    });
     createWindow();
     startAutoUpdates();
     app.on('activate', () => {

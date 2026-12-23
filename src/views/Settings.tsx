@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
 import { CloudDownload, Download, LogIn, LogOut, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
-import type { GradeBand, GradeComponent, ProviderChoice, Workspace } from '../lib/model';
+import type { GradeBand, GradeComponent, Workspace } from '../lib/model';
 import { cloud, createAccount, DEFAULT_SERVER, getSession, sameOriginServer, signIn, signOut, status as serverStatus, type ServerStatus, type SyncMeta } from '../lib/api';
 import { saveBlob } from '../lib/exporters';
 import { storageEstimate } from '../lib/db';
-import { mergeWorkspaces, sha256 } from '../lib/sync';
+import { mergeWorkspaces } from '../lib/sync';
+import { createBackup, readBackup } from '../lib/backup';
+import { runTask } from '../lib/engine/client';
 import { DEFAULT_BANDS, DEFAULT_COMPONENTS, normalizeWorkspace, uid } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { replaceWorkspace, runSync, setSettings, store, useSyncStatus, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { createProblem } from '../lib/account';
+import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
+import { setPrefs, usePrefs } from '../lib/prefs';
+import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi, cx } from '../ui/kit';
 
 type Tab = 'account' | 'ai' | 'institution' | 'grading' | 'data';
@@ -25,7 +30,7 @@ export default function SettingsView() {
         onChange={(t) => navigate('/settings', { tab: t }, true)}
         tabs={[
           { id: 'account', label: 'Account & server' },
-          { id: 'ai', label: 'AI provider' },
+          { id: 'ai', label: 'AI & notes' },
           { id: 'institution', label: 'Institution' },
           { id: 'grading', label: 'Grading' },
           { id: 'data', label: 'Sync, backup & data' },
@@ -50,6 +55,7 @@ function Account() {
   const [confirmPw, setConfirmPw] = useState('');
   const [mode, setMode] = useState<'signin' | 'create'>('signin');
   const [st, setSt] = useState<ServerStatus | null>(null);
+  const gemini = st?.providers.find((p) => p.id === 'gemini');
   const [, force] = useState(0);
   useEffect(() => {
     if (session) serverStatus().then(setSt).catch(() => setSt(null));
@@ -66,7 +72,7 @@ function Account() {
           </div>
           {st && (
             <div>
-              <span className="text-muted">AI:</span> {st.providers.length ? st.providers.map((p) => `${p.label} (${p.model})`).join(', ') : st.ai_available ? 'server default model' : 'not configured on the server'}
+              <span className="text-muted">AI:</span> {gemini ? `${gemini.label} (${gemini.model})` : 'no Gemini key on the server'}
             </div>
           )}
         </div>
@@ -92,7 +98,7 @@ function Account() {
   return (
     <Card title={mode === 'create' ? 'Create your Deep Tutor Pro account' : 'Sign in to your DeepTutor server'}>
       <p className="mb-4 max-w-2xl text-sm text-muted">
-        AI features and cloud sync run on your DeepTutor server, which holds the OpenAI / Gemini keys — they are never stored in this app. Without signing in, everything except AI and sync still works on this device.
+        AI features and cloud sync run on your DeepTutor server, which holds the Gemini key — it is never stored in this app. Without signing in, everything except AI and sync still works on this device.
       </p>
       <div role="group" aria-label="Account" className="mb-4 inline-flex rounded-lg border border-line p-0.5">
         {(
@@ -164,33 +170,18 @@ function Ai() {
       .then(setSt)
       .catch((e) => setErr((e as Error).message));
   }, []);
-  const available = new Set(st?.providers.map((p) => p.id));
-  const options: { id: ProviderChoice; label: string; detail: string }[] = [
-    { id: 'auto', label: 'Automatic', detail: 'OpenAI when its key is on the server, otherwise Gemini.' },
-    { id: 'gemini', label: 'Google Gemini', detail: 'Reads photos and voice notes directly. Free tier available.' },
-    { id: 'openai', label: 'OpenAI', detail: 'Used once OPENAI_API_KEY is added to the server.' },
-  ];
+  const gemini = st?.providers.find((p) => p.id === 'gemini');
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="Which AI writes your content">
-        <div className="space-y-2">
-          {options.map((o) => (
-            <label key={o.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 hover:border-accent">
-              <input type="radio" name="provider" className="mt-1" checked={ws.settings.provider === o.id} onChange={() => setSettings({ provider: o.id })} />
-              <div>
-                <div className="flex items-center gap-2 font-medium">
-                  {o.label}
-                  {st && o.id !== 'auto' && <Badge tone={available.has(o.id as 'gemini' | 'openai') ? 'good' : 'muted'}>{available.has(o.id as 'gemini' | 'openai') ? 'available' : 'no key on server'}</Badge>}
-                  {st && o.id === 'auto' && <Badge tone="accent">now: {st.default_provider}</Badge>}
-                </div>
-                <div className="text-xs text-muted">{o.detail}</div>
-              </div>
-            </label>
-          ))}
+      <Card title="Google Gemini">
+        <div className="flex items-center gap-2 text-sm">
+          All AI features use Google Gemini.
+          {st && <Badge tone={gemini ? 'good' : 'bad'}>{gemini ? gemini.model : 'no key on server'}</Badge>}
         </div>
         {err && <p className="mt-2 text-xs text-bad">{err}</p>}
-        {!getSession() && <p className="mt-2 text-xs text-muted">Sign in to see which providers your server offers.</p>}
-        <p className="mt-3 text-xs text-muted">If the chosen provider has no key on the server, the other one is used automatically.</p>
+        <p className="mt-3 text-xs text-muted">
+          {getSession() ? 'The key stays on your DeepTutor server.' : 'Sign in to your DeepTutor server, which holds the Gemini key.'} Offline, long AI tasks wait and continue when the connection returns, and Deep Solve shows matching passages from your library.
+        </p>
       </Card>
       <Card title="Lecture notes">
         <Field label="Default detail level">
@@ -207,6 +198,7 @@ function Ai() {
 }
 
 function Institution() {
+  const prefs = usePrefs();
   const ws = useWorkspace();
   const s = ws.settings;
   return (
@@ -226,9 +218,20 @@ function Institution() {
         </Field>
         <Field label="Appearance">
           <Select value={s.theme} onChange={(e) => setSettings({ theme: e.target.value as Workspace['settings']['theme'] })}>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-            <option value="system">Follow the device</option>
+            {(['light', 'dark', 'system'] as const).map((t) => (
+              <option key={t} value={t}>
+                {THEME_LABEL[t]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Spacing" hint="This device only">
+          <Select value={prefs.density} onChange={(e) => setPrefs({ density: e.target.value === 'compact' ? 'compact' : 'comfortable' })}>
+            {(['comfortable', 'compact'] as const).map((d) => (
+              <option key={d} value={d}>
+                {DENSITY_LABEL[d]}
+              </option>
+            ))}
           </Select>
         </Field>
       </div>
@@ -236,10 +239,23 @@ function Institution() {
   );
 }
 
+function Issues({ list }: { list: GradingIssue[] }) {
+  if (!list.length) return null;
+  return (
+    <ul className="mb-3 space-y-1 text-xs">
+      {list.map((i) => (
+        <li key={i.message} className={i.level === 'error' ? 'text-bad' : 'text-warn'}>
+          {i.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Grading() {
   const ws = useWorkspace();
   const { components, bands, passMark } = ws.settings;
-  const total = components.reduce((s, c) => s + c.weight, 0);
+  const total = fromScaled(components.reduce((s, c) => s + toScaled(c.weight), 0));
   const setC = (i: number, c: Partial<GradeComponent>) => setSettings({ components: components.map((x, j) => (j === i ? { ...x, ...c } : x)) });
   const setB = (i: number, b: Partial<GradeBand>) => setSettings({ bands: bands.map((x, j) => (j === i ? { ...x, ...b } : x)).sort((a, b2) => b2.min - a.min) });
   const n = (v: string) => Math.max(0, Number(v) || 0);
@@ -262,6 +278,7 @@ function Grading() {
           </>
         }
       >
+        <Issues list={validateComponents(components)} />
         <p className="mb-3 text-xs text-muted">Each component is entered out of its own maximum and counts for its weight in the final mark (e.g. two CATs 30%, assignment 10%, exam 60%). Removing a component hides its marks but keeps them.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
@@ -317,6 +334,7 @@ function Grading() {
           </>
         }
       >
+        <Issues list={validateBands(bands, passMark)} />
         <div className="mb-3 max-w-[200px]">
           <Field label="Pass mark (%)">
             <EditableText type="number" value={String(passMark)} onCommit={(v) => setSettings({ passMark: Math.min(100, n(v)) })} />
@@ -373,29 +391,15 @@ function Data() {
 
   const backup = () =>
     run('backup', async () => {
-      const payload = JSON.stringify({ app: 'deep-tutor-pro', version: APP_VERSION, exportedAt: new Date().toISOString(), workspace: store.get() });
-      const checksum = await sha256(payload);
-      const blob = new Blob([JSON.stringify({ checksum, payload })], { type: 'application/json' });
+      const workspace = store.get();
+      const blob = await runTask('backup', { workspace, version: APP_VERSION }, () => createBackup(workspace, APP_VERSION));
       const res = await saveBlob(blob, `deep-tutor-pro-backup-${new Date().toISOString().slice(0, 10)}.json`);
       if (res.saved) toast(`Backup saved as ${res.name}`);
     });
 
   const restore = (file: File) =>
     run('restore', async () => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(await file.text());
-      } catch {
-        throw new Error('This file is not a Deep Tutor Pro backup.');
-      }
-      const outer = parsed as { checksum?: string; payload?: string };
-      let inner: { app?: string; workspace?: unknown };
-      if (outer.payload && outer.checksum) {
-        if ((await sha256(outer.payload)) !== outer.checksum) throw new Error('The backup file is damaged (checksum does not match). Nothing was changed.');
-        inner = JSON.parse(outer.payload);
-      } else inner = parsed as typeof inner;
-      if (inner.app !== 'deep-tutor-pro' || !inner.workspace) throw new Error('This file is not a Deep Tutor Pro backup.');
-      const incoming = normalizeWorkspace(inner.workspace);
+      const incoming = normalizeWorkspace(await runTask('readBackup', { file }, () => readBackup(file)));
       const replace = await confirm('How should the backup be restored?', {
         ok: 'Replace everything',
         detail: `The backup holds ${incoming.units.length} units, ${incoming.notes.length} notes, ${incoming.papers.length} papers and ${incoming.students.length} students. “Replace everything” makes this device match the backup. Cancel to combine it with what is here instead (nothing is lost).`,

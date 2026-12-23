@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Programme, Reference } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
-import { api } from '../lib/api';
+import { ai, requireAi } from '../lib/ai/router';
 import { applyOutline, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
 import { navigate, useRoute } from '../state/router';
 import { patch, update, useWorkspace } from '../state/store';
-import { aiProvider, plural } from '../state/helpers';
+import { plural } from '../state/helpers';
 import { analyseUnits } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
 import { addReference } from '../state/library';
@@ -115,10 +115,10 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
   const analyse = () =>
     run('analyse', async () => {
       if (!ref) throw new Error('Choose or upload the curriculum first.');
-      const provider = aiProvider();
+      await requireAi();
       setStep('analysing');
       try {
-        const res = await api.outline(ref.text, hint, provider);
+        const res = await ai.outline(ref.text, hint);
         setOutline(res);
         setTruncated(res.truncated);
         setStep('review');
@@ -140,7 +140,7 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
       const res = created as unknown as ReturnType<typeof applyOutline>;
       toast(`Created ${res.programme.title}: ${plural(res.unitIds.length, 'course unit')} and a class for each year`);
       navigate(`/programmes/${res.programme.id}`);
-      if (autoDetail) void analyseUnits(res.programme.id);
+      if (autoDetail) analyseUnits(res.programme.id).catch((err: Error) => toast(err.message, 'bad'));
     });
 
   if (step === 'analysing')

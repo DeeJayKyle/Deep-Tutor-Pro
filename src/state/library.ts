@@ -1,5 +1,6 @@
 import type { Reference, ReferenceCategory } from '../lib/model';
-import { extractFile, isImage, type Progress } from '../lib/extract';
+import { isImage, type Progress } from '../lib/extract';
+import { extractTextFromMedia } from '../lib/ocr';
 import { now, uid } from '../lib/workspace';
 import { upsert } from './store';
 
@@ -25,7 +26,7 @@ export function guessCategory(name: string, text = ''): ReferenceCategory {
 
 /** Read a file on the device and add it to the library. */
 export async function addReference(file: File, opts: { category?: ReferenceCategory; unitIds?: string[]; onProgress?: Progress } = {}): Promise<Reference> {
-  const ex = await extractFile(file, opts.onProgress);
+  const ex = await extractTextFromMedia(file, opts.onProgress);
   if (!ex.text.trim()) {
     throw new Error(
       isImage(file)

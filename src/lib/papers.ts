@@ -153,10 +153,16 @@ export function toBank(q: Question, unitId: string, source: BankQuestion['source
 }
 
 /** Pick questions from the bank for a section, preferring the chosen topics and unused items. */
+/** A bank question as a paper question: only the question itself, not where the bank keeps it. */
+export function fromBank(b: BankQuestion): Question {
+  const { unitId: _u, topicId: _t, source: _s, createdAt: _c, updatedAt: _d, edits: _e, ...q } = b;
+  return q;
+}
+
 export function pickFromBank(bank: BankQuestion[], unitId: string, type: QuestionType, count: number, topics: string[]): Question[] {
   const wanted = new Set(topics.map((t) => t.toLowerCase()));
   const pool = bank.filter((q) => q.unitId === unitId && q.type === type);
   const preferred = pool.filter((q) => !wanted.size || wanted.has(q.topic.toLowerCase()));
   const rest = pool.filter((q) => !preferred.includes(q));
-  return [...preferred, ...rest].slice(0, count).map((q) => ({ ...q, id: uid('q-') }));
+  return [...preferred, ...rest].slice(0, count).map((q) => ({ ...fromBank(q), id: uid('q-') }));
 }

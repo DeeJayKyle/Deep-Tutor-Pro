@@ -18,7 +18,15 @@ export const MAX_OCR_PAGES = 200;
 export const ACCEPT =
   '.pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.rtf,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff,image/*,application/pdf';
 
-const vendorBase = () => new URL('vendor/tesseract/', document.baseURI).href;
+/** Reads text in an image with the device's own OCR (Android ML Kit, Windows OCR). */
+export type ImageReader = (image: Blob) => Promise<string>;
+let environment: { baseUrl: string; nativeOcr?: ImageReader } = { baseUrl: typeof document === 'undefined' ? '' : document.baseURI };
+/** Where the app's files are, and the device's OCR if it has one. Set by the engine worker, which cannot see the page. */
+export function setExtractEnvironment(next: { baseUrl: string; nativeOcr?: ImageReader }): void {
+  environment = next;
+}
+
+const vendorBase = () => new URL('vendor/tesseract/', environment.baseUrl).href;
 
 export function extOf(name: string): string {
   return (name.split('.').pop() || '').toLowerCase();
@@ -30,13 +38,16 @@ export function isImage(file: { name: string; type?: string }): boolean {
 
 // ------------------------------------------------------------------- OCR --
 
-type OcrWorker = { recognize: (img: unknown) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> };
+interface OcrEngine {
+  read: (image: Blob) => Promise<string>;
+  close: () => Promise<unknown>;
+}
 
-async function createOcrWorker(onProgress?: (p: number) => void): Promise<OcrWorker> {
+async function createTesseract(onProgress?: (p: number) => void): Promise<OcrEngine> {
   const { createWorker } = await import('tesseract.js');
   const base = vendorBase();
   try {
-    return (await createWorker('eng', 1, {
+    const worker = await createWorker('eng', 1, {
       workerPath: `${base}worker.min.js`,
       corePath: base,
       langPath: base,
@@ -45,27 +56,94 @@ async function createOcrWorker(onProgress?: (p: number) => void): Promise<OcrWor
       logger: (m: { status: string; progress: number }) => {
         if (m.status === 'recognizing text') onProgress?.(m.progress);
       },
-    })) as unknown as OcrWorker;
+    });
+    return { read: async (image) => ((await worker.recognize(image)).data.text || '').trim(), close: () => worker.terminate() };
   } catch (err) {
-    throw new Error(`The OCR engine could not start (${(err as Error).message || err}).`);
+    // On the web the engine is downloaded the first time it is needed, then kept.
+    if (!navigator.onLine) throw new Error('Reading scans and photos needs a connection the first time. After that it works offline too.');
+    throw new Error(`The OCR engine could not start (${(err as Error | undefined)?.message || err || 'its files could not be loaded'}).`);
   }
 }
 
+/** The device's own OCR where there is one; Tesseract otherwise, or as soon as the device's fails. */
+function createOcrEngine(onProgress?: (p: number) => void): OcrEngine {
+  let native = environment.nativeOcr;
+  let tesseract: Promise<OcrEngine> | undefined;
+  return {
+    read: async (image) => {
+      if (native) {
+        try {
+          return (await native(image)).trim();
+        } catch {
+          native = undefined;
+        }
+      }
+      tesseract ??= createTesseract(onProgress);
+      return (await tesseract).read(image);
+    },
+    close: async () => (await tesseract?.catch(() => undefined))?.close(),
+  };
+}
+
 /** OCR a photo or rendered page. */
-export async function ocrImage(image: Blob | HTMLCanvasElement | string, onProgress?: Progress): Promise<string> {
+export async function ocrImage(image: Blob, onProgress?: Progress): Promise<string> {
   onProgress?.('Reading text from the image…', 0);
-  const worker = await createOcrWorker((p) => onProgress?.('Reading text from the image…', p));
+  const engine = createOcrEngine((p) => onProgress?.('Reading text from the image…', p));
   try {
-    const { data } = await worker.recognize(image);
-    return (data.text || '').trim();
+    return await engine.read(image);
   } finally {
-    await worker.terminate();
+    await engine.close();
   }
 }
 
 // ------------------------------------------------------------------- PDF --
 
+type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
+function makeCanvas(width: number, height: number): AnyCanvas {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+const toImage = (canvas: AnyCanvas): Promise<Blob> =>
+  'convertToBlob' in canvas
+    ? canvas.convertToBlob({ type: 'image/png' })
+    : new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The page could not be drawn.'))), 'image/png'));
+
+/** pdf.js draws helper canvases through the page's document, which a worker does not have. */
+class OffscreenCanvasFactory {
+  create(width: number, height: number) {
+    const canvas = new OffscreenCanvas(width, height);
+    return { canvas, context: canvas.getContext('2d') };
+  }
+  reset(entry: { canvas: OffscreenCanvas }, width: number, height: number) {
+    entry.canvas.width = width;
+    entry.canvas.height = height;
+  }
+  destroy(entry: { canvas: OffscreenCanvas | null; context: unknown }) {
+    if (entry.canvas) entry.canvas.width = entry.canvas.height = 0;
+    entry.canvas = null;
+    entry.context = null;
+  }
+}
+/** Colour filters need the page's DOM; text recognition does not need them. */
+class NoFilterFactory {
+  addFilter = () => 'none';
+  addHCMFilter = () => 'none';
+  addAlphaFilter = () => 'none';
+  addLuminosityFilter = () => 'none';
+  addKnockoutFilter = () => 'none';
+  addHighlightHCMFilter = () => 'none';
+  destroy = () => undefined;
+}
+
 async function loadPdfjs() {
+  if (typeof document === 'undefined') {
+    // Inside the engine worker pdf.js parses on this same thread.
+    const g = globalThis as { pdfjsWorker?: unknown };
+    g.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs' as string);
+  }
   const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const worker = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
   lib.GlobalWorkerOptions.workerSrc = worker.default;
@@ -74,7 +152,8 @@ async function loadPdfjs() {
 
 export async function readPdf(file: Blob, onProgress?: Progress, ocr = true): Promise<Extracted> {
   const pdfjs = await loadPdfjs();
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const inWorker = typeof document === 'undefined';
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...(inWorker ? { CanvasFactory: OffscreenCanvasFactory, FilterFactory: NoFilterFactory, disableFontFace: true } : {}) });
   const doc = await task.promise;
   const pages: string[] = [];
   const scanned: number[] = [];
@@ -95,18 +174,16 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true): Pr
     let ocrPages = 0;
     const toOcr = ocr ? scanned.slice(0, MAX_OCR_PAGES) : [];
     if (toOcr.length) {
-      const worker = await createOcrWorker();
+      const engine = createOcrEngine();
       try {
         for (const [i, n] of toOcr.entries()) {
           onProgress?.(`Scanned page ${n}: recognising text (${i + 1} of ${toOcr.length})…`, i / toOcr.length);
           const page = await doc.getPage(n);
           const viewport = page.getViewport({ scale: 2 });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          await page.render({ canvasContext: canvas.getContext('2d')!, viewport, canvas }).promise;
-          const { data } = await worker.recognize(canvas);
-          const text = (data.text || '').trim();
+          const canvas = makeCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+          // pdf.js accepts an OffscreenCanvas; its types only name the page's canvas.
+          await page.render({ canvasContext: canvas.getContext('2d') as CanvasRenderingContext2D, viewport, canvas: canvas as HTMLCanvasElement }).promise;
+          const text = await engine.read(await toImage(canvas));
           if (text) {
             pages[n - 1] = text;
             ocrPages += 1;
@@ -114,7 +191,7 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true): Pr
           canvas.width = canvas.height = 0;
         }
       } finally {
-        await worker.terminate();
+        await engine.close();
       }
     }
     const text = pages
@@ -302,6 +379,9 @@ export function rtfToText(rtf: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+/** Word, PowerPoint, OpenDocument and web pages are XML/HTML, which only the page can parse. */
+export const needsPage = (name: string): boolean => /^(docx|docm|dotx|pptx|ppsx|potx|odt|odp|ods|html?)$/.test(extOf(name));
 
 /** Read any supported file. Throws a readable error for unsupported formats. */
 export async function extractFile(file: File, onProgress?: Progress): Promise<Extracted> {

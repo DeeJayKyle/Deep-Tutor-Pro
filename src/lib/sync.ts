@@ -1,13 +1,19 @@
 // Cloud sync: the workspace is mirrored to the tutor's private copy on the
 // DeepTutor server. Each upload names the cloud revision it was based on, so a
-// device that missed changes made elsewhere gets a conflict to review instead
-// of silently overwriting them.
+// device that missed changes made elsewhere never overwrites them: edits to
+// different fields are combined (merge.ts), and only a field changed on both
+// devices is left for the tutor to decide.
 
 import type { Workspace } from './model';
 import { COLLECTIONS } from './model';
 import { ApiError, cloud, deviceName, getSession, isOnline } from './api';
 import { dbGet, dbSet } from './db';
 import { normalizeWorkspace } from './workspace';
+import { sha256 } from './backup';
+import { collisions } from './merge';
+
+export { sha256 } from './backup';
+export { mergeWorkspaces } from './merge';
 
 export interface SyncState {
   rev: number; // cloud revision this device last saw
@@ -19,14 +25,10 @@ export type SyncOutcome =
   | { kind: 'up-to-date' }
   | { kind: 'pushed'; rev: number }
   | { kind: 'pulled'; ws: Workspace; rev: number }
-  | { kind: 'conflict'; cloud: Workspace; cloudRev: number; cloudDevice: string; cloudUpdatedAt: string | null }
+  /** `combinable`: the two copies combine without losing an edit. */
+  | { kind: 'conflict'; combinable: boolean; cloud: Workspace; cloudRev: number; cloudDevice: string; cloudUpdatedAt: string | null }
   | { kind: 'offline' }
   | { kind: 'signed-out' };
-
-export async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** Stable serialisation (the timestamp of the last local save is not content). */
 export function serialize(ws: Workspace): string {
@@ -56,6 +58,8 @@ function parseCloud(data: string | null): Workspace {
 export async function syncNow(ws: Workspace): Promise<SyncOutcome> {
   if (!getSession()) return { kind: 'signed-out' };
   if (!isOnline()) return { kind: 'offline' };
+  // Counted from the start: an edit made while the upload runs is not part of it.
+  const startedAt = new Date().toISOString();
   const state = await getSyncState();
   const data = serialize(ws);
   const sha = await sha256(data);
@@ -64,83 +68,54 @@ export async function syncNow(ws: Workspace): Promise<SyncOutcome> {
 
   if (meta.rev === state.rev) {
     if (!localChanged) return { kind: 'up-to-date' };
-    return push(data, sha, meta.rev);
+    return push(ws, data, sha, meta.rev);
   }
   // The cloud moved on (another device synced) or this device never synced.
   const remote = await cloud.get();
   const cloudWs = parseCloud(remote.data);
   if (remote.sha256 && remote.sha256 === sha) {
-    await saveSyncState({ rev: remote.rev, sha, syncedAt: new Date().toISOString() });
+    await saveSyncState({ rev: remote.rev, sha, syncedAt: startedAt });
     return { kind: 'up-to-date' };
   }
-  if (meta.rev === 0) return push(data, sha, 0);
+  if (meta.rev === 0) return push(ws, data, sha, 0);
   if (!localChanged || isEmptyWorkspace(ws)) {
-    await saveSyncState({ rev: remote.rev, sha: await sha256(serialize(cloudWs)), syncedAt: new Date().toISOString() });
+    await saveSyncState({ rev: remote.rev, sha: await sha256(serialize(cloudWs)), syncedAt: startedAt });
     return { kind: 'pulled', ws: cloudWs, rev: remote.rev };
   }
-  return { kind: 'conflict', cloud: cloudWs, cloudRev: remote.rev, cloudDevice: remote.device, cloudUpdatedAt: remote.updated_at };
+  return { kind: 'conflict', combinable: await combinable(ws, cloudWs, state), cloud: cloudWs, cloudRev: remote.rev, cloudDevice: remote.device, cloudUpdatedAt: remote.updated_at };
 }
 
-async function push(data: string, sha: string, baseRev: number, force = false): Promise<SyncOutcome> {
+/** After a first sync, copies that never changed the same field combine by themselves. */
+async function combinable(ws: Workspace, other: Workspace, state?: SyncState): Promise<boolean> {
+  const { rev, syncedAt } = state ?? (await getSyncState());
+  return rev > 0 && !!syncedAt && !collisions(ws, other, syncedAt).length;
+}
+
+async function push(ws: Workspace, data: string, sha: string, baseRev: number, force = false): Promise<SyncOutcome> {
+  const startedAt = new Date().toISOString();
   try {
     const res = await cloud.put({ base_rev: baseRev, device: await deviceName(), sha256: sha, data, force });
-    await saveSyncState({ rev: res.rev, sha, syncedAt: new Date().toISOString() });
+    await saveSyncState({ rev: res.rev, sha, syncedAt: startedAt });
     return { kind: 'pushed', rev: res.rev };
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       const d = err.detail as { rev: number; device: string; updated_at: string | null; data: string | null };
-      return { kind: 'conflict', cloud: parseCloud(d.data), cloudRev: d.rev, cloudDevice: d.device, cloudUpdatedAt: d.updated_at };
+      const theirs = parseCloud(d.data);
+      return { kind: 'conflict', combinable: await combinable(ws, theirs), cloud: theirs, cloudRev: d.rev, cloudDevice: d.device, cloudUpdatedAt: d.updated_at };
     }
     throw err;
   }
 }
 
 /** Resolve a conflict by uploading this workspace over the cloud copy (its previous version stays in history). */
-export async function resolveWith(ws: Workspace, cloudRev: number): Promise<SyncOutcome> {
+export async function resolveWith(ws: Workspace, cloudRev: number, force = true): Promise<SyncOutcome> {
   const data = serialize(ws);
-  return push(data, await sha256(data), cloudRev, true);
+  return push(ws, data, await sha256(data), cloudRev, force);
 }
 
 /** Mark the cloud copy as accepted locally (after "use the cloud copy"). */
 export async function acceptCloud(ws: Workspace, rev: number): Promise<void> {
   await saveSyncState({ rev, sha: await sha256(serialize(ws)), syncedAt: new Date().toISOString() });
-}
-
-const stamp = (item: Record<string, unknown>): string => String(item.updatedAt ?? item.addedAt ?? item.createdAt ?? '');
-
-/**
- * Combine two workspaces item by item: everything from both is kept, where
- * both changed the same item the more recently edited version wins, and items
- * deleted on either side (after their last edit) stay deleted.
- */
-export function mergeWorkspaces(local: Workspace, remote: Workspace): Workspace {
-  const deleted: Record<string, string> = { ...remote.deleted };
-  for (const [id, when] of Object.entries(local.deleted)) if (!deleted[id] || when > deleted[id]) deleted[id] = when;
-  const out = { ...local, deleted } as Workspace;
-  for (const key of COLLECTIONS) {
-    const byId = new Map<string, Record<string, unknown>>();
-    for (const item of local[key] as unknown as Record<string, unknown>[]) byId.set(String(item.id), item);
-    for (const item of remote[key] as unknown as Record<string, unknown>[]) {
-      const mine = byId.get(String(item.id));
-      if (!mine || stamp(item) > stamp(mine)) byId.set(String(item.id), item);
-    }
-    const kept = [...byId.values()].filter((item) => {
-      const gone = deleted[String(item.id)];
-      return !gone || gone < stamp(item);
-    });
-    (out as unknown as Record<string, unknown>)[key] = kept;
-  }
-  // Marks are keyed by student, unit and component: keep one entry per key.
-  const marks = new Map<string, Workspace['marks'][number]>();
-  for (const m of out.marks) {
-    const k = `${m.studentId}|${m.unitId}|${m.componentId}`;
-    const prev = marks.get(k);
-    if (!prev || m.updatedAt > prev.updatedAt) marks.set(k, m);
-  }
-  out.marks = [...marks.values()];
-  out.settings = (remote.settings.updatedAt ?? '') > (local.settings.updatedAt ?? '') ? remote.settings : local.settings;
-  out.updatedAt = new Date().toISOString();
-  return out;
 }
 
 /** What differs between two workspaces, for the conflict review screen. */

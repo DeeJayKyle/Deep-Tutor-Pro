@@ -3,11 +3,11 @@ import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 
 import type { Programme, Reference } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { ai, requireAi } from '../lib/ai/router';
-import { applyOutline, removeProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
+import { applyOutline, needsOutline, removeProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
 import { navigate, useRoute } from '../state/router';
 import { patch, update, useWorkspace } from '../state/store';
 import { plural } from '../state/helpers';
-import { analyseUnits } from '../state/curriculumJobs';
+import { analyseUnits, suggestOutlines } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
 import { addReference } from '../state/library';
 import { A, Badge, Button, Card, EditableText, Empty, Field, FileButton, Input, LinkButton, Page, Progress, Select, Textarea, useAction, useUi } from '../ui/kit';
@@ -43,7 +43,7 @@ function CurriculumHome() {
 function ProgrammeCard({ programme: p }: { programme: Programme }) {
   const ws = useWorkspace();
   const units = ws.units.filter((u) => u.programmeId === p.id);
-  const analysed = units.filter((u) => u.analysed).length;
+  const analysed = units.filter((u) => !needsOutline(u)).length;
   const notes = ws.notes.filter((n) => units.some((u) => u.id === n.unitId)).length;
   return (
     <Card title={<A to={`/programmes/${p.id}`}>{p.title}</A>} actions={<Badge tone="accent">{p.awardLevel || 'Programme'}</Badge>}>
@@ -352,8 +352,9 @@ function ProgrammePage({ id }: { id: string }) {
     );
   const units = sortUnits(ws.units.filter((u) => u.programmeId === p.id));
   const classes = ws.classes.filter((c) => c.programmeId === p.id).sort((a, b) => a.year - b.year);
-  const job = jobs.find((j) => j.id === `analyse-${p.id}`);
-  const pending = units.filter((u) => !u.analysed);
+  const programmeJobs = jobs.filter((j) => j.id === `analyse-${p.id}` || j.id === `suggest-${p.id}`);
+  const working = programmeJobs.some((j) => j.status === 'running');
+  const pending = units.filter(needsOutline);
   const years = [...new Set(units.map((u) => u.year))].sort((a, b) => a - b);
   const source = ws.references.find((r) => r.id === p.sourceReferenceId);
   const set = (changes: Partial<Programme>) => patch('programmes', p.id, changes);
@@ -382,9 +383,19 @@ function ProgrammePage({ id }: { id: string }) {
       }
       actions={
         <>
-          {pending.length > 0 && (!job || job.status !== 'running') && (
+          {pending.length > 0 && !working && (
             <Button variant="primary" icon={<Wand2 className="h-4 w-4" />} onClick={() => void run('analyse', () => analyseUnits(p.id))}>
               Extract details for {plural(pending.length, 'unit')}
+            </Button>
+          )}
+          {pending.length > 0 && !working && (
+            <Button
+              icon={<Sparkles className="h-4 w-4" />}
+              onClick={async () => {
+                if (await confirm(`Let AI suggest an outline for ${plural(pending.length, 'unit')}?`, { ok: 'Suggest outlines', detail: 'Do this only for units whose topics are not in your curriculum: extract the details first. Suggested topics are marked until you have checked them.' })) void run('suggest', () => suggestOutlines(p.id));
+              }}
+            >
+              Suggest outlines
             </Button>
           )}
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()}>
@@ -393,8 +404,8 @@ function ProgrammePage({ id }: { id: string }) {
         </>
       }
     >
-      {job && (
-        <Card className="mb-4">
+      {programmeJobs.map((job) => (
+        <Card key={job.id} className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <Progress value={job.total ? job.done / job.total : 1} label={`${job.label}: ${job.done} of ${job.total} — ${job.message}`} />
@@ -407,7 +418,7 @@ function ProgrammePage({ id }: { id: string }) {
             )}
           </div>
         </Card>
-      )}
+      ))}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="About this programme" className="lg:col-span-1">
@@ -470,7 +481,8 @@ function ProgrammePage({ id }: { id: string }) {
                         <span className="text-xs text-muted">{plural(u.topics.length, 'topic')}</span>
                         {notes > 0 && <Badge tone="good">{notes} notes</Badge>}
                         {papers > 0 && <Badge tone="accent">{papers} papers</Badge>}
-                        {!u.analysed && <Badge tone="warn">outline pending</Badge>}
+                        {needsOutline(u) && <Badge tone="warn">outline pending</Badge>}
+                        {u.outlineSuggested && <Badge tone="warn">suggested by AI</Badge>}
                       </a>
                     );
                   })}

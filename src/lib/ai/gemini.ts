@@ -36,6 +36,8 @@ export interface Ask {
   /** Data URLs of photos and recordings. */
   media?: string[];
   json?: boolean;
+  /** How much to reason before answering. Left out: the model's own default, which is next to nothing on Flash-Lite. */
+  think?: 'medium' | 'high';
   web?: boolean;
   signal?: AbortSignal;
 }
@@ -141,6 +143,9 @@ function read(res: Reply, web: boolean): { text: string; web?: WebSource[] } {
   return web ? withSources(text, c?.groundingMetadata) : { text };
 }
 
+/** Gemini 2.5 takes a budget (-1: as much as it needs), later models a level; both together are refused. */
+const thinking = (model: string, level: Ask['think']) => (!level ? {} : { thinkingConfig: /-2\.\d/.test(model) ? { thinkingBudget: -1 } : { thinkingLevel: level } });
+
 export async function askGemini(ask: Ask): Promise<Answer> {
   const key = aiKey();
   if (key !== blockedFor) {
@@ -158,13 +163,16 @@ export async function askGemini(ask: Ask): Promise<Answer> {
     generationConfig: { maxOutputTokens: 65_536, ...(ask.json ? { responseMimeType: 'application/json' } : {}) },
     ...(ask.web ? { tools: [{ google_search: {} }] } : {}),
   };
-  const body = JSON.stringify(request);
+  const bodyFor = (model: string) => JSON.stringify({ ...request, generationConfig: { ...request.generationConfig, ...thinking(model, ask.think) } });
   const idOf = (model: string) => (ask.web ? `${model}+web` : model);
 
   for (let round = 0; ; round += 1) {
     for (const model of ask.models) {
       if ((blocked.get(idOf(model))?.until ?? 0) > Date.now()) continue;
-      const res = await send(`${API}/${model}:generateContent`, { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, timeout: TIMEOUT, signal: ask.signal });
+      const post = (body: string) => send(`${API}/${model}:generateContent`, { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, timeout: TIMEOUT, signal: ask.signal });
+      let res = await post(bodyFor(model));
+      // A model that does not know this setting can still answer without it.
+      if (ask.think && res.status === 400 && /think/i.test(res.text)) res = await post(JSON.stringify(request));
       if (res.ok) return { ...read(res, !!ask.web), model: `Google Gemini · ${model}` };
       const block = blockFor(res) ?? (ask.web && res.status === 400 && !/api key/i.test(res.text) ? { until: Date.now() + 24 * HOUR, daily: false } : null);
       if (!block) refuse(res);

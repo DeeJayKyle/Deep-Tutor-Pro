@@ -6,7 +6,7 @@ import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './ge
 import { aiKey } from './key';
 import { normaliseFormat, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
 import * as prompts from './prompts';
-import type { AssessmentBody, NotesBody, QuestionsBody, SolveBody, Turn, UnitCtx } from './types';
+import type { AssessmentBody, MatchBody, NotesBody, QuestionsBody, SolveBody, SuggestBody, Turn, UnitCtx } from './types';
 
 export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './types';
 
@@ -73,19 +73,31 @@ export interface ChatRequest {
 
 export const ai = {
   outline: async (text: string, titleHint: string, signal?: AbortSignal) => {
-    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.outlinePrompt({ text, title_hint: titleHint }), signal });
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.outlinePrompt({ text, title_hint: titleHint }), think: 'medium', signal });
     const outline = parseAi(CurriculumSchema, normaliseOutline(data), 'the curriculum');
     if (!outline.units.length) throw new Error('No course units were found. Check that the document is a curriculum or teacher’s guide.');
     return { ...outline, truncated: text.length > prompts.MAX_DOCUMENT_CHARS, model };
   },
 
   unitDetail: async (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) => {
-    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.unitPrompt({ programme, unit, text }), signal });
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.unitPrompt({ programme, unit, text }), think: 'medium', signal });
     return { ...parseAi(UnitOutlineSchema, normaliseUnit(data, unit.total_hours), 'the unit outline'), model };
   },
 
+  suggestOutline: async (body: SuggestBody, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.PLANNER_SYSTEM, text: prompts.suggestPrompt(body), think: 'high', signal });
+    return { ...parseAi(UnitOutlineSchema, normaliseUnit(data, body.unit.total_hours), 'the suggested outline'), model };
+  },
+
+  /** The units a document is useful for, as positions in `body.units`. */
+  matchReference: async (body: MatchBody, signal?: AbortSignal): Promise<number[]> => {
+    const { data } = await askJson({ models: FAST_MODELS, system: prompts.LIBRARIAN_SYSTEM, text: prompts.matchPrompt(body), think: 'medium', signal });
+    const numbers = Array.isArray(data.units) ? data.units.map(Number) : [];
+    return [...new Set(numbers)].filter((n) => Number.isInteger(n) && n >= 1 && n <= body.units.length).slice(0, 8).map((n) => n - 1);
+  },
+
   notes: async (body: NotesBody, signal?: AbortSignal) => {
-    const { text, model } = await ask({ models: FAST_MODELS, system: prompts.AUTHOR_SYSTEM, text: prompts.notesPrompt(body), signal });
+    const { text, model } = await ask({ models: FAST_MODELS, system: prompts.AUTHOR_SYSTEM, text: prompts.notesPrompt(body), think: 'medium', signal });
     return { ...parseAi(LectureNotesSchema, { markdown: unfence(text) }, 'the lecture notes'), model };
   },
 
@@ -102,12 +114,13 @@ export const ai = {
   },
 
   assessment: async (body: AssessmentBody, signal?: AbortSignal) => {
-    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.assessmentPrompt(body), signal });
+    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.assessmentPrompt(body), think: 'high', signal });
     return { ...parseAi(ExamPaperSchema, normalisePaper(data), 'the paper'), model };
   },
 
-  questions: async (body: QuestionsBody, signal?: AbortSignal) => {
-    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.questionsPrompt(body), signal });
+  /** `background`: leaves the strongest models' few free requests to what the tutor asks for. */
+  questions: async (body: QuestionsBody, signal?: AbortSignal, background = false) => {
+    const { data, model } = await askJson({ models: background ? FAST_MODELS : STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.questionsPrompt(body), think: 'medium', signal });
     const questions = normaliseQuestions(data.questions).map((q) => ({ ...q, topic: q.topic || body.topic.title }));
     return { ...parseAi(QuestionSetSchema, { questions }, 'the questions'), model };
   },

@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ai } from '../src/lib/ai/router';
 import { ApiError } from '../src/lib/net';
-import { emptyWorkspace } from '../src/lib/workspace';
+import { emptyWorkspace, normalizeWorkspace } from '../src/lib/workspace';
 import type { Unit } from '../src/lib/model';
 import { autopilot, autopilotAdd, autopilotClear, autopilotStop, autopilotUndo, isActive } from '../src/state/autopilot';
-import { topicsToWrite, writeProgrammeNotes } from '../src/state/curriculumJobs';
+import { analyseUnits, suggestOutline, suggestOutlines, topicsToWrite, writeProgrammeNotes } from '../src/state/curriculumJobs';
 import { allJobs, anyRunning, resumeJobs } from '../src/state/jobs';
 import { guessCategory, matchUnits } from '../src/state/library';
 import { replaceWorkspace, store, update } from '../src/state/store';
 
 vi.mock('../src/lib/ai/router', async (original) => {
   const real = await original<typeof import('../src/lib/ai/router')>();
-  return { ...real, requireAi: async () => undefined, ai: { outline: vi.fn(), unitDetail: vi.fn(), examFormat: vi.fn(), notes: vi.fn() } };
+  return { ...real, requireAi: async () => undefined, ai: { outline: vi.fn(), unitDetail: vi.fn(), examFormat: vi.fn(), notes: vi.fn(), suggestOutline: vi.fn() } };
 });
 
 const unit = { year: 1, semester: 1, credit_units: 3, lecture_hours: 30, tutorial_hours: 0, practical_hours: 0, clinical_hours: 0, total_hours: 30, start_marker: '' };
@@ -115,6 +115,44 @@ describe('autopilot', () => {
     expect(store.get().programmes).toEqual([]);
     expect(store.get().references).toHaveLength(1);
     expect(autopilot().items[0].stage).toBe('check');
+  });
+});
+
+describe('a unit without topics in the curriculum', () => {
+  const setUp = async () => {
+    vi.mocked(ai.unitDetail).mockResolvedValue({ ...DETAIL, topics: [] } as never);
+    autopilotAdd([curriculum()]);
+    await finished();
+    return store.get().programmes[0].id;
+  };
+
+  it('stays pending and is reported, after a second, wider look', async () => {
+    const programme = await setUp();
+    expect(ai.unitDetail).toHaveBeenCalledTimes(4);
+    expect(store.get().units.map((u) => u.analysed)).toEqual([false, false]);
+    const job = await analyseUnits(programme, [store.get().units[0].id]);
+    expect(job.errors).toEqual([expect.stringContaining('lists no topics')]);
+  });
+
+  it('can be suggested for the whole programme, leaving units that have topics alone', async () => {
+    const programme = await setUp();
+    vi.mocked(ai.suggestOutline).mockResolvedValue(DETAIL as never);
+    await suggestOutline(store.get().units[0].id);
+    const job = await suggestOutlines(programme);
+    expect([job.total, job.errors, vi.mocked(ai.suggestOutline).mock.calls.length]).toEqual([1, [], 2]);
+    expect(store.get().units.every((u) => u.outlineSuggested)).toBe(true);
+  });
+
+  it('can have an outline suggested, marked as such and kept through a restart', async () => {
+    await setUp();
+    vi.mocked(ai.suggestOutline).mockResolvedValue(DETAIL as never);
+    await suggestOutline(store.get().units[0].id);
+    expect(store.get().units[0]).toMatchObject({ analysed: true, outlineSuggested: true, hoursEstimated: true, topics: [{ title: 'Drug absorption' }] });
+    expect(normalizeWorkspace(JSON.parse(JSON.stringify(store.get()))).units[0].outlineSuggested).toBe(true);
+    // Reading it from the curriculum replaces the suggestion and its mark.
+    vi.mocked(ai.unitDetail).mockResolvedValue(DETAIL as never);
+    await analyseUnits(store.get().programmes[0].id, [store.get().units[0].id]);
+    expect(store.get().units[0].outlineSuggested).toBeFalsy();
   });
 });
 

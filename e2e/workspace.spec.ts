@@ -28,6 +28,7 @@ let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.getItem('dtp-device-prefs') ?? localStorage.setItem('dtp-device-prefs', JSON.stringify({ autoAi: 'off' })));
   await seed(page);
 });
 test.afterEach(() => expect(errors).toEqual([]));

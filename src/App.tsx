@@ -36,6 +36,7 @@ import { useTheme } from './ui/theme';
 import { getPrefs, setPrefs, usePrefs } from './lib/prefs';
 import './state/curriculumJobs';
 import './state/autopilot';
+import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
 import { cancelJob, dismissJob, restoreJobs, resumeJob, resumeJobs, useJobs } from './state/jobs';
 
@@ -323,7 +324,7 @@ export function App() {
         await Promise.all([loadKey(), loadOldAccount()]);
         if (cancelled) return;
         setReady(true);
-        void restoreJobs();
+        void restoreJobs().then(startSteward);
       } catch (err) {
         setError((err as Error).message || String(err));
       }

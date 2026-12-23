@@ -15,6 +15,8 @@ import { replaceWorkspace, setSettings, store, useWorkspace } from '../state/sto
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
+import { SHARED_DAILY } from '../state/steward';
+import { AutoAiSelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
 import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
@@ -89,6 +91,13 @@ function Ai() {
             </a>
           </div>
         </form>
+      </Card>
+      <Card title="AI by itself">
+        <AutoAiSelect />
+        <p className="mt-3 text-xs text-muted">
+          For programmes made from a curriculum, AI completes the outlines and then drafts notes and questions for every topic, with your linked references. It only fills gaps, and never changes your own work. Exam papers are written when you ask, and approving stays with you.
+          {source === 'built-in' && ` With the built-in key it writes up to ${SHARED_DAILY} notes or question sets a day.`}
+        </p>
       </Card>
       <Card title="Lecture notes">
         <Field label="Default detail level">

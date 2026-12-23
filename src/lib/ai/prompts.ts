@@ -1,4 +1,4 @@
-import type { AssessmentBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, UnitBody, UnitCtx } from './types';
+import type { AssessmentBody, MatchBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, SuggestBody, UnitBody, UnitCtx } from './types';
 
 // The instructions sent to Gemini for each task. They are the ones version 2
 // used on the DeepTutor server (tests/prompts.test.ts holds them to that).
@@ -75,6 +75,38 @@ export function unitPrompt(req: UnitBody): string {
   ].join('\n');
 }
 
+export const PLANNER_SYSTEM = "You are an experienced curriculum developer for tertiary health-science and technical programmes. You propose a teaching outline where a curriculum gives none. Match the level of the award and the year of study, and leave to the programme's other units what belongs there. Reply with one JSON object and nothing else.";
+
+export function suggestPrompt(req: SuggestBody): string {
+  return [
+    unitLine(req.unit, req.programme),
+    req.unit.overview ? `Course description: ${req.unit.overview}` : '',
+    req.siblings.length ? `Other units of the programme: ${req.siblings.slice(0, 80).join('; ')}` : '',
+    '',
+    `The curriculum lists no topics for this unit. Suggest its outline: topics in teaching order whose hours add up to ${num(req.unit.total_hours || 30)}, each with 2 to 6 learning objectives and its subtopics. Return JSON:`,
+    '{"overview": "", "aims": [], "learning_outcomes": [], "topics": [{"title": "", "hours": 0, "objectives": [], "subtopics": [], "practicals": ""}], "teaching_methods": [], "assessment": "", "references": []}',
+    'Leave "references" empty unless a book is named in the excerpts below.',
+    '',
+    sourcesBlock(req.sources),
+  ].join('\n');
+}
+
+export const LIBRARIAN_SYSTEM = 'You are the librarian of a health-science and technical college. You decide which course units a document should be used for as a teaching reference. Reply with one JSON object and nothing else.';
+
+export function matchPrompt(req: MatchBody): string {
+  return [
+    `Document: ${req.name} (${req.category})`,
+    '',
+    'COURSE UNITS:',
+    ...req.units.map((u, i) => `${i + 1}. ${u.label}${u.topics.length ? `: ${u.topics.slice(0, 15).join('; ')}` : ''}`),
+    '',
+    'Which of these units would a lecturer use this document for? Return {"units": [numbers]}, the most useful first and at most 8. Choose a unit only when the document covers a good part of what it teaches. Return an empty list when none fits.',
+    '',
+    'FROM THE DOCUMENT:',
+    req.text,
+  ].join('\n');
+}
+
 export function notesPrompt(req: NotesBody): string {
   const { topic } = req;
   const hours = hoursLabel(req.hour_start, topic.hours);
@@ -85,6 +117,8 @@ export function notesPrompt(req: NotesBody): string {
     topic.objectives.length ? `Learning objectives:\n${topic.objectives.map((o) => `- ${o}`).join('\n')}` : '',
     topic.subtopics.length ? `Subtopics to cover:\n${topic.subtopics.map((s) => `- ${s}`).join('\n')}` : '',
     topic.practicals ? `Practicals: ${topic.practicals}` : '',
+    ...(req.before?.length ? [`Already taught in this unit: ${req.before.join('; ')}. Build on these and do not teach them again.`] : []),
+    ...(req.after?.length ? [`Taught later in this unit: ${req.after.join('; ')}. Leave these to their own lectures.`] : []),
     req.audience ? `Audience: ${req.audience}` : '',
     '',
     `Write ${DETAIL_BRIEF[req.detail] ?? DETAIL_BRIEF.standard} in Markdown for this topic, organised by contact hours:`,

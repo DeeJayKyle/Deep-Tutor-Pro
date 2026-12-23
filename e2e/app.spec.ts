@@ -7,6 +7,8 @@ const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url)
 // Newer Chromium returns a Promise from scrollIntoView(); emulate it everywhere so
 // code that leaks such return values (e.g. from an effect) fails on any browser.
 test.beforeEach(async ({ page }) => {
+  // What AI does by itself has tests of its own (steward.spec.ts).
+  await page.addInitScript(() => localStorage.getItem('dtp-device-prefs') ?? localStorage.setItem('dtp-device-prefs', JSON.stringify({ autoAi: 'off' })));
   await page.addInitScript(() => {
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (...args: Parameters<typeof original>) {
@@ -39,7 +41,7 @@ function collectErrors(page: Page): string[] {
 async function importCurriculum(page: Page) {
   page.on('console', (m) => process.env.DEBUG_E2E && console.log('console:', m.text()));
   await page.goto('/#/curriculum?import=1');
-  await page.locator('input[type=file]').first().setInputFiles(fixture('curriculum.pdf'));
+  await page.locator('main input[type=file]').first().setInputFiles(fixture('curriculum.pdf'));
   await expect(page.getByText(/curriculum\.pdf — [\d,]+ characters/)).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Analyse with AI' }).click();
   await expect(page.getByText('Review the analysis')).toBeVisible();
@@ -365,5 +367,32 @@ test('the Android app offers a newer release from GitHub', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Download update' })).toHaveAttribute('href', /Deep-Tutor-Pro-99\.0\.0-Android\.apk$/);
   await page.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByText('is available.', { exact: false })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('units without topics stay pending, and can get an outline suggested by AI', async ({ page }) => {
+  const server = await installFakeGemini(page);
+  server.noTopics = true;
+  const errors = collectErrors(page);
+  await importCurriculum(page);
+  await expect(page.getByText(/Finished with 3 problem/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('outline pending')).toHaveCount(3);
+  await expect(page.getByText(/lists no topics for this unit/).first()).toBeVisible();
+
+  // One unit, from its own page.
+  await page.locator('main').getByRole('link', { name: /Pharmacology I/ }).click();
+  await page.getByRole('button', { name: 'Suggest an outline' }).click();
+  await expect(page.getByText(/suggested by AI. They are not from your curriculum/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /3 topics, 60 of 60 contact hours/ })).toBeVisible();
+  await page.getByRole('button', { name: 'I have checked them' }).click();
+  await expect(page.getByText(/suggested by AI. They are not from your curriculum/)).toHaveCount(0);
+
+  // The rest of the programme together.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Suggest outlines' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Suggest outlines' }).click();
+  await expect(page.getByText('suggested by AI', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('outline pending')).toHaveCount(0);
+  expect(server.calls.filter((c) => c.task === 'suggest')).toHaveLength(3);
   expect(errors).toEqual([]);
 });

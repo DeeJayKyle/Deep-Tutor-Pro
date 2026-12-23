@@ -37,6 +37,9 @@ export interface NotesBody {
   hour_start: number;
   sources: Sources;
   detail: string;
+  /** Titles of the topics taught before and after this one, in order. */
+  before?: string[];
+  after?: string[];
   audience?: string;
   instructions?: string;
 }
@@ -79,4 +82,20 @@ export interface SolveBody {
   images: string[];
   documents: SourceText[];
   context?: string;
+}
+
+export interface SuggestBody {
+  programme: string;
+  unit: UnitCtx;
+  /** The programme's other units, so that topics are not repeated. */
+  siblings: string[];
+  sources: SourceText[];
+}
+
+export interface MatchBody {
+  name: string;
+  category: string;
+  /** The opening of the document, and what it says further in. */
+  text: string;
+  units: { label: string; topics: string[] }[];
 }

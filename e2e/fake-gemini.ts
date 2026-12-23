@@ -4,11 +4,13 @@ import type { Page, Route } from '@playwright/test';
 // prompt and answers the way Gemini does. Document reading, OCR, grading,
 // storage and exports all run for real in the browser.
 
-type Task = 'outline' | 'unit' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve';
+type Task = 'outline' | 'unit' | 'suggest' | 'match' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve';
 export interface FakeGemini {
   calls: { task: Task; model: string; key: string; prompt: string; web: boolean }[];
   /** Models that answer "used up for today". */
   usedUp: string[];
+  /** The curriculum describes the units but lists no topics. */
+  noTopics?: boolean;
 }
 
 const OUTLINE = {
@@ -57,6 +59,8 @@ const q = (type: string, prompt: string, marks: number, extra: Record<string, un
 const TASKS: [RegExp, Task][] = [
   [/^Analyse this curriculum/, 'outline'],
   [/extract this unit's full outline/, 'unit'],
+  [/Suggest its outline: topics in teaching order/, 'suggest'],
+  [/Which of these units would a lecturer use/, 'match'],
   [/in Markdown for this topic, organised by contact hours/, 'notes'],
   [/^Turn these lecture notes into a presentation/, 'slides'],
   [/^Instruction: /, 'revise'],
@@ -71,6 +75,9 @@ function reply(task: Task, prompt: string): unknown {
   switch (task) {
     case 'outline':
       return OUTLINE;
+    case 'match':
+      return { units: [Number(find(/^(\d+)\. .*Pharmacology I/m))] };
+    case 'suggest':
     case 'unit':
       return unitDetail(find(/^Course unit: \S+ \S+ (.+)$/m));
     case 'notes':
@@ -118,7 +125,8 @@ export async function installFakeGemini(page: Page): Promise<FakeGemini> {
     const prompt = body.contents.at(-1)!.parts[0].text ?? '';
     const task = TASKS.find(([re]) => re.test(prompt))?.[1] ?? 'solve';
     state.calls.push({ task, model, key, prompt, web: !!body.tools });
-    const answer = reply(task, prompt);
+    let answer = reply(task, prompt);
+    if (task === 'unit' && state.noTopics) answer = { ...(answer as object), topics: [] };
     return json(route, {
       candidates: [
         {

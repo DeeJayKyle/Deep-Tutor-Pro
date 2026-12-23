@@ -7,6 +7,7 @@ import { analyseUnits } from './curriculumJobs';
 import { plural } from './helpers';
 import { cancelJob, defineJob, otherWork, startJob, waitFor } from './jobs';
 import { addReference, CATEGORY_LABEL, matchUnits } from './library';
+import { isUntouched } from './steward';
 import { store, update, upsert } from './store';
 
 // Autopilot: the tutor drops documents and the rest happens by itself.
@@ -229,7 +230,7 @@ export function autopilotUndo(): string[] {
     for (const p of w.programmes.filter((x) => programmes.includes(x.id))) {
       const units = new Set(w.units.filter((u) => u.programmeId === p.id).map((u) => u.id));
       const classes = new Set(w.classes.filter((c) => c.programmeId === p.id).map((c) => c.id));
-      const used = [w.notes, w.papers, w.bank].some((list) => list.some((x) => units.has(x.unitId))) || w.students.some((s) => classes.has(s.classId));
+      const used = [w.notes, w.papers, w.bank].some((list) => list.some((x) => units.has(x.unitId) && !isUntouched(x))) || w.students.some((s) => classes.has(s.classId));
       if (used) {
         kept.push(p.title);
         if (p.sourceReferenceId) keepRefs.add(p.sourceReferenceId);

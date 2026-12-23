@@ -125,8 +125,10 @@ jobs:
           for model in $(node -e "
             const s = require('fs').readFileSync('src/lib/ai/gemini.ts', 'utf8');
             console.log([...new Set(s.match(/gemini-[0-9a-z.-]+/g))].join(' '))"); do
+            # The app asks for reasoning: check that the model accepts the setting.
+            case "$model" in *-2.5-*) think='"thinkingBudget":-1' ;; *) think='"thinkingLevel":"medium"' ;; esac
             status="$(printf 'x-goog-api-key: %s' "$key" | curl -sS -m 60 -o answer.json -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
-              -d '{"contents":[{"parts":[{"text":"Reply with OK."}]}]}' \
+              -d '{"contents":[{"parts":[{"text":"Reply with OK."}]}],"generationConfig":{"thinkingConfig":{'"$think"'}}}' \
               "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent" || true)"
             echo "$model: HTTP $status"
             if [ "$status" = 200 ]; then answered=yes; fi

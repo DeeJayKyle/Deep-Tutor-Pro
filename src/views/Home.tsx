@@ -4,11 +4,13 @@ import type { Workspace } from '../lib/model';
 import { useWorkspace } from '../state/store';
 import { keySource, onKey } from '../lib/ai/key';
 import { oldAccount, onOldAccount } from '../lib/oldCloud';
-import { sortUnits } from '../lib/curriculum';
+import { needsOutline, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
 import { A, Card, Empty, LinkButton, Page } from '../ui/kit';
 import { AutopilotCard } from '../ui/Autopilot';
+import { StewardCard } from '../ui/StewardCard';
+import { usePrefs, type DevicePrefs } from '../lib/prefs';
 import { MeterList } from '../ui/Charts';
 import { formatDate, plural } from '../state/helpers';
 
@@ -21,22 +23,25 @@ interface Step {
 }
 
 /** What to do next, worked out from the workspace (most useful first). */
-export function nextSteps(ws: Workspace, { hasKey, oldCopy }: { hasKey: boolean; oldCopy: boolean }): Step[] {
+export function nextSteps(ws: Workspace, { hasKey, oldCopy, autoAi = 'off' }: { hasKey: boolean; oldCopy: boolean; autoAi?: DevicePrefs['autoAi'] }): Step[] {
   const steps: Step[] = [];
   const covered = coveredTopics(ws);
   if (!ws.programmes.length && !ws.units.length)
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
   if (oldCopy) steps.push({ icon: CloudDownload, title: 'Bring over your cloud copy', detail: 'Accounts and cloud sync have been removed. Fetch what your old account still holds, so everything is on this device.', to: '/settings?tab=data', action: 'Open' });
   if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Gemini key', detail: 'This copy of the app has no built-in key. AI features need one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
-  const pending = ws.units.filter((u) => !u.analysed);
-  if (pending.length) {
+  const pending = ws.units.filter(needsOutline);
+  const byItself = hasKey && autoAi !== 'off'; // then it needs no reminder
+  if (pending.length && !byItself) {
     const p = ws.programmes.find((x) => x.id === pending[0].programmeId);
     steps.push({ icon: Wand2, title: `Finish reading ${plural(pending.length, 'unit outline')}`, detail: 'Topics, contact hours and learning objectives have not been extracted yet.', to: p ? `/programmes/${p.id}` : '/units', action: 'Open' });
   }
+  const suggested = ws.units.filter((u) => u.outlineSuggested);
+  if (suggested.length) steps.push({ icon: CheckCircle2, title: `Check ${plural(suggested.length, 'suggested outline')}`, detail: 'The curriculum lists no topics for these units, so AI suggested them.', to: `/units/${suggested[0].id}`, action: 'Check' });
   const gaps = sortUnits(ws.units)
     .map((u) => ({ u, missing: u.topics.filter((t) => !covered.has(t.id)).length }))
     .filter((x) => x.missing > 0);
-  if (gaps.length) {
+  if (gaps.length && !(byItself && autoAi === 'all')) {
     const g = gaps[0];
     steps.push({ icon: FileText, title: `Write notes for ${g.u.code || g.u.title}`, detail: `${plural(g.missing, 'topic')} in this unit ${g.missing === 1 ? 'has' : 'have'} no lecture notes${gaps.length > 1 ? `; ${plural(gaps.length - 1, 'other unit')} too` : ''}.`, to: `/units/${g.u.id}?tab=notes`, action: 'Generate' });
   }
@@ -55,7 +60,8 @@ export default function Home() {
   const ws = useWorkspace();
   const hasKey = useSyncExternalStore(onKey, keySource, keySource) !== 'none';
   const oldCopy = !!useSyncExternalStore(onOldAccount, oldAccount, oldAccount);
-  const steps = nextSteps(ws, { hasKey, oldCopy });
+  const { autoAi } = usePrefs();
+  const steps = nextSteps(ws, { hasKey, oldCopy, autoAi });
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const greeting = ws.settings.tutorName ? `Welcome back, ${ws.settings.tutorName}` : 'Welcome to Deep Tutor Pro';
   const unitsById = new Map(ws.units.map((u) => [u.id, u]));
@@ -83,6 +89,7 @@ export default function Home() {
   return (
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
       <AutopilotCard />
+      <StewardCard />
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="lg:col-span-2" aria-labelledby="next-steps">
           <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">

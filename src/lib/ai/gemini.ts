@@ -8,9 +8,21 @@ import type { Turn } from './types';
 // and Google retires models over time. So every kind of task has a list of
 // models: one that is used up, overloaded or gone is skipped, and the next one
 // answers. Only when all are used up does the tutor hear about it.
+//
+// A model can also stay silent. It may be stuck or only thinking, and there is
+// no telling which, so the next model is asked as well: the first one to start
+// writing gives the answer, and the others are stopped.
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const TIMEOUT = 330_000;
+/** How long a model may be silent before the next one is asked too. Reasoning takes longer. */
+const PATIENCE = { none: 20_000, medium: 40_000, high: 60_000 };
+/** How long an answer that is being written may pause. */
+const STALL = 60_000;
+/** Models asked at the same time, at most: each one uses up a free request. */
+const TOGETHER = 3;
+/** How long a silent model is asked last. */
+const REST = 600_000;
 
 /** Many requests a day: curricula, notes, slides, reading voice notes. */
 export const FAST_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
@@ -63,7 +75,12 @@ type Block = { until: number; daily: boolean };
 /** Models not worth asking for now. Web search has limits of its own. */
 const blocked = new Map<string, Block>();
 let blockedFor = ''; // the key those limits belong to
-export const resetLimits = () => blocked.clear();
+/** Models that stayed silent lately, and until when they are asked last. */
+const silent = new Map<string, number>();
+export const resetLimits = () => {
+  blocked.clear();
+  silent.clear();
+};
 
 const HOUR = 3_600_000;
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -146,6 +163,121 @@ function read(res: Reply, web: boolean): { text: string; web?: WebSource[] } {
 /** Gemini 2.5 takes a budget (-1: as much as it needs), later models a level; both together are refused. */
 const thinking = (model: string, level: Ask['think']) => (!level ? {} : { thinkingConfig: /-2\.\d/.test(model) ? { thinkingBudget: -1 } : { thinkingLevel: level } });
 
+/** Puts the pieces of a streamed answer together. */
+function collect() {
+  let pending = '';
+  let error: unknown;
+  const parts: { text: string }[] = [];
+  const body: GenerateBody = {};
+  let finishReason: string | undefined;
+  const take = (event: string) => {
+    const data = event.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n').trim();
+    if (!data) return;
+    const piece = JSON.parse(data) as GenerateBody & ErrorBody;
+    if (piece.error) error = piece;
+    if (piece.promptFeedback) body.promptFeedback = piece.promptFeedback;
+    const c = piece.candidates?.[0];
+    if (c?.finishReason) finishReason = c.finishReason;
+    for (const p of c?.content?.parts ?? []) if (p.text && !p.thought) parts.push({ text: p.text });
+  };
+  return {
+    /** Whether the answer has begun. */
+    onData(chunk: string): boolean {
+      const events = (pending + chunk).split(/\r?\n\r?\n/);
+      pending = events.pop() ?? '';
+      events.forEach(take);
+      return parts.length > 0;
+    },
+    finish(res: Reply): Reply {
+      if (pending.trim()) take(pending);
+      const code = (error as { error: { code?: number } } | undefined)?.error.code ?? 500;
+      if (error) return { ...res, ok: false, status: code, json: error };
+      // Without an ending it was cut off on the way: as if the model had failed.
+      if (!finishReason && !body.promptFeedback?.blockReason) return { ...res, ok: false, status: 502, json: null };
+      return { ...res, json: { ...body, candidates: [{ finishReason, content: { parts } }] } };
+    },
+  };
+}
+
+type Post = (model: string, signal: AbortSignal, begun: () => void) => Promise<Reply>;
+type Outcome = { model: string; res: Reply } | { model: string; err: unknown };
+
+/**
+ * The first model that answers. Each one that fails is reported to `failed`;
+ * null when all of them did.
+ */
+async function firstToAnswer(models: string[], ask: Ask, post: Post, failed: (model: string, res: Reply) => void): Promise<{ model: string; res: Reply } | null> {
+  const queue = [...models];
+  const running = new Map<string, { stop: () => void; outcome: Promise<Outcome> }>();
+  const start = Date.now();
+  let writing = '';
+  let late: unknown;
+  /** One model has the answer: stops the others, and asks those that kept it waiting last from now on. */
+  const settle = (model: string) => {
+    let before = true;
+    for (const [other, { stop }] of [...running]) {
+      if (other === model) {
+        before = false;
+        continue;
+      }
+      if (before) silent.set(other, Date.now() + REST);
+      running.delete(other);
+      stop();
+    }
+  };
+  const launch = (model: string) => {
+    const controller = new AbortController();
+    const begun = () => {
+      if (writing || !running.has(model)) return;
+      writing = model;
+      settle(model);
+    };
+    const outcome = post(model, controller.signal, begun).then(
+      (res): Outcome => ({ model, res }),
+      (err: unknown): Outcome => ({ model, err }),
+    );
+    running.set(model, { stop: () => controller.abort(), outcome });
+  };
+  const cancel = () => running.forEach((r) => r.stop());
+  ask.signal?.addEventListener('abort', cancel);
+  try {
+    for (;;) {
+      if (ask.signal?.aborted) throw new ApiError('Cancelled.', 0, undefined, 'cancelled');
+      const inTime = Date.now() - start < TIMEOUT;
+      if (!writing && queue.length && running.size < TOGETHER && inTime) launch(queue.shift() as string);
+      if (!running.size) {
+        if (late) throw late;
+        return null;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const quiet = new Promise<null>((resolve) => {
+        if (!writing && queue.length && running.size < TOGETHER) timer = setTimeout(() => resolve(null), PATIENCE[ask.think ?? 'none']);
+      });
+      const next = await Promise.race([quiet, ...[...running.values()].map((r) => r.outcome)]);
+      clearTimeout(timer);
+      if (!next || !running.has(next.model)) continue;
+      if ('res' in next && next.res.ok) {
+        settle(next.model);
+        return next;
+      }
+      running.delete(next.model);
+      if (writing === next.model) writing = '';
+      if ('res' in next) {
+        failed(next.model, next.res);
+        continue;
+      }
+      if (next.err instanceof ApiError && next.err.reason === 'timeout') {
+        silent.set(next.model, Date.now() + REST);
+        late = next.err;
+      } else if (running.size) late = next.err;
+      else throw next.err; // no connection: another model would not help
+    }
+  } finally {
+    ask.signal?.removeEventListener('abort', cancel);
+    cancel();
+  }
+}
+
 export async function askGemini(ask: Ask): Promise<Answer> {
   const key = aiKey();
   if (key !== blockedFor) {
@@ -166,18 +298,35 @@ export async function askGemini(ask: Ask): Promise<Answer> {
   const bodyFor = (model: string) => JSON.stringify({ ...request, generationConfig: { ...request.generationConfig, ...thinking(model, ask.think) } });
   const idOf = (model: string) => (ask.web ? `${model}+web` : model);
 
+  const post: Post = async (model, signal, begun) => {
+    const once = async (body: string) => {
+      const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
+      // The numbered web sources come with the complete text.
+      if (ask.web) return send(`${API}/${model}:generateContent`, { headers, body, timeout: TIMEOUT, signal });
+      const answer = collect();
+      const onData = (chunk: string) => {
+        const writing = answer.onData(chunk);
+        if (writing) begun();
+        return writing;
+      };
+      const res = await send(`${API}/${model}:streamGenerateContent?alt=sse`, { headers, body, timeout: TIMEOUT, signal, live: { onData, stall: STALL } });
+      return res.ok ? answer.finish(res) : res;
+    };
+    const res = await once(bodyFor(model));
+    // A model that does not know this setting can still answer without it.
+    return ask.think && res.status === 400 && /think/i.test(res.text) ? once(JSON.stringify(request)) : res;
+  };
+  const failed = (model: string, res: Reply) => {
+    const block = blockFor(res) ?? (ask.web && res.status === 400 && !/api key/i.test(res.text) ? { until: Date.now() + 24 * HOUR, daily: false } : null);
+    if (!block) refuse(res);
+    blocked.set(idOf(model), block);
+  };
+  const resting = (model: string) => Number((silent.get(model) ?? 0) > Date.now());
+
   for (let round = 0; ; round += 1) {
-    for (const model of ask.models) {
-      if ((blocked.get(idOf(model))?.until ?? 0) > Date.now()) continue;
-      const post = (body: string) => send(`${API}/${model}:generateContent`, { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, timeout: TIMEOUT, signal: ask.signal });
-      let res = await post(bodyFor(model));
-      // A model that does not know this setting can still answer without it.
-      if (ask.think && res.status === 400 && /think/i.test(res.text)) res = await post(JSON.stringify(request));
-      if (res.ok) return { ...read(res, !!ask.web), model: `Google Gemini · ${model}` };
-      const block = blockFor(res) ?? (ask.web && res.status === 400 && !/api key/i.test(res.text) ? { until: Date.now() + 24 * HOUR, daily: false } : null);
-      if (!block) refuse(res);
-      blocked.set(idOf(model), block);
-    }
+    const free = ask.models.filter((m) => (blocked.get(idOf(m))?.until ?? 0) <= Date.now()).sort((a, b) => resting(a) - resting(b));
+    const first = await firstToAnswer(free, ask, post, failed);
+    if (first) return { ...read(first.res, !!ask.web), model: `Google Gemini · ${first.model}` };
     const waits = ask.models.map((m) => blocked.get(idOf(m))).filter((b): b is Block => !!b);
     const soonest = Math.min(...waits.filter((b) => !b.daily).map((b) => b.until - Date.now()));
     // A minute's limit passes by itself; web search falls back sooner (below).

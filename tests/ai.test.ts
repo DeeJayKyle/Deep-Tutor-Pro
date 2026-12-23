@@ -31,7 +31,7 @@ beforeEach(async () => {
       const body = JSON.parse(String(init.body));
       asked.push({ model, key: (init.headers as Record<string, string>)['x-goog-api-key'], body });
       const { status = 200, json } = handler(model, body);
-      return new Response(JSON.stringify(json), { status });
+      return new Response(status === 200 && url.includes('alt=sse') ? `data: ${JSON.stringify(json)}\r\n\r\n` : JSON.stringify(json), { status });
     }),
   );
 });
@@ -106,7 +106,7 @@ describe('answers', () => {
   });
 
   it('leave out the model’s own thinking', async () => {
-    handler = () => ({ json: { candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: 'Answer' }] } }] } });
+    handler = () => ({ json: { candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: 'Answer' }] }, finishReason: 'STOP' }] } });
     expect((await ai.solve(question)).answer).toBe('Answer');
   });
 
@@ -172,6 +172,130 @@ describe('chat and research', () => {
     const { text, web } = withSources('Café é. End.', { groundingChunks: [{ web: { uri: 'javascript:alert(1)' } }, { web: { uri: 'https://b.org', title: 'B' } }], groundingSupports: [{ segment: { endIndex: 9 }, groundingChunkIndices: [0, 1] }] });
     expect(text).toBe('Café é. [1] End.');
     expect(web).toEqual([{ title: 'B', url: 'https://b.org' }]);
+  });
+});
+
+describe('a model that does not reply', () => {
+  type Live = { say: (text: string, end?: boolean) => void; close: () => void; stopped: () => boolean };
+  let live: Record<string, Live>;
+  let order: string[];
+  const [first, second, third] = STRONG_MODELS;
+  /** Every model waits until the test makes it speak. */
+  beforeEach(() => {
+    live = {};
+    order = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      const model = /models\/([^:?]+):/.exec(url)![1];
+      order.push(model);
+      let out!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
+      let stopped = false;
+      const send = (text: string) => out.enqueue(new TextEncoder().encode(text));
+      return new Promise<Response>((resolve, reject) => {
+        let response: Response | undefined;
+        const answer = () => resolve((response ??= new Response(body, { status: 200 })));
+        init.signal!.addEventListener('abort', () => {
+          stopped = true;
+          reject(new DOMException('stopped', 'AbortError'));
+          try {
+            out.error(new DOMException('stopped', 'AbortError'));
+          } catch {
+            /* already closed */
+          }
+        });
+        live[model] = {
+          say: (text, end) => {
+            answer();
+            send(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, ...(end ? { finishReason: 'STOP' } : {}) }] })}\r\n\r\n`);
+            if (end) out.close();
+          },
+          close: () => out.close(),
+          stopped: () => stopped,
+        };
+      });
+    });
+  });
+  const wait = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
+
+  it('is joined by the next one, which answers, and is asked last for a while', async () => {
+    const answer = ai.solve(question);
+    await wait(19);
+    expect(order).toEqual([first]);
+    await wait(2);
+    expect(order).toEqual([first, second]);
+    live[second].say('B', true);
+    expect(await answer).toMatchObject({ answer: 'B', model: `Google Gemini · ${second}` });
+    expect(live[first].stopped()).toBe(true);
+    order = [];
+    const again = ai.solve(question);
+    await wait(0);
+    expect(order).toEqual([second]);
+    live[second].say('C', true);
+    await again;
+  });
+
+  it('still gives the answer when it was only thinking', async () => {
+    const answer = ai.solve(question);
+    await wait(25);
+    live[first].say('Slow but good', true);
+    expect(await answer).toMatchObject({ answer: 'Slow but good', model: `Google Gemini · ${first}` });
+    expect(live[second].stopped()).toBe(true);
+  });
+
+  it('is told apart from one that takes long to write', async () => {
+    const answer = ai.solve(question);
+    await wait(0);
+    for (let i = 0; i < 12; i++) {
+      live[first].say(`${i} `);
+      await wait(50);
+    }
+    live[first].say('end', true);
+    expect((await answer).answer).toBe('0 1 2 3 4 5 6 7 8 9 10 11 end');
+    expect(order).toEqual([first]);
+  });
+
+  it('is replaced when it stops halfway, and nothing of the unfinished text is kept', async () => {
+    const answer = ai.solve(question);
+    await wait(0);
+    live[first].say('Half an');
+    await wait(61);
+    expect(order).toEqual([first, second]);
+    live[second].say('Also ha');
+    live[second].close(); // no ending: cut off on the way
+    await wait(0);
+    expect(order).toEqual([first, second, third]);
+    live[third].say('Whole', true);
+    expect((await answer).answer).toBe('Whole');
+  });
+
+  it('is given more time when it was told to reason', async () => {
+    const answer = askGemini({ models: STRONG_MODELS, text: 'x', think: 'high' });
+    await wait(59);
+    expect(order).toEqual([first]);
+    await wait(2);
+    expect(order).toEqual([first, second]);
+    live[second].say('ok', true);
+    await answer;
+  });
+
+  it('never has more than three asked at once, and ends when none reply', async () => {
+    const answer = ai.solve(question).catch((err: unknown) => err);
+    await wait(300);
+    expect(order).toEqual([first, second, third]);
+    await wait(400);
+    expect(await answer).toMatchObject({ reason: 'timeout' });
+  });
+
+  it('is stopped, with the others, when the tutor cancels', async () => {
+    const stop = new AbortController();
+    const answer = ai.solve(question, stop.signal).catch((err: unknown) => err);
+    await wait(25);
+    stop.abort();
+    expect(await answer).toMatchObject({ reason: 'cancelled' });
+    expect([live[first].stopped(), live[second].stopped()]).toEqual([true, true]);
+    await wait(60);
+    expect(order).toEqual([first, second]);
   });
 });
 

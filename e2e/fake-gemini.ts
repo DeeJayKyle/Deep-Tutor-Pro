@@ -9,6 +9,8 @@ export interface FakeGemini {
   calls: { task: Task; model: string; key: string; prompt: string; web: boolean }[];
   /** Models that answer "used up for today". */
   usedUp: string[];
+  /** Models that never reply. */
+  silent: string[];
   /** The curriculum describes the units but lists no topics. */
   noTopics?: boolean;
 }
@@ -112,7 +114,7 @@ function reply(task: Task, prompt: string): unknown {
 }
 
 export async function installFakeGemini(page: Page): Promise<FakeGemini> {
-  const state: FakeGemini = { calls: [], usedUp: [] };
+  const state: FakeGemini = { calls: [], usedUp: [], silent: [] };
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: { 'Access-Control-Allow-Origin': '*' } });
   await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
     const req = route.request();
@@ -125,9 +127,10 @@ export async function installFakeGemini(page: Page): Promise<FakeGemini> {
     const prompt = body.contents.at(-1)!.parts[0].text ?? '';
     const task = TASKS.find(([re]) => re.test(prompt))?.[1] ?? 'solve';
     state.calls.push({ task, model, key, prompt, web: !!body.tools });
+    if (state.silent.includes(model)) return;
     let answer = reply(task, prompt);
     if (task === 'unit' && state.noTopics) answer = { ...(answer as object), topics: [] };
-    return json(route, {
+    const said = {
       candidates: [
         {
           finishReason: 'STOP',
@@ -135,7 +138,13 @@ export async function installFakeGemini(page: Page): Promise<FakeGemini> {
           ...(body.tools ? { groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.org/pk', title: 'Pharmacokinetics review' } }] } } : {}),
         },
       ],
-    });
+    };
+    if (!req.url().includes(':streamGenerateContent')) return json(route, said);
+    // In two pieces, as Gemini streams it.
+    const [candidate] = said.candidates;
+    const text = candidate.content.parts[0].text;
+    const pieces = [text.slice(0, 9), text.slice(9)].map((part, i) => ({ candidates: [{ content: { parts: [{ text: part }] }, ...(i ? { finishReason: 'STOP' } : {}) }] }));
+    return route.fulfill({ status: 200, contentType: 'text/event-stream', body: pieces.map((p) => `data: ${JSON.stringify(p)}\r\n\r\n`).join(''), headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   return state;
 }

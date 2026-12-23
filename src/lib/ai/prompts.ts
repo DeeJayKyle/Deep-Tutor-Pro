@@ -1,4 +1,4 @@
-import type { AssessmentBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, UnitBody, UnitCtx } from './types';
+import type { AssessmentBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, SuggestBody, UnitBody, UnitCtx } from './types';
 
 // The instructions sent to Gemini for each task. They are the ones version 2
 // used on the DeepTutor server (tests/prompts.test.ts holds them to that).
@@ -72,6 +72,22 @@ export function unitPrompt(req: UnitBody): string {
     '',
     'DOCUMENT SECTION:',
     req.text.slice(0, MAX_SECTION_CHARS),
+  ].join('\n');
+}
+
+export const PLANNER_SYSTEM = "You are an experienced curriculum developer for tertiary health-science and technical programmes. You propose a teaching outline where a curriculum gives none. Match the level of the award and the year of study, and leave to the programme's other units what belongs there. Reply with one JSON object and nothing else.";
+
+export function suggestPrompt(req: SuggestBody): string {
+  return [
+    unitLine(req.unit, req.programme),
+    req.unit.overview ? `Course description: ${req.unit.overview}` : '',
+    req.siblings.length ? `Other units of the programme: ${req.siblings.slice(0, 80).join('; ')}` : '',
+    '',
+    `The curriculum lists no topics for this unit. Suggest its outline: topics in teaching order whose hours add up to ${num(req.unit.total_hours || 30)}, each with 2 to 6 learning objectives and its subtopics. Return JSON:`,
+    '{"overview": "", "aims": [], "learning_outcomes": [], "topics": [{"title": "", "hours": 0, "objectives": [], "subtopics": [], "practicals": ""}], "teaching_methods": [], "assessment": "", "references": []}',
+    'Leave "references" empty unless a book is named in the excerpts below.',
+    '',
+    sourcesBlock(req.sources),
   ].join('\n');
 }
 

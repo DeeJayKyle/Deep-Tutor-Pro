@@ -77,6 +77,7 @@ export interface Unit extends Tracked {
   hoursEstimated: boolean;
   referenceIds: ID[]; // library documents linked to this unit
   analysed: boolean; // detailed outline extracted
+  outlineSuggested?: boolean; // topics proposed by AI, not in the curriculum; until the tutor has checked them
   createdAt: string;
   updatedAt: string;
 }

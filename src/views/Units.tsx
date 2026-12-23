@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
-import { formatHours, hourRanges, moveItem, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
+import { formatHours, hourRanges, moveItem, needsOutline, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
 import { verifyContactHours } from '../lib/schemas';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { KIND_LABEL, paperMarks } from '../lib/papers';
 import { navigate, useRoute } from '../state/router';
 import { patch, store, update, upsert, useWorkspace } from '../state/store';
-import { analyseUnits, generateUnitNotes } from '../state/curriculumJobs';
+import { analyseUnits, generateUnitNotes, suggestOutline } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
 import { plural, unitReferences } from '../state/helpers';
 import { CATEGORY_LABEL } from '../state/library';
@@ -148,7 +148,7 @@ function UnitList() {
                             <div className="font-mono text-xs text-muted">{u.code || 'No code'} · Semester {u.semester || '—'}</div>
                             <div className="font-semibold">{u.title}</div>
                           </div>
-                          {!u.analysed && <Badge tone="warn">pending</Badge>}
+                          {needsOutline(u) && <Badge tone="warn">pending</Badge>}
                         </div>
                         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                           <span>{unitTotalHours(u)} contact hours</span>
@@ -195,6 +195,16 @@ function UnitPage({ id }: { id: string }) {
   const refs = unitReferences(ws, unit);
   const classes = ws.classes.filter((c) => c.year === unit.year && (!unit.programmeId || c.programmeId === unit.programmeId || !c.programmeId));
 
+  const reread = async () => {
+    if (!programme) return;
+    const job = await analyseUnits(programme.id, [unit.id]);
+    if (job.status === 'running') return toast('Waiting its turn: other units of this programme are being read');
+    if (job.status === 'paused') return toast(job.message, 'info');
+    if (job.status === 'cancelled') return;
+    if (job.errors.length) throw new Error(job.errors[job.errors.length - 1]);
+    toast('Outline read from the curriculum');
+  };
+
   const del = async () => {
     if (!(await confirm(`Delete ${unitLabel(unit)}?`, { danger: true, ok: 'Delete', detail: `Its ${notes.length} lecture notes, ${papers.length} assessments, question bank and marks are deleted too.` }))) return;
     update((w) => ({
@@ -229,8 +239,8 @@ function UnitPage({ id }: { id: string }) {
       actions={
         <>
           {programme && programme.sourceReferenceId && (
-            <Button icon={<Wand2 className="h-4 w-4" />} busy={busy === 'extract'} onClick={() => void run('extract', () => analyseUnits(programme.id, [unit.id]), 'Outline re-read from the curriculum')}>
-              {unit.analysed ? 'Re-read outline' : 'Extract outline'}
+            <Button icon={<Wand2 className="h-4 w-4" />} busy={busy === 'extract'} onClick={() => void run('extract', reread)}>
+              {needsOutline(unit) ? 'Extract outline' : 'Re-read outline'}
             </Button>
           )}
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()} aria-label="Delete unit" />
@@ -258,9 +268,11 @@ function UnitPage({ id }: { id: string }) {
 function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void }) {
   const ws = useWorkspace();
   const ranges = hourRanges(unit.topics);
+  const fromCurriculum = ws.programmes.some((p) => p.id === unit.programmeId && p.sourceReferenceId);
   const topicHours = unit.topics.reduce((s, t) => s + t.hours, 0);
   const openMenu = useContextMenu();
   const { confirm } = useUi();
+  const { busy, run } = useAction();
   const check = verifyContactHours(unit);
   // Topic changes go through here so that the hours of linked notes follow.
   const setTopics = (topics: Topic[]) => update((w) => withTopics(w, unit.id, topics, now()));
@@ -353,7 +365,25 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
             {check.message}
           </p>
         )}
-        {unit.hoursEstimated && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">The curriculum did not give hours per topic, so they were shared out from the unit total. Adjust them if needed.</p>}
+        {needsOutline(unit) && (
+          <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm">
+            <span className="min-w-0 flex-1 basis-64">
+              No topics yet. {fromCurriculum ? 'Extract them from the curriculum with the button above. If it lists none for this unit, AI can suggest an outline.' : 'Add them by hand, or let AI suggest an outline.'} A suggestion uses the unit’s title, its {unitTotalHours(unit) || 30} contact hours and its linked references.
+            </span>
+            <Button icon={<Sparkles className="h-4 w-4" />} busy={busy === 'suggest'} onClick={() => void run('suggest', () => suggestOutline(unit.id), 'Outline suggested. Check it before you teach from it.')}>
+              Suggest an outline
+            </Button>
+          </div>
+        )}
+        {unit.outlineSuggested && (
+          <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">
+            <span className="min-w-0 flex-1 basis-64">These topics and hours were suggested by AI. They are not from your curriculum: check and correct them.</span>
+            <Button size="sm" onClick={() => set({ outlineSuggested: false, hoursEstimated: false })}>
+              I have checked them
+            </Button>
+          </div>
+        )}
+        {unit.hoursEstimated && !unit.outlineSuggested && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">The curriculum did not give hours per topic, so they were shared out from the unit total. Adjust them if needed.</p>}
         {unit.topics.length === 0 ? (
           <Empty title="No topics yet">Extract the outline from the curriculum, or add topics with their contact hours.</Empty>
         ) : (

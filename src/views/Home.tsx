@@ -4,7 +4,7 @@ import type { Workspace } from '../lib/model';
 import { useWorkspace } from '../state/store';
 import { keySource, onKey } from '../lib/ai/key';
 import { oldAccount, onOldAccount } from '../lib/oldCloud';
-import { sortUnits } from '../lib/curriculum';
+import { needsOutline, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
 import { A, Card, Empty, LinkButton, Page } from '../ui/kit';
@@ -28,7 +28,7 @@ export function nextSteps(ws: Workspace, { hasKey, oldCopy }: { hasKey: boolean;
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
   if (oldCopy) steps.push({ icon: CloudDownload, title: 'Bring over your cloud copy', detail: 'Accounts and cloud sync have been removed. Fetch what your old account still holds, so everything is on this device.', to: '/settings?tab=data', action: 'Open' });
   if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Gemini key', detail: 'This copy of the app has no built-in key. AI features need one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
-  const pending = ws.units.filter((u) => !u.analysed);
+  const pending = ws.units.filter(needsOutline);
   if (pending.length) {
     const p = ws.programmes.find((x) => x.id === pending[0].programmeId);
     steps.push({ icon: Wand2, title: `Finish reading ${plural(pending.length, 'unit outline')}`, detail: 'Topics, contact hours and learning objectives have not been extracted yet.', to: p ? `/programmes/${p.id}` : '/units', action: 'Open' });

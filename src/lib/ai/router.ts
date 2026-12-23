@@ -6,7 +6,7 @@ import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './ge
 import { aiKey } from './key';
 import { normaliseFormat, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
 import * as prompts from './prompts';
-import type { AssessmentBody, NotesBody, QuestionsBody, SolveBody, Turn, UnitCtx } from './types';
+import type { AssessmentBody, NotesBody, QuestionsBody, SolveBody, SuggestBody, Turn, UnitCtx } from './types';
 
 export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './types';
 
@@ -82,6 +82,11 @@ export const ai = {
   unitDetail: async (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) => {
     const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.unitPrompt({ programme, unit, text }), signal });
     return { ...parseAi(UnitOutlineSchema, normaliseUnit(data, unit.total_hours), 'the unit outline'), model };
+  },
+
+  suggestOutline: async (body: SuggestBody, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.PLANNER_SYSTEM, text: prompts.suggestPrompt(body), signal });
+    return { ...parseAi(UnitOutlineSchema, normaliseUnit(data, body.unit.total_hours), 'the suggested outline'), model };
   },
 
   notes: async (body: NotesBody, signal?: AbortSignal) => {

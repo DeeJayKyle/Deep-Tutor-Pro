@@ -217,6 +217,7 @@ function normUnit(r: Raw): Unit {
     hoursEstimated: Boolean(r.hoursEstimated),
     referenceIds: strs(r.referenceIds),
     analysed: Boolean(r.analysed),
+    ...(r.outlineSuggested ? { outlineSuggested: true } : {}),
     createdAt: str(r.createdAt, t),
     updatedAt: str(r.updatedAt, t),
   };

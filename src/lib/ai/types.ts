@@ -80,3 +80,11 @@ export interface SolveBody {
   documents: SourceText[];
   context?: string;
 }
+
+export interface SuggestBody {
+  programme: string;
+  unit: UnitCtx;
+  /** The programme's other units, so that topics are not repeated. */
+  siblings: string[];
+  sources: SourceText[];
+}

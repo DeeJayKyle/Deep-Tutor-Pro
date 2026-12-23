@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   applyOutline,
   applyUnitDetail,
+  checkedHours,
   findUnitStart,
+  needsOutline,
+  unitSection,
+  unitSurroundings,
   formatHours,
   hourRanges,
   shortProgrammeName,
@@ -214,5 +218,51 @@ describe('applyUnitDetail', () => {
   it('keeps existing topics when the analysis found none', () => {
     const withTopics = { ...unit, topics: [{ id: 't', title: 'kept', hours: 1, objectives: [], subtopics: [], practicals: '' }] };
     expect(applyUnitDetail(withTopics, { ...detail, topics: [] }).topics[0].id).toBe('t');
+  });
+});
+
+describe('finding what a curriculum says about one unit', () => {
+  const u = (code: string, title: string) => ({ code, title });
+  const units = [u('PHA-2103', 'Pharmacology (I)'), u('PHA-2104', 'Pharmaceutics (II)'), u('PHA-2203', 'Pharmacology (II)')];
+  // A summary table with the word "contact hours" right after the code, as many curricula have.
+  const table = `Year 2\nCode Title LH CH CU contact hours\n${units.map((x) => `${x.code} ${x.title} 30 30 2`).join('\n')}\n`;
+  const body = (x: { code: string; title: string }, topic: string) => `\n${x.code.replace('-', ' ')}: ${x.title}\nCourse description. This course introduces the learner.\nLearning outcomes: by the end the student can explain it.\nDetailed content\n1. ${topic}\n${'More about it. '.repeat(400)}\n`;
+  const text = `${filler(70_000)}${table}${filler(9000)}${body(units[0], 'Autonomic drugs')}${body(units[1], 'Emulsions')}${body(units[2], 'Antibiotics')}`;
+
+  it('takes the description, not the summary table, however the code is written', () => {
+    const section = unitSection(text, units[0], [units[1], units[2]]);
+    expect(section.startsWith('PHA 2103: Pharmacology (I)')).toBe(true);
+    expect(section).toContain('Autonomic drugs');
+    expect(section).not.toContain('Emulsions');
+    expect(unitSection(text, units[2], [units[0], units[1]])).toContain('Antibiotics');
+  });
+
+  it('does not take Pharmacology (II) for Pharmacology (I)', () => {
+    expect(unitSection('Pharmacology (II) learning objectives … content', u('', 'Pharmacology (I)'), [], 20)).toBe('Pharmacology (II) le'); // not named: the start of the document
+    expect(unitSurroundings('Pharmacology (II) content', u('', 'Pharmacology (I)'))).toBe('');
+  });
+
+  it('gathers every mention, without repeating text, up to the limit', () => {
+    const around = unitSurroundings(text, units[0], 12_000);
+    expect(around).toContain('contact hours');
+    expect(around.length).toBeLessThanOrEqual(12_010);
+  });
+
+  it('keeps a unit pending when nothing was found, and what the tutor wrote', () => {
+    const empty: UnitDetail = { overview: '', aims: [], learning_outcomes: [], topics: [], teaching_methods: [], assessment: '', references: [], hours_estimated: false };
+    const base = normalizeWorkspace({ units: [{ id: 'u', title: 'Pharmacology (I)', programmeId: 'p', analysed: true, assessment: 'CAT', topics: [{ id: 't', title: 'New topic', hours: 2 }] }] }).units[0];
+    expect(needsOutline(base)).toBe(true); // recorded as read by 3.0.0
+    const after = applyUnitDetail(base, empty);
+    expect([needsOutline(after), after.analysed, after.assessment]).toEqual([true, false, 'CAT']);
+    const read = applyUnitDetail(base, { ...empty, topics: [{ title: 'Autonomic drugs', hours: 6, objectives: [], subtopics: [], practicals: '' }] });
+    expect(needsOutline(read)).toBe(false);
+    expect(read.topics).toHaveLength(1);
+  });
+
+  it('recognises a contact-hours column read as clinical hours', () => {
+    const h = { lecture: 30, tutorial: 0, practical: 0, clinical: 30, total: 30 };
+    expect(checkedHours(h).clinical).toBe(0);
+    expect(checkedHours({ ...h, total: 60 }).clinical).toBe(30);
+    expect(checkedHours({ ...h, lecture: 0 }).clinical).toBe(30);
   });
 });

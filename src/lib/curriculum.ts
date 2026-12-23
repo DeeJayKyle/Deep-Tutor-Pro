@@ -76,6 +76,68 @@ export function findUnitStart(text: string, unit: Pick<OutlineUnit, 'start_marke
   return -1;
 }
 
+type Named = Pick<OutlineUnit, 'code' | 'title'>;
+
+/** Every place that names the unit, however its code is written (PHA-2103, PHA 2103, PHA2103). */
+function mentions(text: string, unit: Named): number[] {
+  const loose = (s: string, gap: string) => (s.match(/[a-z]+|\d+/gi) ?? []).join(gap);
+  const found = new Set<number>();
+  const collect = (pattern: string) => {
+    for (const m of text.matchAll(new RegExp(`(?<![a-z0-9])${pattern}(?![a-z0-9])`, 'gi'))) found.add(m.index);
+  };
+  if (/\d/.test(unit.code) && unit.code.length >= 3) collect(loose(unit.code, '[^a-z0-9]{0,3}'));
+  if (squash(unit.title).length >= 6) collect(loose(unit.title, '[^a-z0-9]{1,4}'));
+  return [...found].sort((a, b) => a - b);
+}
+
+const OUTLINE_WORDS = ['objective', 'outcome', 'content', 'topic', 'description', 'competenc', 'introduction', 'definition', 'by the end', 'learner', 'student', 'assessment', 'reference', 'mode of', 'teaching', 'aim'];
+
+/** Where the unit is described rather than listed: many outline words after it, and few other units. */
+function describedAt(text: string, unit: Named, others: Named[]): { at: number; score: number } | null {
+  let best: { at: number; score: number } | null = null;
+  const codes = others.map((o) => squash(o.code)).filter((c) => /\d/.test(c));
+  for (const at of mentions(text, unit).slice(0, 80)) {
+    const after = squash(text.slice(at, at + 2000));
+    const score = OUTLINE_WORDS.filter((w) => after.includes(w)).length - 2 * codes.filter((c) => after.slice(0, 1000).includes(c)).length;
+    if (!best || score > best.score) best = { at, score };
+  }
+  return best;
+}
+
+/** The part of a curriculum that describes one unit. A unit that is not named gets the start of the document. */
+export function unitSection(text: string, unit: Named, others: Named[], maxChars = 60_000): string {
+  const own = describedAt(text, unit, others);
+  if (!own) return text.slice(0, maxChars);
+  const next = others.map((o) => describedAt(text, o, [unit])?.at ?? -1).filter((p) => p > own.at);
+  const end = Math.max(Math.min(text.length, ...next), own.at + 4000);
+  return text.slice(own.at, Math.min(end, own.at + maxChars));
+}
+
+/** Everything around each mention of a unit, for when its section alone gave no topics. */
+export function unitSurroundings(text: string, unit: Named, maxChars = 60_000): string {
+  const parts: string[] = [];
+  let size = 0;
+  let last = 0;
+  for (const at of mentions(text, unit)) {
+    const from = Math.max(last, at - 1000);
+    const to = Math.min(text.length, at + 9000, from + maxChars - size);
+    if (to <= from) continue;
+    parts.push(text.slice(from, to));
+    size += to - from;
+    last = to;
+    if (size >= maxChars) break;
+  }
+  return parts.join('\n…\n');
+}
+
+const isBlank = (t: Topic) => /^(new topic)?$/i.test(t.title.trim()) && !t.objectives.length && !t.subtopics.length && !t.practicals;
+/** No topics yet, whatever an earlier reading recorded. */
+export const needsOutline = (u: Unit): boolean => !u.analysed || (!!u.programmeId && u.topics.every(isBlank));
+
+/** A total already includes every kind of hour, so clinical hours equal to it beside others are the "CH" (contact hours) column misread. */
+export const checkedHours = <T extends { lecture: number; tutorial: number; practical: number; clinical: number; total: number }>(h: T): T =>
+  h.total > 0 && h.clinical === h.total && h.lecture + h.tutorial + h.practical > 0 ? { ...h, clinical: 0 } : h;
+
 /** Split the curriculum text into one section per unit, in document order. */
 export function sliceUnitSections(text: string, units: OutlineUnit[], maxChars = 60_000): string[] {
   const starts = units.map((u) => findUnitStart(text, u));
@@ -167,13 +229,13 @@ export function applyOutline(ws: Workspace, outline: Outline, opts: { referenceI
     year: u.year || 1,
     semester: u.semester,
     creditUnits: u.credit_units,
-    hours: {
+    hours: checkedHours({
       lecture: u.lecture_hours,
       tutorial: u.tutorial_hours,
       practical: u.practical_hours,
       clinical: u.clinical_hours,
       total: u.total_hours,
-    },
+    }),
     overview: '',
     aims: [],
     outcomes: [],
@@ -224,15 +286,17 @@ export function applyUnitDetail(unit: Unit, d: UnitDetail): Unit {
   });
   return {
     ...unit,
+    hours: checkedHours(unit.hours),
     overview: d.overview || unit.overview,
     aims: d.aims.length ? d.aims : unit.aims,
     outcomes: d.learning_outcomes.length ? d.learning_outcomes : unit.outcomes,
     topics: topics.length ? topics : unit.topics,
-    teachingMethods: d.teaching_methods,
-    assessment: d.assessment,
-    references: d.references,
-    hoursEstimated: d.hours_estimated,
-    analysed: true,
+    teachingMethods: d.teaching_methods.length ? d.teaching_methods : unit.teachingMethods,
+    assessment: d.assessment || unit.assessment,
+    references: d.references.length ? d.references : unit.references,
+    hoursEstimated: topics.length ? d.hours_estimated : unit.hoursEstimated,
+    analysed: topics.length > 0 || !needsOutline(unit),
+    outlineSuggested: topics.length ? undefined : unit.outlineSuggested,
     updatedAt: now(),
   };
 }

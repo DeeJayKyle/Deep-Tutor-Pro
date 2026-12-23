@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Download, ListChecks, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import type { BankQuestion, QuestionType } from '../lib/model';
-import { api } from '../lib/api';
+import { ai } from '../lib/ai/router';
 import { exportDocument } from '../lib/exporters';
 import { sortUnits } from '../lib/curriculum';
 import { blankQuestion, fromServerQuestion, toBank, TYPE_LABEL } from '../lib/papers';
 import { unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, useWorkspace } from '../state/store';
-import { aiProvider, docMeta, plural, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
+import { docMeta, plural, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { A, Button, Card, Checkbox, Empty, Field, Input, LinkButton, Page, Select, useAction, useUi } from '../ui/kit';
 
@@ -64,9 +64,8 @@ export default function BankView() {
   const generate = () =>
     run('gen', async () => {
       if (!unit || !topic) throw new Error('Choose a course unit and topic first.');
-      const res = await api.questions(
+      const res = await ai.questions(
         { unit: unitCtx(unit), topic: topicCtx(topic), count, types, difficulty, sources: sourcesFor(unitReferences(ws, unit), `${topic.title} ${topic.subtopics.join(' ')}`, 30_000) },
-        aiProvider(),
       );
       const adds = res.questions.map((sq) => toBank({ ...fromServerQuestion(sq), topic: topic.title }, unit.id, 'ai', topic.id));
       update((w) => ({ ...w, bank: [...w.bank, ...adds] }));

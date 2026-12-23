@@ -17,7 +17,8 @@ import type {
   Unit,
   Workspace,
 } from './model';
-import { SCHEMA_VERSION } from './model';
+import { COLLECTIONS, SCHEMA_VERSION } from './model';
+import { fromScaled, toScaled } from './grading';
 
 export const uid = (prefix = ''): string =>
   prefix + (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -96,7 +97,7 @@ export function defaultSettings(): Settings {
     tutorName: '',
     department: '',
     academicYear: currentAcademicYear(),
-    provider: 'auto',
+    provider: 'gemini',
     noteDetail: 'standard',
     components: DEFAULT_COMPONENTS.map((c) => ({ ...c })),
     bands: DEFAULT_BANDS.map((b) => ({ ...b })),
@@ -177,6 +178,13 @@ export function normQuestion(r: Raw): Question {
   };
 }
 
+/** Per-field edit stamps ("<ISO time>|<device>"); anything else is dropped. */
+function withEdits<T extends object>(raw: Raw, item: T): T {
+  if (!isObj(raw.edits)) return item;
+  const edits = Object.fromEntries(Object.entries(raw.edits).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  return Object.keys(edits).length ? { ...item, edits } : item;
+}
+
 function normUnit(r: Raw): Unit {
   const h = isObj(r.hours) ? r.hours : {};
   const t = now();
@@ -211,6 +219,28 @@ function normUnit(r: Raw): Unit {
 }
 
 export function normalizeWorkspace(input: unknown): Workspace {
+  const ws = normalizeFields(input);
+  if (!isObj(input)) return ws;
+  // Edit stamps are matched by id: malformed items were dropped, so positions differ.
+  for (const key of COLLECTIONS) {
+    const stamped = new Map(arr(input[key]).filter((x) => isObj(x.edits)).map((x) => [str(x.id), x]));
+    const list = ws[key] as { id: string }[];
+    if (stamped.size) (ws as unknown as Record<string, unknown>)[key] = list.map((x) => (stamped.has(x.id) ? withEdits(stamped.get(x.id)!, x) : x));
+  }
+  if (isObj(input.settings)) ws.settings = withEdits(input.settings, ws.settings);
+  // Ids are the storage key: a repeated one (hand-edited backup) gets a new id
+  // so neither item is lost.
+  for (const key of COLLECTIONS) {
+    const seen = new Set<string>();
+    for (const item of ws[key] as { id: string }[]) {
+      if (seen.has(item.id)) item.id = uid();
+      seen.add(item.id);
+    }
+  }
+  return ws;
+}
+
+function normalizeFields(input: unknown): Workspace {
   const base = emptyWorkspace();
   if (!isObj(input)) return base;
   const r = input;
@@ -230,7 +260,7 @@ export function normalizeWorkspace(input: unknown): Workspace {
     tutorName: str(s.tutorName),
     department: str(s.department),
     academicYear: str(s.academicYear, base.settings.academicYear),
-    provider: oneOf(s.provider, ['auto', 'gemini', 'openai'] as const, 'auto'),
+    provider: 'gemini',
     noteDetail: oneOf(s.noteDetail, ['brief', 'standard', 'comprehensive'] as const, 'standard'),
     components: components.length ? components : base.settings.components,
     bands: bands.length ? bands.sort((a, b) => b.min - a.min) : base.settings.bands,
@@ -340,6 +370,8 @@ export function normalizeWorkspace(input: unknown): Workspace {
           choose: Math.max(0, Math.round(num(sec.choose))),
           questions: arr(sec.questions).map(normQuestion),
         })),
+        ...(p.totalMarks === undefined || p.totalMarks === null ? {} : { totalMarks: Math.max(0, num(p.totalMarks)) }),
+        ...(str(p.variantOf) ? { variantOf: str(p.variantOf) } : {}),
         topicIds: strs(p.topicIds),
         formatId: str(p.formatId) || undefined,
         status: oneOf(p.status, ['draft', 'final'] as const, 'draft'),
@@ -367,7 +399,7 @@ export function normalizeWorkspace(input: unknown): Workspace {
           studentId: str(m.studentId),
           unitId: str(m.unitId),
           componentId: str(m.componentId),
-          score: m.score === null || m.score === undefined || m.score === '' ? null : num(m.score, NaN),
+          score: m.score === null || m.score === undefined || m.score === '' ? null : fromScaled(toScaled(num(m.score, NaN))),
           paperId: str(m.paperId) || undefined,
           remark: str(m.remark),
           updatedAt: str(m.updatedAt, t),

@@ -35,7 +35,7 @@ const workspace = {
   students,
   marks,
   chats: [{ id: 'ch1', kind: 'solve', title: 'Paediatric amoxicillin dose', unitId: 'u1', createdAt: T, updatedAt: T, messages: [{ id: 'm1', role: 'user', content: 'Calculate the dose of amoxicillin suspension (125 mg/5 mL) for a 14 kg child at 25 mg/kg/day in 3 divided doses.', attachments: [], createdAt: T }, { id: 'm2', role: 'assistant', content: '**Step 1 — daily dose:** 25 mg/kg/day × 14 kg = 350 mg/day\n\n**Step 2 — per dose:** 350 mg ÷ 3 = 116.7 mg\n\n**Step 3 — volume:** 116.7 mg × 5 mL / 125 mg = 4.7 mL\n\n**Final answer:** give **4.7 mL three times a day**.', attachments: [], model: 'Google Gemini · gemini-flash-latest', createdAt: T }] }],
-  settings: { institution: 'Kampala School of Pharmacy', tutorName: 'Mr. Kyle', department: 'Pharmacy', academicYear: '2026/2027', provider: 'auto', noteDetail: 'standard', passMark: 50, autoSync: true, theme: 'dark' },
+  settings: { institution: 'Kampala School of Pharmacy', tutorName: 'Mr. Kyle', department: 'Pharmacy', academicYear: '2026/2027', provider: 'gemini', noteDetail: 'standard', passMark: 50, autoSync: true, theme: 'dark' },
   deleted: {},
   updatedAt: T,
 };

@@ -6,7 +6,15 @@ export const SCHEMA_VERSION = 3;
 
 export type ID = string;
 
-export interface Programme {
+/** Field path → "<ISO time>|<device id>" of its last edit, used to combine devices field by field. */
+export type Edits = Record<string, string>;
+
+/** Items that are saved and synced on their own. */
+export interface Tracked {
+  edits?: Edits;
+}
+
+export interface Programme extends Tracked {
   id: ID;
   title: string; // e.g. "Diploma in Pharmacy"
   institution: string;
@@ -21,7 +29,7 @@ export interface Programme {
   updatedAt: string;
 }
 
-export interface ClassGroup {
+export interface ClassGroup extends Tracked {
   id: ID;
   programmeId?: ID;
   name: string; // e.g. "Diploma in Pharmacy — Year 1 (2026 intake)"
@@ -50,7 +58,7 @@ export interface UnitHours {
   total: number;
 }
 
-export interface Unit {
+export interface Unit extends Tracked {
   id: ID;
   programmeId?: ID;
   code: string;
@@ -73,7 +81,7 @@ export interface Unit {
   updatedAt: string;
 }
 
-export interface Note {
+export interface Note extends Tracked {
   id: ID;
   unitId: ID;
   topicId?: ID;
@@ -97,7 +105,7 @@ export type ReferenceCategory =
   | 'image'
   | 'other';
 
-export interface Reference {
+export interface Reference extends Tracked {
   id: ID;
   name: string;
   category: ReferenceCategory;
@@ -154,7 +162,7 @@ export interface PaperSection {
 
 export type PaperKind = 'exam' | 'coursework' | 'assignment' | 'test' | 'quiz' | 'practical';
 
-export interface Paper {
+export interface Paper extends Tracked {
   id: ID;
   unitId: ID;
   kind: PaperKind;
@@ -163,6 +171,8 @@ export interface Paper {
   duration: string;
   academicYear: string;
   sections: PaperSection[];
+  totalMarks?: number; // marks the paper is meant to carry (checked against its questions)
+  variantOf?: ID; // the paper this version (A/B) was made from
   topicIds: ID[];
   formatId?: ID;
   status: 'draft' | 'final';
@@ -180,7 +190,7 @@ export interface FormatSection {
   instructions: string;
 }
 
-export interface ExamFormat {
+export interface ExamFormat extends Tracked {
   id: ID;
   name: string;
   duration: string;
@@ -192,7 +202,7 @@ export interface ExamFormat {
   updatedAt?: string;
 }
 
-export interface BankQuestion extends Question {
+export interface BankQuestion extends Question, Tracked {
   unitId: ID;
   topicId?: ID;
   source: 'ai' | 'paper' | 'manual';
@@ -203,7 +213,7 @@ export interface BankQuestion extends Question {
 export type Gender = 'Female' | 'Male' | 'Other' | '';
 export type StudentStatus = 'Active' | 'Suspended' | 'Deferred' | 'Discontinued' | 'Completed' | 'Graduated';
 
-export interface Student {
+export interface Student extends Tracked {
   id: ID;
   regNo: string;
   firstName: string;
@@ -243,12 +253,12 @@ export interface GradeBand {
   remark: string;
 }
 
-export interface MarkEntry {
+export interface MarkEntry extends Tracked {
   id: ID;
   studentId: ID;
   unitId: ID;
   componentId: ID;
-  score: number | null;
+  score: number | null; // at most two decimals; stored and graded as score × 100
   paperId?: ID;
   remark: string;
   updatedAt: string;
@@ -265,7 +275,7 @@ export interface ChatMessage {
   createdAt: string;
 }
 
-export interface Chat {
+export interface Chat extends Tracked {
   id: ID;
   kind: 'solve' | 'tutor' | 'research';
   title: string;
@@ -275,14 +285,12 @@ export interface Chat {
   updatedAt: string;
 }
 
-export type ProviderChoice = 'auto' | 'gemini' | 'openai';
-
-export interface Settings {
+export interface Settings extends Tracked {
   institution: string;
   tutorName: string;
   department: string;
   academicYear: string;
-  provider: ProviderChoice;
+  provider: 'gemini'; // the only AI; kept because version 2.2 devices sharing this workspace read it
   noteDetail: 'brief' | 'standard' | 'comprehensive';
   components: GradeComponent[];
   bands: GradeBand[];

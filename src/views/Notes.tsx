@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, Search, Trash2, Wand2 } from 'lucide-react';
 import type { Note } from '../lib/model';
-import { api } from '../lib/api';
-import { exportDocument, exportPptx, fileName, saveBlob, type DocFormat } from '../lib/exporters';
+import { ai } from '../lib/ai/router';
+import { exportDocument, buildDocument, fileName, saveBlob, type DocFormat } from '../lib/exporters';
 import { formatHours, sortUnits } from '../lib/curriculum';
 import { provenance } from '../lib/markdown';
 import { unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, remove, useWorkspace } from '../state/store';
-import { aiProvider, docMeta, formatDate, plural, programmeTitle } from '../state/helpers';
+import { docMeta, formatDate, plural, programmeTitle } from '../state/helpers';
 import { Markdown, Toc } from '../ui/Markdown';
 import { formattingShortcut, MarkdownToolbar } from '../ui/MarkdownToolbar';
 import { A, Badge, Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
@@ -125,17 +125,15 @@ function NoteEditor({ id }: { id: string }) {
 
   const slides = () =>
     run('slides', async () => {
-      const provider = aiProvider();
-      const res = await api.slides(note.title, draft, provider);
-      const blob = await exportPptx(res.markdown, meta);
+      const res = await ai.slides(note.title, draft);
+      const blob = await buildDocument('pptx', res.markdown, meta);
       const saved = await saveBlob(blob, fileName(`${note.title} slides`, 'pptx'));
       if (saved.saved) toast(`Slide deck saved as ${saved.name}`);
     });
 
   const revise = (text: string) =>
     run('revise', async () => {
-      const provider = aiProvider();
-      const res = await api.revise(text, draft, `${programmeTitle(ws, unit)} ${unit ? unitLabel(unit) : ''}`.trim(), provider);
+      const res = await ai.revise(text, draft, `${programmeTitle(ws, unit)} ${unit ? unitLabel(unit) : ''}`.trim());
       setUndo(draft);
       setDraft(res.markdown);
       set({ markdown: res.markdown, model: res.model });

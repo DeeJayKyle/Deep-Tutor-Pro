@@ -1,9 +1,9 @@
 import type { Unit } from '../lib/model';
-import { api } from '../lib/api';
+import { ai, requireAi } from '../lib/ai/router';
 import { applyUnitDetail, findUnitStart, hourRanges } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
-import { aiProvider, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
-import { runJob } from './jobs';
+import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
+import { defineJob, startJob } from './jobs';
 import { store, update } from './store';
 
 /** The part of the programme's curriculum text that describes one unit. */
@@ -18,70 +18,95 @@ export function sectionForUnit(text: string, unit: Unit, all: Unit[]): string {
   return text.slice(start, Math.min(Math.max(end, start + 4000), start + 60_000));
 }
 
+interface AnalysePayload {
+  programmeId: string;
+}
+
+defineJob<AnalysePayload>('analyse-units', 2, async ({ programmeId }, unitId, ctx) => {
+  const ws = store.get();
+  const programme = ws.programmes.find((p) => p.id === programmeId);
+  const source = ws.references.find((r) => r.id === programme?.sourceReferenceId);
+  const units = ws.units.filter((u) => u.programmeId === programmeId);
+  const unit = units.find((u) => u.id === unitId);
+  if (!programme || !unit) return; // deleted since the job was started
+  if (!source) throw new Error('The curriculum document for this programme is no longer in the library. Upload it again.');
+  ctx.step(`Reading ${unitLabel(unit)}…`);
+  const detail = await ai.unitDetail(programme.title, unitCtx(unit), sectionForUnit(source.text, unit, units), ctx.signal);
+  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId ? applyUnitDetail(u, detail) : u)) }));
+  ctx.advance(`${unitLabel(unit)}: ${detail.topics.length} topics`);
+});
+
 /** Extract topics, contact hours and objectives for each unit from the curriculum. */
-export function analyseUnits(programmeId: string, unitIds?: string[]) {
-  const provider = aiProvider();
+export async function analyseUnits(programmeId: string, unitIds?: string[]) {
+  await requireAi();
   const ws = store.get();
   const programme = ws.programmes.find((p) => p.id === programmeId);
   if (!programme) throw new Error('Programme not found.');
-  const source = ws.references.find((r) => r.id === programme.sourceReferenceId);
-  if (!source) throw new Error('The curriculum document for this programme is no longer in the library. Upload it again.');
-  const units = ws.units.filter((u) => u.programmeId === programmeId);
-  const todo = units.filter((u) => (unitIds ? unitIds.includes(u.id) : !u.analysed));
-  return runJob({ id: `analyse-${programmeId}`, label: `Analysing ${programme.title}`, link: `/programmes/${programmeId}`, items: todo, concurrency: 2 }, async (unit, ctx) => {
-    ctx.step(`Reading ${unitLabel(unit)}…`);
-    const section = sectionForUnit(source.text, unit, units);
-    const detail = await api.unitDetail(programme.title, unitCtx(unit), section, provider, ctx.signal);
-    update((w) => ({ ...w, units: w.units.map((u) => (u.id === unit.id ? applyUnitDetail(u, detail) : u)) }));
-    ctx.advance(`${unitLabel(unit)}: ${detail.topics.length} topics`);
-  });
+  if (!ws.references.some((r) => r.id === programme.sourceReferenceId)) throw new Error('The curriculum document for this programme is no longer in the library. Upload it again.');
+  const todo = ws.units.filter((u) => u.programmeId === programmeId && (unitIds ? unitIds.includes(u.id) : !u.analysed));
+  return startJob<AnalysePayload>({ id: `analyse-${programmeId}`, kind: 'analyse-units', label: `Analysing ${programme.title}`, link: `/programmes/${programmeId}`, payload: { programmeId }, items: todo.map((u) => u.id) });
 }
 
-/** Write lecture notes for topics of a unit, organised by contact hours. */
-export function generateUnitNotes(unitId: string, topicIds: string[], opts: { referenceIds?: string[]; instructions?: string } = {}) {
-  const provider = aiProvider();
+interface NotesPayload {
+  unitId: string;
+  referenceIds?: string[];
+  instructions?: string;
+}
+
+defineJob<NotesPayload>('unit-notes', 2, async ({ unitId, referenceIds, instructions }, topicId, ctx) => {
   const ws = store.get();
   const unit = ws.units.find((u) => u.id === unitId);
+  const topic = unit?.topics.find((t) => t.id === topicId);
+  if (!unit || !topic) return; // deleted since the job was started
+  const refs = referenceIds ? ws.references.filter((r) => referenceIds.includes(r.id)) : unitReferences(ws, unit);
+  ctx.step(`Writing “${topic.title}”…`);
+  const range = hourRanges(unit.topics)[topic.id];
+  const res = await ai.notes(
+    {
+      programme: programmeTitle(ws, unit),
+      unit: unitCtx(unit),
+      topic: topicCtx(topic),
+      hour_start: range.start,
+      sources: sourcesFor(refs, `${topic.title} ${topic.subtopics.join(' ')} ${topic.objectives.join(' ')}`),
+      detail: ws.settings.noteDetail,
+      instructions,
+    },
+    ctx.signal,
+  );
+  const t = now();
+  update((w) => {
+    // Notes the tutor approved are never overwritten: a new draft is added beside them.
+    const existing = w.notes.find((n) => n.unitId === unitId && n.topicId === topic.id && n.status === 'draft');
+    const note = {
+      id: existing?.id ?? uid('n-'),
+      unitId,
+      topicId: topic.id,
+      title: topic.title,
+      markdown: res.markdown,
+      hourStart: range.start,
+      hourEnd: range.end,
+      status: 'draft' as const,
+      sourceIds: refs.filter((r) => r.text.trim()).slice(0, 10).map((r) => r.id),
+      model: res.model,
+      createdAt: existing?.createdAt ?? t,
+      updatedAt: t,
+    };
+    return { ...w, notes: existing ? w.notes.map((n) => (n.id === existing.id ? { ...n, ...note } : n)) : [...w.notes, note] };
+  });
+  ctx.advance(`Finished “${topic.title}”`);
+});
+
+/** Write lecture notes for topics of a unit, organised by contact hours. */
+export async function generateUnitNotes(unitId: string, topicIds: string[], opts: { referenceIds?: string[]; instructions?: string } = {}) {
+  await requireAi();
+  const unit = store.get().units.find((u) => u.id === unitId);
   if (!unit) throw new Error('Course unit not found.');
-  const refs = opts.referenceIds ? ws.references.filter((r) => opts.referenceIds!.includes(r.id)) : unitReferences(ws, unit);
-  const ranges = hourRanges(unit.topics);
-  const topics = unit.topics.filter((t) => topicIds.includes(t.id));
-  return runJob({ id: `notes-${unitId}`, label: `Writing notes for ${unit.code || unit.title}`, link: `/units/${unitId}?tab=notes`, items: topics, concurrency: 2 }, async (topic, ctx) => {
-    ctx.step(`Writing “${topic.title}”…`);
-    const range = ranges[topic.id];
-    const sources = sourcesFor(refs, `${topic.title} ${topic.subtopics.join(' ')} ${topic.objectives.join(' ')}`);
-    const res = await api.notes(
-      {
-        programme: programmeTitle(ws, unit),
-        unit: unitCtx(unit),
-        topic: topicCtx(topic),
-        hour_start: range.start,
-        sources,
-        detail: store.get().settings.noteDetail,
-        instructions: opts.instructions,
-      },
-      provider,
-      ctx.signal,
-    );
-    const t = now();
-    update((w) => {
-      const existing = w.notes.find((n) => n.unitId === unitId && n.topicId === topic.id);
-      const note = {
-        id: existing?.id ?? uid('n-'),
-        unitId,
-        topicId: topic.id,
-        title: topic.title,
-        markdown: res.markdown,
-        hourStart: range.start,
-        hourEnd: range.end,
-        status: 'draft' as const,
-        sourceIds: refs.filter((r) => r.text.trim()).slice(0, 10).map((r) => r.id),
-        model: res.model,
-        createdAt: existing?.createdAt ?? t,
-        updatedAt: t,
-      };
-      return { ...w, notes: existing ? w.notes.map((n) => (n.id === existing.id ? note : n)) : [...w.notes, note] };
-    });
-    ctx.advance(`Finished “${topic.title}”`);
+  return startJob<NotesPayload>({
+    id: `notes-${unitId}`,
+    kind: 'unit-notes',
+    label: `Writing notes for ${unit.code || unit.title}`,
+    link: `/units/${unitId}?tab=notes`,
+    payload: { unitId, ...opts },
+    items: unit.topics.filter((t) => topicIds.includes(t.id)).map((t) => t.id),
   });
 }

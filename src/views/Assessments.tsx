@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
-import { api } from '../lib/api';
+import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
 import { exportDocument } from '../lib/exporters';
 import { hourRanges, sortUnits } from '../lib/curriculum';
@@ -9,7 +9,7 @@ import { blankQuestion, formatTotal, fromServerQuestion, fromServerSections, KIN
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, remove, update, upsert, useWorkspace } from '../state/store';
-import { aiProvider, docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
+import { docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
 import { addReference } from '../state/library';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
@@ -151,7 +151,7 @@ function Builder() {
   // Analysing a reference exam's format (from ?formatFrom=<library id> or an upload).
   const analyseFormat = (text: string, name: string) =>
     run('format', async () => {
-      const res = await api.examFormat(text, aiProvider());
+      const res = await ai.examFormat(text);
       const f: ExamFormat = {
         id: uid('fmt-'),
         name: res.name && res.name !== 'Reference exam format' ? res.name : `Format of ${name}`,
@@ -186,9 +186,9 @@ function Builder() {
       let model = '';
       let paperInstructions = instructions;
       if (source === 'ai') {
-        const provider = aiProvider();
+        await requireAi();
         const refsUsed = ws.references.filter((r) => refIds.includes(r.id));
-        const res = await api.assessment(
+        const res = await ai.assessment(
           {
             kind,
             programme: programmeTitle(ws, unit),
@@ -201,7 +201,6 @@ function Builder() {
             instructions: extra,
             sources: sourcesFor(refsUsed, chosenTopics.map((t) => `${t.title} ${t.subtopics.join(' ')}`).join(' '), 36_000),
           },
-          provider,
         );
         paperSections = fromServerSections(res.sections);
         model = res.model;
@@ -544,9 +543,8 @@ function PaperEditor({ id }: { id: string }) {
       if (!unit) throw new Error('This paper has no course unit.');
       const topic = unit.topics.find((t) => t.title.toLowerCase() === q.topic.toLowerCase()) ?? unit.topics.find((t) => paper.topicIds.includes(t.id)) ?? unit.topics[0];
       if (!topic) throw new Error('The unit has no topics.');
-      const res = await api.questions(
+      const res = await ai.questions(
         { unit: unitCtx(unit), topic: topicCtx(topic), count: 1, types: [q.type], difficulty: 'mixed', sources: sourcesFor(unitReferences(ws, unit), topic.title, 16_000) },
-        aiProvider(),
       );
       const fresh = fromServerQuestion(res.questions[0]);
       setQuestion(sid, { ...fresh, id: q.id, marks: q.marks });

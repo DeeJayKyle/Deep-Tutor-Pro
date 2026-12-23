@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Loader2, MessageSquarePlus, Search, Send, Telescope, Trash2, Video } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
-import { knowledgeBases, research, runAgent, type KnowledgeBaseInfo, type ResearchItem, type StreamEvent } from '../lib/api';
+import { getSession, knowledgeBases, research, runAgent, type KnowledgeBaseInfo, type ResearchItem, type StreamEvent } from '../lib/api';
 import { assemble, sourcesOf, stageOf } from '../lib/stream';
 import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, upsert, useWorkspace } from '../state/store';
-import { aiProvider, formatDate } from '../state/helpers';
+import { formatDate } from '../state/helpers';
+import { NeedsSignIn } from '../lib/ai/router';
 import { Markdown } from '../ui/Markdown';
 import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
@@ -62,7 +63,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
     const body = text.trim();
     if (!body) return;
     try {
-      aiProvider();
+      if (!getSession()) throw new NeedsSignIn();
     } catch (err) {
       toast((err as Error).message, 'bad');
       return;
@@ -253,7 +254,7 @@ function Finder() {
   const { busy, run } = useAction();
   const search = () =>
     run('search', async () => {
-      aiProvider();
+      if (!getSession()) throw new NeedsSignIn();
       const res = await research(q.trim(), kind, 12);
       setResults(res.results);
       setWarnings([...(res.notes ?? []), ...(res.search_url ? [`Search YouTube directly: ${res.search_url}`] : [])]);

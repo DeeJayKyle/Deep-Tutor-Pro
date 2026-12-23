@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   BookOpen,
   BrainCircuit,
@@ -21,13 +21,15 @@ import {
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
 import { loadWorkspace, onSessionChanged, runSync, store, useSaveError, useSyncStatus, useWorkspace } from './state/store';
+import { onStorageState, storageState, takeOver } from './lib/db';
 import { adoptCookieSession, getSession, loadSession, onSession } from './lib/api';
 import { Button, Spinner, UiProvider, cx } from './ui/kit';
 import { ConflictDialog } from './views/ConflictDialog';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { UpdateBanner } from './ui/UpdateBanner';
 import { CommandPalette } from './ui/CommandPalette';
-import { cancelJob, dismissJob, useJobs } from './state/jobs';
+import './state/curriculumJobs';
+import { cancelJob, dismissJob, restoreJobs, resumeJob, resumeJobs, useJobs } from './state/jobs';
 
 const HomeView = lazy(() => import('./views/Home'));
 const CurriculumView = lazy(() => import('./views/Curriculum'));
@@ -153,7 +155,7 @@ function JobsTray() {
     <div className="relative">
       <button onClick={() => setOpen(!open)} className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs', running.length ? 'bg-accent/15 text-accent' : 'bg-panel2 text-muted')}>
         {running.length ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-        {running.length ? `${running.length} AI task${running.length > 1 ? 's' : ''} running` : 'AI tasks finished'}
+        {running.length ? `${running.length} AI task${running.length > 1 ? 's' : ''} running` : jobs.some((j) => j.status === 'paused') ? 'AI tasks paused' : 'AI tasks finished'}
       </button>
       {open && (
         <div className="absolute right-0 z-40 mt-2 w-80 rounded-xl border border-line bg-panel p-3 shadow-2xl">
@@ -163,10 +165,17 @@ function JobsTray() {
                 <a href={j.link ? href(j.link) : undefined} className="truncate font-medium hover:text-accent">
                   {j.label}
                 </a>
-                {j.status === 'running' ? (
-                  <button className="text-xs text-muted hover:text-bad" onClick={() => cancelJob(j.id)}>
-                    Stop
-                  </button>
+                {j.status === 'running' || j.status === 'paused' ? (
+                  <span className="flex shrink-0 gap-2">
+                    {j.status === 'paused' && (
+                      <button className="text-xs text-accent hover:underline" onClick={() => resumeJob(j.id)}>
+                        Try now
+                      </button>
+                    )}
+                    <button className="text-xs text-muted hover:text-bad" onClick={() => cancelJob(j.id)}>
+                      Stop
+                    </button>
+                  </span>
                 ) : (
                   <button className="text-xs text-muted hover:text-ink" onClick={() => dismissJob(j.id)}>
                     Dismiss
@@ -312,25 +321,30 @@ function Shell() {
 export function App() {
   const [ready, setReady] = useState(store.isLoaded());
   const [error, setError] = useState('');
+  const storage = useSyncExternalStore(onStorageState, storageState, storageState);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
         await loadSession();
-        await loadWorkspace();
         if (cancelled) return;
         setReady(true);
+        void restoreJobs();
         await adoptCookieSession();
         onSessionChanged();
       } catch (err) {
         setError((err as Error).message || String(err));
       }
     })();
-    const off = onSession(() => onSessionChanged());
-    const online = () => void runSync();
+    const off = onSession((s) => {
+      onSessionChanged();
+      if (s) resumeJobs();
+    });
+    const online = () => store.isLoaded() && void runSync();
     window.addEventListener('online', online);
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && store.get().settings.autoSync) void runSync();
+      if (store.isLoaded() && document.visibilityState === 'visible' && store.get().settings.autoSync) void runSync();
     }, 5 * 60_000);
     return () => {
       cancelled = true;
@@ -340,6 +354,22 @@ export function App() {
     };
   }, []);
 
+  if (storage.status === 'busy')
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-semibold">Deep Tutor Pro is open in another tab or window.</p>
+        <p className="max-w-md text-sm text-muted">Your workspace can be used in one place at a time, so that no edit is overwritten. The other tab saves its work before this one takes over.</p>
+        <Button variant="primary" onClick={takeOver}>Use it here</Button>
+      </div>
+    );
+  if (storage.status === 'failed')
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-semibold">Deep Tutor Pro could not open its storage.</p>
+        <p className="max-w-md text-sm text-muted">Your work is still on this device, but its database did not open ({storage.reason}). Close other copies of the app, make sure the device has free space, then try again.</p>
+        <Button onClick={() => location.reload()}>Try again</Button>
+      </div>
+    );
   if (error)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">

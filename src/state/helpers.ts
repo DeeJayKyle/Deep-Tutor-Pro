@@ -1,21 +1,11 @@
-import type { ProviderChoice, Reference, Topic, Unit, Workspace } from '../lib/model';
+import type { Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText, TopicCtx, UnitCtx } from '../lib/api';
-import { getSession } from '../lib/api';
+import { setLibrary } from '../lib/ai/router';
 import { relevantExcerpt } from '../lib/extract';
 import { unitTotalHours } from '../lib/curriculum';
 import { store } from './store';
 
-export class NeedsSignIn extends Error {
-  constructor() {
-    super('Sign in to the DeepTutor server (Settings › Account) to use AI features. Everything else works offline.');
-  }
-}
-
-/** The tutor's chosen AI provider; throws when not signed in. */
-export function aiProvider(): ProviderChoice {
-  if (!getSession()) throw new NeedsSignIn();
-  return store.get().settings.provider;
-}
+setLibrary(() => store.get().references);
 
 export const unitCtx = (u: Unit): UnitCtx => ({ code: u.code, title: u.title, year: u.year, overview: u.overview.slice(0, 3000), total_hours: unitTotalHours(u) });
 
@@ -29,11 +19,11 @@ export function unitReferences(ws: Workspace, unit: Unit): Reference[] {
 }
 
 /** Excerpts of the chosen references most relevant to a topic, numbered S1, S2… */
-export function sourcesFor(refs: Reference[], query: string, budget = 48_000): SourceText[] {
+export function sourcesFor(refs: Reference[], query: string, budget = 48_000): (SourceText & { refId: string })[] {
   const usable = refs.filter((r) => r.text.trim());
   if (!usable.length) return [];
   const per = Math.max(4000, Math.floor(budget / usable.length));
-  return usable.slice(0, 10).map((r, i) => ({ id: `S${i + 1}`, title: r.name, text: relevantExcerpt(r.text, query, per) }));
+  return usable.slice(0, 10).map((r, i) => ({ id: `S${i + 1}`, title: r.name, text: relevantExcerpt(r.text, query, per), refId: r.id }));
 }
 
 export function programmeTitle(ws: Workspace, unit?: Unit): string {

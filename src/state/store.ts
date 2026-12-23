@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import type { Collection, Settings, Workspace } from '../lib/model';
 import { COLLECTIONS } from '../lib/model';
-import { dbGet, dbSet, requestPersistence } from '../lib/db';
+import { loadSaved, onHandOver, openDb, requestPersistence, saveChanges } from '../lib/db';
+import { applyDelta, diffWorkspace } from '../lib/engine/diff';
+import type { WorkspaceDelta } from '../lib/engine/protocol';
+import { deviceId } from '../lib/prefs';
+import { stampEdits } from '../lib/merge';
 import { emptyWorkspace, migrateLegacy, normalizeWorkspace, now } from '../lib/workspace';
 import { ApiError, getSession } from '../lib/api';
 import { acceptCloud, mergeWorkspaces, resolveWith, syncNow, type SyncOutcome } from '../lib/sync';
@@ -39,8 +43,10 @@ export const store = {
   sync: () => sync,
 };
 
-export async function loadWorkspace(): Promise<void> {
-  let saved = await dbGet<unknown>('workspace');
+/** False when the storage belongs to another tab or cannot be opened. */
+export async function loadWorkspace(): Promise<boolean> {
+  if ((await openDb()).status !== 'ready') return false;
+  let saved = await loadSaved();
   if (!saved) {
     // First start of 2.x: carry over data from Deep Tutor Pro 1.x (localStorage).
     try {
@@ -50,35 +56,81 @@ export async function loadWorkspace(): Promise<void> {
     }
   }
   ws = saved ? normalizeWorkspace(saved) : emptyWorkspace();
+  const rescued = takeJournal(saved ? ws.updatedAt : '');
+  if (rescued) ws = normalizeWorkspace(applyDelta(ws, rescued));
   loaded = true;
-  // Save pending edits straight away when the app is closed or hidden.
+  // Save pending edits straight away when the app is closed or hidden. The
+  // engine may be stopped before it finishes, so they are also noted down.
   const flushNow = () => {
-    if (saveTimer) void flush();
+    if (!saveTimer) return;
+    writeJournal();
+    void flush();
   };
   window.addEventListener('pagehide', flushNow);
   window.addEventListener('beforeunload', flushNow);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushNow());
+  onHandOver(flush);
   if (saved) await persist();
   void requestPersistence();
   emit();
+  return true;
 }
 
-async function persist(): Promise<void> {
+// Edits made in the last moments before the app closed ----------------------
+
+const JOURNAL = 'dtp-unsaved-edits';
+
+function writeJournal(): void {
+  if (stored === ws) return;
   try {
-    await dbSet('workspace', ws);
-    if (saveError) {
-      saveError = '';
+    localStorage.setItem(JOURNAL, JSON.stringify(diffWorkspace(stored, ws)));
+  } catch {
+    // Too large for localStorage: the save that is already running has to do.
+  }
+}
+
+/** Edits that never reached the storage, if they are newer than what it holds. */
+function takeJournal(storedAt: string): WorkspaceDelta | null {
+  try {
+    const delta = JSON.parse(localStorage.getItem(JOURNAL) ?? 'null') as WorkspaceDelta | null;
+    return delta && delta.updatedAt > storedAt ? delta : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The workspace as last written to the device; null until the first save. */
+let stored: Workspace | null = null;
+let saving: Promise<void> = Promise.resolve();
+
+function persist(): Promise<void> {
+  // One save at a time: each writes what changed since the one before it.
+  saving = saving.then(async () => {
+    const snapshot = ws;
+    if (snapshot === stored) return;
+    try {
+      await saveChanges(stored, snapshot);
+      stored = snapshot;
+      try {
+        localStorage.removeItem(JOURNAL);
+      } catch {
+        // Storage refused: nothing was noted down either.
+      }
+      if (saveError) {
+        saveError = '';
+        emit();
+      }
+    } catch (err) {
+      saveError = `Changes could not be saved on this device: ${(err as Error).message || err}. Free some storage space, then make any edit to retry.`;
       emit();
     }
-  } catch (err) {
-    saveError = `Changes could not be saved on this device: ${(err as Error).message || err}. Free some storage space, then make any edit to retry.`;
-    emit();
-  }
+  });
+  return saving;
 }
 
 /**
  * Time-stamp edited items and record deleted ids, so that combining this
- * device's copy with another device's keeps the newest edits and deletions.
+ * device's copy with another device's keeps the newest edit of every field.
  */
 export function stampChanges(prev: Workspace, next: Workspace, t = now()): Workspace {
   let out = next;
@@ -93,9 +145,9 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
     const stamped = after.map((item) => {
       seen.add(item.id);
       const was = old.get(item.id);
-      if (was && was !== item && item.updatedAt === was.updatedAt) {
+      if (was && was !== item) {
         changed = true;
-        return { ...item, updatedAt: t };
+        return { ...item, updatedAt: item.updatedAt === was.updatedAt ? t : item.updatedAt, edits: stampEdits(was, item, `${t}|${deviceId()}`) };
       }
       return item;
     });
@@ -108,7 +160,10 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
     }
   }
   if (deleted !== next.deleted) out = { ...out, deleted };
-  if (prev.settings !== next.settings && next.settings.updatedAt === prev.settings.updatedAt) out = { ...out, settings: { ...next.settings, updatedAt: t } };
+  if (prev.settings !== next.settings) {
+    const edits = stampEdits({ ...prev.settings }, { ...next.settings }, `${t}|${deviceId()}`);
+    out = { ...out, settings: { ...next.settings, updatedAt: t, edits } };
+  }
   return out;
 }
 
@@ -237,7 +292,7 @@ export function runSync(): Promise<void> {
           }
           break;
         case 'conflict':
-          setSync({ state: 'conflict', message: 'Changes on another device need review', conflict: result });
+          await combine(result, at);
           break;
         case 'offline':
           setSync({ state: 'offline', message: 'Offline — changes are kept on this device' });
@@ -258,6 +313,25 @@ export function runSync(): Promise<void> {
     }
   })();
   return running;
+}
+
+/**
+ * Both this device and another one changed the workspace. Edits to different
+ * fields are combined and uploaded; the tutor is asked only when the same field
+ * was changed on both.
+ */
+async function combine(first: Extract<SyncOutcome, { kind: 'conflict' }>, at: string): Promise<void> {
+  let c = first;
+  for (let attempt = 0; attempt < 3 && c.combinable; attempt += 1) {
+    await replaceWorkspace(mergeWorkspaces(ws, c.cloud));
+    const result = await resolveWith(ws, c.cloudRev, false);
+    if (result.kind !== 'conflict') {
+      setSync({ state: 'idle', message: `Combined with ${c.cloudDevice || 'another device'}`, lastSynced: at });
+      return;
+    }
+    c = result; // yet another device uploaded in the meantime
+  }
+  setSync({ state: 'conflict', message: 'Changes on another device need review', conflict: c });
 }
 
 /** Conflict resolution chosen by the tutor. */

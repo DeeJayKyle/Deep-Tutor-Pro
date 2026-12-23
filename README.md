@@ -24,7 +24,7 @@ Hyperlinks connect everything: a topic links to its notes and bank questions, a 
 
 ## AI and the server
 
-AI runs on your **DeepTutor server** ([DeeJayKyle/DeepTutor](https://github.com/DeeJayKyle/DeepTutor), `/api/tutorpro`), which holds the API keys — the apps never see them. Gemini is used by default and OpenAI as soon as `OPENAI_API_KEY` is set on the server; switch in **Settings › AI provider**. Sign in, or create your own account, under **Settings › Account & server** (default server: `https://tutor-companion.djrileykyle.workers.dev`). The web app is also served from that address at `/pro/`.
+AI runs on your **DeepTutor server** ([DeeJayKyle/DeepTutor](https://github.com/DeeJayKyle/DeepTutor), `/api/tutorpro`), which holds the API key — the apps never see it. The app uses **Google Gemini only**: set `GEMINI_API_KEY` on the server. Sign in, or create your own account, under **Settings › Account & server** (default server: `https://tutor-companion.djrileykyle.workers.dev`). The web app is also served from that address at `/pro/`.
 
 Without signing in, everything except AI, knowledge bases and cloud sync works on the device. AI output is always marked as a draft until you approve it.
 

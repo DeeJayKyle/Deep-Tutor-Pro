@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, GraduationCap, Plus, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
-import { exportDocument, exportXlsx, readXlsxRows, saveBlob, fileName } from '../lib/exporters';
+import { exportDocument, buildXlsx, readXlsxRows, saveBlob, fileName } from '../lib/exporters';
 import { gpa, parseScore, rank, stats, unitResult } from '../lib/grading';
 import { parseCsv, parseRoster } from '../lib/roster';
 import { sortUnits } from '../lib/curriculum';
@@ -214,7 +214,7 @@ function ClassPage({ id }: { id: string }) {
 
   const exportRoster = () =>
     run('export', async () => {
-      const blob = await exportXlsx(
+      const blob = await buildXlsx(
         [
           {
             name: 'Students',
@@ -439,7 +439,7 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
   const ranks = rank(rows.map((r) => ({ id: r.s.id, value: r.mean })));
   const exportResults = () =>
     run('export', async () => {
-      const blob = await exportXlsx([
+      const blob = await buildXlsx([
         {
           name: 'Results',
           columns: [
@@ -552,7 +552,7 @@ function MarksSheet({ classId }: { classId: string }) {
   const exportSheet = () =>
     run('export', async () => {
       if (!unit) return;
-      const blob = await exportXlsx([
+      const blob = await buildXlsx([
         {
           name: unit.code || 'Marks',
           columns: [

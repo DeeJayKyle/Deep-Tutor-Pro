@@ -46,6 +46,8 @@ jobs:
       - name: Check native packaging
         run: |
           node --check packaging/windows/main.cjs
+          node --check packaging/windows/preload.cjs
+          node --check packaging/windows/ocr.cjs
           node scripts/prepare-native.mjs
           test -f packaging/windows/web/index.html
           test -f packaging/android/web/index.html

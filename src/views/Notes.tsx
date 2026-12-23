@@ -285,7 +285,7 @@ function NoteEditor({ id }: { id: string }) {
               <Textarea
                 ref={editor}
                 aria-label="Note text"
-                className="min-h-[70vh] rounded-t-none font-mono text-[13px] leading-relaxed"
+                className="!min-h-[70vh] rounded-t-none font-mono text-[13px] leading-relaxed"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => formattingShortcut(e, setDraft)}

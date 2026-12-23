@@ -184,8 +184,7 @@ export default function MarksView({ classId }: { classId: string }) {
       title="Marks sheet"
       subtitle={
         <>
-          {cls.name} · {cls.academicYear || ws.settings.academicYear} · weights: {components.map((c) => `${c.name} ${c.weight}%`).join(', ')}
- · <A to="/settings" query={{ tab: 'grading' }}>change</A>
+          {cls.name} · {cls.academicYear || ws.settings.academicYear} · weights: {components.map((c) => `${c.name} ${c.weight}%`).join(', ')} · <A to="/settings" query={{ tab: 'grading' }}>change</A>
         </>
       }
       actions={

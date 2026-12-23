@@ -109,7 +109,7 @@ export function PathBar({ extra }: { extra?: React.ReactNode }) {
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
         <ol className="flex items-center gap-1.5 overflow-hidden text-muted">
           {crumbs.map((c, i) => (
-            <li key={i} className={cx('flex min-w-0 items-center gap-1.5', i < crumbs.length - 2 && 'hidden sm:flex')}>
+            <li key={i} className={cx('flex min-w-0 items-center gap-1.5', i === 0 && 'shrink-0', i < crumbs.length - 2 && 'hidden sm:flex')}>
               {i > 0 && <span aria-hidden className={i === crumbs.length - 2 ? 'hidden sm:inline' : ''}>›</span>}
               {c.to ? (
                 <a href={`#${c.to}`} title={c.label} className="truncate hover:text-accent">

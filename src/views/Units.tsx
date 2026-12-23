@@ -383,7 +383,7 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
                       <GripVertical className="h-4 w-4" />
                     </span>
                     <span className="rounded bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">{formatHours(ranges[t.id].start, ranges[t.id].end)}</span>
-                    <div className="min-w-0 flex-1">
+                    <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
                       <EditableText value={t.title} onCommit={(v) => v.trim() && setTopic(t.id, { title: v.trim() })} ariaLabel={`Topic ${i + 1} title`} className="font-medium" />
                     </div>
                     <div className="w-20">

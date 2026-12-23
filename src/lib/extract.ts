@@ -59,7 +59,9 @@ async function createTesseract(onProgress?: (p: number) => void): Promise<OcrEng
     });
     return { read: async (image) => ((await worker.recognize(image)).data.text || '').trim(), close: () => worker.terminate() };
   } catch (err) {
-    throw new Error(`The OCR engine could not start (${(err as Error).message || err}).`);
+    // On the web the engine is downloaded the first time it is needed, then kept.
+    if (!navigator.onLine) throw new Error('Reading scans and photos needs a connection the first time. After that it works offline too.');
+    throw new Error(`The OCR engine could not start (${(err as Error | undefined)?.message || err || 'its files could not be loaded'}).`);
   }
 }
 

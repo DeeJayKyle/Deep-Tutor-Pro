@@ -17,6 +17,8 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "ocr.cjs",
       "web/**/*",
       "package.json"
     ],

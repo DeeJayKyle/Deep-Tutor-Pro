@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileSearch, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2, Upload } from 'lucide-react';
 import type { Reference, ReferenceCategory } from '../lib/model';
+import type { SearchHit } from '../lib/engine/protocol';
+import { searchLibrary } from '../lib/db';
+import { Snippet } from '../ui/previews';
 import { ACCEPT } from '../lib/extract';
 import { sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
@@ -72,13 +75,33 @@ export default function LibraryView() {
   const open = ws.references.find((r) => r.id === openId);
   const units = sortUnits(ws.units);
 
-  const list = useMemo(
+  const pool = useMemo(
     () =>
       ws.references
-        .filter((r) => (!cat || r.category === cat) && (!unitFilter || r.unitIds.includes(unitFilter)) && (!q || `${r.name} ${r.text.slice(0, 20000)}`.toLowerCase().includes(q.toLowerCase())))
+        .filter((r) => (!cat || r.category === cat) && (!unitFilter || r.unitIds.includes(unitFilter)))
         .sort((a, b) => b.addedAt.localeCompare(a.addedAt)),
-    [ws.references, cat, unitFilter, q],
+    [ws.references, cat, unitFilter],
   );
+  // Names match at once; the contents come from the full-text index in the engine.
+  const query = q.trim();
+  const [found, setFound] = useState<{ q: string; hits: SearchHit[] } | null>(null);
+  useEffect(() => {
+    if (query.length < 2) return;
+    let on = true;
+    const t = setTimeout(() => {
+      searchLibrary(query, pool, { refIds: pool.map((r) => r.id), limit: 30 }).then(
+        (hits) => on && setFound({ q: query, hits }),
+        () => on && setFound({ q: query, hits: [] }),
+      );
+    }, 100);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [query, pool]);
+  const hits = query.length >= 2 ? (found?.hits ?? []) : [];
+  const inside = new Set(hits.map((h) => h.refId));
+  const list = query ? pool.filter((r) => r.name.toLowerCase().includes(query.toLowerCase()) || inside.has(r.id)) : pool;
 
   return (
     <Page
@@ -130,6 +153,24 @@ export default function LibraryView() {
           ))}
         </Select>
       </div>
+
+      {hits.length > 0 && (
+        <Card title={`Passages matching “${found!.q}”`} className="mb-4">
+          <ul className="max-h-96 divide-y divide-line overflow-y-auto text-sm">
+            {hits.map((h, i) => (
+              <li key={i} className="py-2 first:pt-0">
+                <div className="text-xs">
+                  <A to={`/library/${h.refId}`}>{ws.references.find((r) => r.id === h.refId)?.name ?? 'Document'}</A>
+                  {h.place && <span className="text-muted"> · {h.place}</span>}
+                </div>
+                <p className="line-clamp-3">
+                  <Snippet text={h.snippet || h.text.slice(0, 300)} />
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {list.length === 0 ? (
         <Empty icon={<LibraryIcon className="h-8 w-8" />} title={ws.references.length ? 'No documents match' : 'Your library is empty'}>

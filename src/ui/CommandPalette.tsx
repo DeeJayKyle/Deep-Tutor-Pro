@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ClipboardList, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
-import { useWorkspace } from '../state/store';
+import { BookOpen, ClipboardList, Library, ListChecks, Zap, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
+import { getPrefs, setPrefs } from '../lib/prefs';
+import { TYPE_LABEL } from '../lib/papers';
+import { runSync, setSettings, useWorkspace } from '../state/store';
+import { isDark } from './theme';
 import { navigate } from '../state/router';
 import { fullName, unitLabel } from '../lib/workspace';
 import { cx } from './kit';
@@ -9,24 +12,49 @@ interface Item {
   id: string;
   label: string;
   sub: string;
-  to: string;
-  kind: 'Screen' | 'Unit' | 'Topic' | 'Note' | 'Paper' | 'Student' | 'Class' | 'Programme';
+  hay: string; // what the search looks in, lower case
+  to?: string;
+  run?: () => void;
+  kind: 'Command' | 'Question' | 'Document' | 'Screen' | 'Unit' | 'Topic' | 'Note' | 'Paper' | 'Student' | 'Class' | 'Programme';
 }
 
-const ICON = { Screen: Search, Unit: BookOpen, Topic: BookOpen, Note: FileText, Paper: ClipboardList, Student: User, Class: Users, Programme: GraduationCap };
+const ICON = { Command: Zap, Question: ListChecks, Document: Library, Screen: Search, Unit: BookOpen, Topic: BookOpen, Note: FileText, Paper: ClipboardList, Student: User, Class: Users, Programme: GraduationCap };
 
-/** Ranks items by how well every word of the query matches (prefix matches first). */
-export function rankItems<T extends { label: string; sub: string }>(items: T[], query: string, limit = 12): T[] {
+/** Letters of `word` found in order inside one or more words of `text`, starting at a word: "phmc" finds "Pharmacology". */
+function fuzzy(text: string, word: string): boolean {
+  if (word.length < 3) return false;
+  for (const start of text.matchAll(/\b\w/g)) {
+    let at = start.index;
+    if (text[at] !== word[0]) continue;
+    let i = 1;
+    for (at += 1; i < word.length && at < text.length; at += 1) if (text[at] === word[i]) i += 1;
+    // Letters spread too far apart are chance, not a match.
+    if (i === word.length && at - start.index <= word.length * 3) return true;
+  }
+  return false;
+}
+
+/** Ranks items by how well every word of the query matches (prefix matches first, near misses last). */
+export function rankItems<T extends { label: string; sub: string; hay?: string }>(items: T[], query: string, limit = 12): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items.slice(0, limit);
   const scored: { item: T; score: number }[] = [];
   for (const item of items) {
     const label = item.label.toLowerCase();
-    const hay = `${label} ${item.sub.toLowerCase()}`;
-    if (!words.every((w) => hay.includes(w))) continue;
+    const hay = item.hay ?? `${label} ${item.sub.toLowerCase()}`;
     let score = 0;
-    for (const w of words) score += label.startsWith(w) ? 3 : label.includes(` ${w}`) ? 2 : label.includes(w) ? 1 : 0;
-    scored.push({ item, score });
+    for (const w of words) {
+      if (label.startsWith(w)) score += 4;
+      else if (label.includes(` ${w}`)) score += 3;
+      else if (label.includes(w)) score += 2;
+      else if (hay.includes(w)) score += 1;
+      else if (fuzzy(label, w)) score += 0.25;
+      else {
+        score = -1;
+        break;
+      }
+    }
+    if (score >= 0) scored.push({ item, score });
   }
   return scored.sort((a, b) => b.score - a.score || a.item.label.length - b.item.label.length).slice(0, limit).map((x) => x.item);
 }
@@ -88,16 +116,30 @@ function Palette({ onClose }: { onClose: () => void }) {
   }, []);
 
   const items = useMemo<Item[]>(() => {
-    const out: Item[] = SCREENS.map(([label, to]) => ({ id: `s${to}`, label, sub: 'Go to screen', to, kind: 'Screen' }));
-    for (const p of ws.programmes) out.push({ id: p.id, label: p.title, sub: 'Programme', to: `/programmes/${p.id}`, kind: 'Programme' });
+    const out: Item[] = [];
+    const add = (item: Omit<Item, 'hay'>, extra = '') => out.push({ ...item, hay: `${item.label} ${item.sub} ${extra}`.toLowerCase() });
+    for (const [label, to] of SCREENS) add({ id: `s${to}`, label, sub: 'Go to screen', to, kind: 'Screen' });
+    const command = (label: string, words: string, run: () => void) => add({ id: `c${label}`, label, sub: 'Command', run, kind: 'Command' }, words);
+    command('New course unit', 'add create', () => navigate('/units', { add: '1' }));
+    command(isDark(ws.settings.theme) ? 'Switch to Daylight Paper' : 'Switch to OLED Study', 'theme light dark mode appearance', () => setSettings({ theme: isDark(ws.settings.theme) ? 'light' : 'dark' }));
+    command(getPrefs().density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing', 'density', () => setPrefs({ density: getPrefs().density === 'compact' ? 'comfortable' : 'compact' }));
+    command('Sync now', 'cloud save', () => void runSync());
+    command('Show the course unit tree', 'curriculum pane left', () => setPrefs({ treeOpen: true }));
+    command('Show sources and AI copilot', 'inspector pane right references', () => setPrefs({ inspectorOpen: true }));
+    command('Print this page', '', () => setTimeout(() => window.print(), 50));
+    for (const p of ws.programmes) add({ id: p.id, label: p.title, sub: 'Programme', to: `/programmes/${p.id}`, kind: 'Programme' });
+    const unitName = new Map(ws.units.map((u) => [u.id, u.code || u.title]));
+    const noteOf = new Map(ws.notes.filter((n) => n.topicId).map((n) => [n.topicId, n.id]));
     for (const u of ws.units) {
-      out.push({ id: u.id, label: unitLabel(u), sub: `Course unit · Year ${u.year}`, to: `/units/${u.id}`, kind: 'Unit' });
-      for (const t of u.topics) out.push({ id: t.id, label: t.title, sub: `Topic · ${u.code || u.title}`, to: `/units/${u.id}?tab=notes`, kind: 'Topic' });
+      add({ id: u.id, label: unitLabel(u), sub: `Course unit · Year ${u.year}`, to: `/units/${u.id}`, kind: 'Unit' });
+      for (const t of u.topics) add({ id: t.id, label: t.title, sub: `Topic · ${u.code || u.title}`, to: noteOf.has(t.id) ? `/notes/${noteOf.get(t.id)}` : `/units/${u.id}?tab=notes`, kind: 'Topic' });
     }
-    for (const n of ws.notes) out.push({ id: n.id, label: n.title, sub: 'Lecture notes', to: `/notes/${n.id}`, kind: 'Note' });
-    for (const p of ws.papers) out.push({ id: p.id, label: p.title, sub: `Paper · ${p.status}`, to: `/assessments/${p.id}`, kind: 'Paper' });
-    for (const c of ws.classes) out.push({ id: c.id, label: c.name, sub: `Class · Year ${c.year}`, to: `/students/class/${c.id}`, kind: 'Class' });
-    for (const s of ws.students) out.push({ id: s.id, label: fullName(s), sub: `Student · ${s.regNo || 'no reg. no.'}`, to: `/students/${s.id}`, kind: 'Student' });
+    for (const n of ws.notes) add({ id: n.id, label: n.title, sub: 'Lecture notes', to: `/notes/${n.id}`, kind: 'Note' });
+    for (const p of ws.papers) add({ id: p.id, label: p.title, sub: `Paper · ${p.status === 'final' ? 'approved' : 'draft'}`, to: `/assessments/${p.id}`, kind: 'Paper' });
+    for (const c of ws.classes) add({ id: c.id, label: c.name, sub: `Class · Year ${c.year}`, to: `/students/class/${c.id}`, kind: 'Class' });
+    for (const s of ws.students) add({ id: s.id, label: fullName(s), sub: `Student · ${s.regNo || 'no reg. no.'}`, to: `/students/${s.id}`, kind: 'Student' });
+    for (const r of ws.references) add({ id: r.id, label: r.name, sub: 'Library document', to: `/library/${r.id}`, kind: 'Document' });
+    for (const b of ws.bank) if (b.prompt.trim()) add({ id: b.id, label: b.prompt.replace(/\s+/g, ' ').slice(0, 160), sub: `Question · ${TYPE_LABEL[b.type]} · ${unitName.get(b.unitId) ?? 'no unit'}`, to: `/bank?unit=${b.unitId}&question=${b.id}`, kind: 'Question' }, b.topic);
     return out;
   }, [ws]);
 
@@ -105,6 +147,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   const go = (item?: Item) => {
     if (!item) return;
     onClose();
+    if (item.run) return item.run();
+    if (!item.to) return;
     const [path, query] = item.to.split('?');
     navigate(path, query ? Object.fromEntries(new URLSearchParams(query)) : undefined);
   };
@@ -135,7 +179,7 @@ function Palette({ onClose }: { onClose: () => void }) {
               }
               if (e.key === 'Enter') go(results[active]);
             }}
-            placeholder="Search units, topics, notes, papers, students…"
+            placeholder="Search students, units, topics, questions, commands…"
             aria-label="Search everything"
             role="combobox"
             aria-expanded="true"
@@ -151,6 +195,7 @@ function Palette({ onClose }: { onClose: () => void }) {
             const Icon = ICON[r.kind];
             return (
               <li
+                ref={i === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
                 key={`${r.kind}-${r.id}`}
                 id={`pal-${r.id}`}
                 role="option"

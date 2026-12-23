@@ -9,6 +9,7 @@ import { startRecording, toWavBase64, type Recorder } from '../lib/audio';
 import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
+import { PHOTOS_READY, takePhotos } from '../state/photos';
 import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate, programmeTitle } from '../state/helpers';
 import { Markdown } from '../ui/Markdown';
@@ -76,6 +77,19 @@ export default function SolveView() {
       setBusy(null);
     }
   };
+
+  // Photos taken with the camera button of another screen.
+  const addPhotos = useRef(addFiles);
+  addPhotos.current = addFiles;
+  useEffect(() => {
+    const take = () => {
+      const photos = takePhotos();
+      if (photos.length) void addPhotos.current(photos);
+    };
+    take();
+    window.addEventListener(PHOTOS_READY, take);
+    return () => window.removeEventListener(PHOTOS_READY, take);
+  }, []);
 
   const toggleVoice = async () => {
     if (recorder) {

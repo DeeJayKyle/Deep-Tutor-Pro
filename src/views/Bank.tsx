@@ -4,11 +4,13 @@ import type { BankQuestion, QuestionType } from '../lib/model';
 import { ai } from '../lib/ai/router';
 import { exportDocument } from '../lib/exporters';
 import { sortUnits } from '../lib/curriculum';
-import { blankQuestion, fromServerQuestion, toBank, TYPE_LABEL } from '../lib/papers';
+import { blankQuestion, fromBank, fromServerQuestion, toBank, TYPE_LABEL } from '../lib/papers';
 import { unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, useWorkspace } from '../state/store';
 import { docMeta, plural, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
+import { useContextMenu } from '../ui/ContextMenu';
+import { questionMenu } from '../ui/questionMenu';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { A, Button, Card, Checkbox, Empty, Field, Input, LinkButton, Page, Select, useAction, useUi } from '../ui/kit';
 
@@ -34,14 +36,21 @@ export function bankToMarkdown(items: BankQuestion[], withAnswers: boolean): str
   return out.join('\n');
 }
 
+const scrollOnce = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
 export default function BankView() {
   const ws = useWorkspace();
   const route = useRoute();
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
+  const openMenu = useContextMenu();
+  const deleteItem = async (id: string) => {
+    if (await confirm('Delete this question from the bank?', { danger: true, ok: 'Delete' })) remove('bank', id);
+  };
   const units = sortUnits(ws.units);
   const unitId = route.query.get('unit') ?? '';
   const topicId = route.query.get('topic') ?? '';
+  const wanted = route.query.get('question');
   const unit = ws.units.find((u) => u.id === unitId);
   const [type, setType] = useState<'' | QuestionType>('');
   const [q, setQ] = useState('');
@@ -137,8 +146,13 @@ export default function BankView() {
             <div className="space-y-2">
               <div className="text-xs text-muted">{plural(items.length, 'question')}</div>
               {items.map((b, i) => (
-                <QuestionEditor
+                <div
                   key={b.id}
+                  ref={b.id === wanted ? scrollOnce : undefined}
+                  onContextMenu={(e) => openMenu(e, questionMenu({ onDuplicate: () => update((w) => ({ ...w, bank: [...w.bank, toBank(fromBank(b), b.unitId, b.source, b.topicId)] })), onDelete: () => void deleteItem(b.id) }), `Question ${i + 1}`)}
+                >
+                <QuestionEditor
+                  defaultOpen={b.id === wanted}
                   q={b}
                   number={i + 1}
                   onChange={(nq) => setItem({ ...b, ...nq })}
@@ -148,12 +162,11 @@ export default function BankView() {
                       variant="ghost"
                       aria-label="Delete question"
                       icon={<Trash2 className="h-3.5 w-3.5" />}
-                      onClick={async () => {
-                        if (await confirm('Delete this question from the bank?', { danger: true, ok: 'Delete' })) remove('bank', b.id);
-                      }}
+                      onClick={() => void deleteItem(b.id)}
                     />
                   }
                 />
+                </div>
               ))}
             </div>
           )}

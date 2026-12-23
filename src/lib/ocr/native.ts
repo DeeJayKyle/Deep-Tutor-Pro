@@ -1,4 +1,3 @@
-import { registerPlugin } from '@capacitor/core';
 import { isNativeApp } from '../exportFormats';
 
 // Bridges to the OCR built into the device. Both only exist inside the
@@ -26,14 +25,19 @@ const dataUrl = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
-let android: AndroidOcr | null = null;
+let plugin: Promise<{ ocr: AndroidOcr }> | null = null;
 
 export function nativeOcr(): NativeOcr | null {
   const cap = (globalThis as { Capacitor?: { isPluginAvailable?: (name: string) => boolean } }).Capacitor;
   if (isNativeApp() && cap?.isPluginAvailable?.('Ocr')) {
-    android ??= registerPlugin<AndroidOcr>('Ocr');
-    const plugin = android;
-    return { name: 'Android ML Kit', read: async (image) => (await plugin.process({ image: await dataUrl(image) })).results.map((r) => r.text).join('\n') };
+    return {
+      name: 'Android ML Kit',
+      read: async (image) => {
+        // Wrapped in an object: a Capacitor plugin answers to any name, "then" included.
+        plugin ??= import('@capacitor/core').then((m) => ({ ocr: m.registerPlugin<AndroidOcr>('Ocr') }));
+        return (await (await plugin).ocr.process({ image: await dataUrl(image) })).results.map((r) => r.text).join('\n');
+      },
+    };
   }
   const desktop = (globalThis as { dtpDesktop?: DesktopBridge }).dtpDesktop;
   const ocr = desktop?.ocr;

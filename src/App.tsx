@@ -1,10 +1,8 @@
-import React, { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookOpen,
   BrainCircuit,
   ClipboardList,
-  Cloud,
-  CloudOff,
   Database,
   FileText,
   GraduationCap,
@@ -12,6 +10,8 @@ import {
   Library,
   ListChecks,
   Menu,
+  PanelLeft,
+  PanelRight,
   RefreshCw,
   Search,
   Settings as SettingsIcon,
@@ -20,14 +20,21 @@ import {
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
-import { loadWorkspace, onSessionChanged, runSync, store, useSaveError, useSyncStatus, useWorkspace } from './state/store';
+import { loadWorkspace, onSessionChanged, runSync, store, useSaveError, useWorkspace } from './state/store';
 import { onStorageState, storageState, takeOver } from './lib/db';
-import { adoptCookieSession, getSession, loadSession, onSession } from './lib/api';
+import { adoptCookieSession, loadSession, onSession } from './lib/api';
 import { Button, Spinner, UiProvider, cx } from './ui/kit';
 import { ConflictDialog } from './views/ConflictDialog';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { UpdateBanner } from './ui/UpdateBanner';
 import { CommandPalette } from './ui/CommandPalette';
+import { CameraButton } from './ui/CameraButton';
+import { ContextMenuProvider } from './ui/ContextMenu';
+import { Inspector } from './ui/Inspector';
+import { CloudPill, PathBar, StoragePill, useHistoryKeys } from './ui/StatusBar';
+import { UnitTree } from './ui/UnitTree';
+import { useTheme } from './ui/theme';
+import { getPrefs, setPrefs, usePrefs } from './lib/prefs';
 import './state/curriculumJobs';
 import { cancelJob, dismissJob, restoreJobs, resumeJob, resumeJobs, useJobs } from './state/jobs';
 
@@ -100,52 +107,6 @@ function routeView(first: string | undefined): React.ReactNode {
   }
 }
 
-function useOnline() {
-  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-  return online;
-}
-
-function SyncBadge() {
-  const s = useSyncStatus();
-  const online = useOnline();
-  const signedIn = !!getSession();
-  if (!online)
-    return (
-      <span className="flex items-center gap-1.5 rounded-full bg-warn/15 px-2.5 py-1 text-xs text-warn" title="Everything keeps working; AI and sync resume when you reconnect.">
-        <CloudOff className="h-3.5 w-3.5" /> Offline
-      </span>
-    );
-  if (!signedIn)
-    return (
-      <a href={href('/settings')} className="flex items-center gap-1.5 rounded-full bg-panel2 px-2.5 py-1 text-xs text-muted hover:text-ink">
-        <CloudOff className="h-3.5 w-3.5" /> Sign in for AI & sync
-      </a>
-    );
-  return (
-    <button
-      onClick={() => void runSync()}
-      title={s.lastSynced ? `Last synced ${new Date(s.lastSynced).toLocaleString()}` : 'Sync now'}
-      className={cx(
-        'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs',
-        s.state === 'error' ? 'bg-bad/15 text-bad' : s.state === 'conflict' ? 'bg-warn/15 text-warn' : 'bg-good/10 text-good',
-      )}
-    >
-      {s.state === 'syncing' ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
-      <span className="max-w-[12rem] truncate">{s.state === 'syncing' ? 'Syncing…' : s.message || 'Cloud sync on'}</span>
-    </button>
-  );
-}
-
 function JobsTray() {
   const jobs = useJobs();
   const [open, setOpen] = useState(false);
@@ -197,6 +158,12 @@ function JobsTray() {
   );
 }
 
+const onResize = (l: () => void) => {
+  window.addEventListener('resize', l);
+  return () => window.removeEventListener('resize', l);
+};
+const useWidth = () => useSyncExternalStore(onResize, () => window.innerWidth, () => 1280);
+
 function Shell() {
   const route = useRoute();
   const ws = useWorkspace();
@@ -209,33 +176,40 @@ function Shell() {
     setMenu(false);
   }, [route.path]);
 
-  // Theme
+  useTheme(ws.settings.theme);
+  useHistoryKeys();
+  const prefs = usePrefs();
+  const width = useWidth();
+  const wide = width >= 1024;
+  const treeOpen = wide && (prefs.treeOpen ?? (width >= 1280 && ws.units.length > 0));
+  const inspectorOpen = prefs.inspectorOpen ?? width >= 1536;
+  const sideBySide = width >= 1280;
+  // Over the page (tablets), the inspector closes when the tutor moves on.
+  const overlayPath = useRef(route.path);
   useEffect(() => {
-    const apply = () => {
-      const dark = ws.settings.theme === 'dark' || (ws.settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      document.documentElement.classList.toggle('light', !dark);
-    };
-    apply();
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    mq.addEventListener?.('change', apply);
-    return () => mq.removeEventListener?.('change', apply);
-  }, [ws.settings.theme]);
+    if (overlayPath.current !== route.path && !sideBySide && getPrefs().inspectorOpen) setPrefs({ inspectorOpen: null });
+    overlayPath.current = route.path;
+  }, [route.path, sideBySide]);
+  const iconBtn = 'rounded-md p-1.5 hover:bg-panel2';
 
-  const nav = (
-    <nav aria-label="Main" className="flex flex-col gap-0.5 p-3">
+  /** With the unit tree open the menu shrinks to icons. */
+  const navList = (slim: boolean) => (
+    <nav aria-label="Main" className={cx('flex flex-col gap-0.5', slim ? 'p-2' : 'p-3')}>
       {NAV.map((item, i) => {
         const Icon = item.icon;
         const showGroup = item.group && item.group !== NAV[i - 1]?.group;
         return (
           <React.Fragment key={item.to}>
-            {showGroup && <div className="mt-3 px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
+            {showGroup && slim && <hr className="mx-1 my-1" />}
+            {showGroup && !slim && <div className="mt-3 px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
             <a
               href={href(item.to)}
               aria-current={isActive(item.to) ? 'page' : undefined}
-              className={cx('flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition', isActive(item.to) ? 'bg-accent/15 font-medium text-accent' : 'text-ink/85 hover:bg-panel2')}
+              title={slim ? item.label : undefined}
+              className={cx('flex items-center gap-2.5 rounded-lg py-2 text-sm transition', slim ? 'justify-center px-2' : 'px-3', isActive(item.to) ? 'bg-accent/15 font-medium text-accent' : 'text-ink/85 hover:bg-panel2')}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              {item.label}
+              <span className={slim ? 'sr-only' : undefined}>{item.label}</span>
             </a>
           </React.Fragment>
         );
@@ -245,16 +219,21 @@ function Shell() {
 
   return (
     <div className="flex h-full">
-      <aside className="no-print hidden w-60 shrink-0 flex-col border-r border-line bg-panel lg:flex">
-        <a href="#/" className="flex items-center gap-2 border-b border-line px-5 py-4 no-underline">
-          <Sparkles className="h-5 w-5 text-accent" />
-          <div>
+      <aside className={cx('no-print hidden shrink-0 flex-col border-r border-line bg-panel lg:flex', treeOpen ? 'w-14' : 'w-60')}>
+        <a href="#/" className={cx('flex items-center gap-2 border-b border-line py-4 no-underline', treeOpen ? 'justify-center' : 'px-5')}>
+          <Sparkles className="h-5 w-5 shrink-0 text-accent" />
+          <div className={treeOpen ? 'sr-only' : undefined}>
             <div className="font-bold leading-tight">Deep Tutor Pro</div>
             <div className="text-[10px] text-muted">Version {APP_VERSION}</div>
           </div>
         </a>
-        <div className="flex-1 overflow-y-auto">{nav}</div>
+        <div className="flex-1 overflow-y-auto">{navList(treeOpen)}</div>
       </aside>
+      {treeOpen && (
+        <aside aria-label="Curriculum tree" id="unit-tree" className="no-print w-64 shrink-0 overflow-y-auto border-r border-line bg-panel">
+          <UnitTree />
+        </aside>
+      )}
 
       {menu && (
         <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setMenu(false)}>
@@ -265,7 +244,10 @@ function Shell() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            {nav}
+            {navList(false)}
+            <div className="border-t border-line">
+              <UnitTree />
+            </div>
           </aside>
         </div>
       )}
@@ -275,10 +257,13 @@ function Shell() {
           <button aria-label="Open menu" className="rounded-md p-1.5 hover:bg-panel2 lg:hidden" onClick={() => setMenu(true)}>
             <Menu className="h-5 w-5" />
           </button>
-          <span className="truncate text-sm font-semibold lg:hidden">Deep Tutor Pro</span>
+          <button type="button" aria-label="Curriculum tree" aria-expanded={treeOpen} aria-controls="unit-tree" title="Programmes, units and topics" onClick={() => setPrefs({ treeOpen: !treeOpen })} className={cx(iconBtn, 'hidden lg:block', treeOpen && 'text-accent')}>
+            <PanelLeft className="h-5 w-5" />
+          </button>
+          <span className="truncate text-sm font-semibold sm:block lg:hidden">Deep Tutor Pro</span>
           <button
             onClick={() => window.dispatchEvent(new Event('dtp-open-palette'))}
-            className="ml-2 hidden min-w-[16rem] items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-left text-sm text-muted hover:text-ink md:flex"
+            className="hidden min-w-0 max-w-[16rem] flex-1 items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-left text-sm text-muted hover:text-ink md:flex"
             aria-label="Search everything (Ctrl+K)"
           >
             <Search className="h-4 w-4" />
@@ -290,9 +275,14 @@ function Shell() {
           </button>
           <div className="ml-auto flex items-center gap-2">
             <JobsTray />
-            <SyncBadge />
+            <StoragePill />
+            <CloudPill />
+            <button type="button" aria-label="Sources and AI copilot" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and AI copilot" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
+              <PanelRight className="h-5 w-5" />
+            </button>
           </div>
         </header>
+        <PathBar />
         {saveError && <div className="no-print border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">{saveError}</div>}
         <UpdateBanner />
         <main className="flex-1 overflow-y-auto pb-20 lg:pb-0" id="main">
@@ -300,6 +290,7 @@ function Shell() {
             <Suspense fallback={<div className="p-8"><Spinner label="Loading…" /></div>}>{routeView(route.parts[0])}</Suspense>
           </ErrorBoundary>
         </main>
+        {!wide && active !== '/solve' && <CameraButton />}
         <nav aria-label="Quick" className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel lg:hidden">
           {NAV.filter((n) => MOBILE_NAV.includes(n.to)).map((item) => {
             const Icon = item.icon;
@@ -312,6 +303,11 @@ function Shell() {
           })}
         </nav>
       </div>
+      {inspectorOpen && width >= 768 && (
+        <aside id="inspector" aria-label="Sources and AI copilot" className={cx('no-print w-80 border-l border-line bg-panel', sideBySide ? 'shrink-0' : 'fixed inset-y-0 right-0 z-40 shadow-2xl')}>
+          <Inspector onClose={() => setPrefs({ inspectorOpen: false })} />
+        </aside>
+      )}
       <ConflictDialog />
       <CommandPalette />
     </div>
@@ -386,7 +382,9 @@ export function App() {
     );
   return (
     <UiProvider>
-      <Shell />
+      <ContextMenuProvider>
+        <Shell />
+      </ContextMenuProvider>
     </UiProvider>
   );
 }

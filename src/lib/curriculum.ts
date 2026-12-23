@@ -225,3 +225,32 @@ export function applyUnitDetail(unit: Unit, d: UnitDetail): Unit {
 export function sortUnits<T extends Pick<Unit, 'year' | 'semester' | 'code' | 'title'>>(units: T[]): T[] {
   return [...units].sort((a, b) => a.year - b.year || a.semester - b.semester || a.code.localeCompare(b.code, undefined, { numeric: true }) || a.title.localeCompare(b.title));
 }
+
+/** Move one item of a list; `to` is the place it ends up in. */
+export function moveItem<T>(list: T[], from: number, to: number): T[] {
+  const out = [...list];
+  const [item] = out.splice(from, 1);
+  out.splice(Math.max(0, Math.min(out.length, to)), 0, item);
+  return out;
+}
+
+/**
+ * Change a unit's topics (order, hours, additions) and carry the new "Hours X–Y"
+ * to its notes. Notes whose hours the tutor set by hand are left as they are.
+ */
+export function withTopics(ws: Workspace, unitId: string, topics: Topic[], t: string): Workspace {
+  const unit = ws.units.find((u) => u.id === unitId);
+  if (!unit) return ws;
+  const before = hourRanges(unit.topics);
+  const after = hourRanges(topics);
+  return {
+    ...ws,
+    units: ws.units.map((u) => (u.id === unitId ? { ...u, topics, updatedAt: t } : u)),
+    notes: ws.notes.map((n) => {
+      const was = n.topicId ? before[n.topicId] : undefined;
+      const is = n.topicId ? after[n.topicId] : undefined;
+      if (n.unitId !== unitId || !was || !is || n.hourStart !== was.start || n.hourEnd !== was.end) return n;
+      return was.start === is.start && was.end === is.end ? n : { ...n, hourStart: is.start, hourEnd: is.end, updatedAt: t };
+    }),
+  };
+}

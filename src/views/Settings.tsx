@@ -13,6 +13,9 @@ import { replaceWorkspace, runSync, setSettings, store, useSyncStatus, useWorksp
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { createProblem } from '../lib/account';
+import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
+import { setPrefs, usePrefs } from '../lib/prefs';
+import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi, cx } from '../ui/kit';
 
 type Tab = 'account' | 'ai' | 'institution' | 'grading' | 'data';
@@ -195,6 +198,7 @@ function Ai() {
 }
 
 function Institution() {
+  const prefs = usePrefs();
   const ws = useWorkspace();
   const s = ws.settings;
   return (
@@ -214,9 +218,20 @@ function Institution() {
         </Field>
         <Field label="Appearance">
           <Select value={s.theme} onChange={(e) => setSettings({ theme: e.target.value as Workspace['settings']['theme'] })}>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-            <option value="system">Follow the device</option>
+            {(['light', 'dark', 'system'] as const).map((t) => (
+              <option key={t} value={t}>
+                {THEME_LABEL[t]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Spacing" hint="This device only">
+          <Select value={prefs.density} onChange={(e) => setPrefs({ density: e.target.value === 'compact' ? 'compact' : 'comfortable' })}>
+            {(['comfortable', 'compact'] as const).map((d) => (
+              <option key={d} value={d}>
+                {DENSITY_LABEL[d]}
+              </option>
+            ))}
           </Select>
         </Field>
       </div>
@@ -224,10 +239,23 @@ function Institution() {
   );
 }
 
+function Issues({ list }: { list: GradingIssue[] }) {
+  if (!list.length) return null;
+  return (
+    <ul className="mb-3 space-y-1 text-xs">
+      {list.map((i) => (
+        <li key={i.message} className={i.level === 'error' ? 'text-bad' : 'text-warn'}>
+          {i.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Grading() {
   const ws = useWorkspace();
   const { components, bands, passMark } = ws.settings;
-  const total = components.reduce((s, c) => s + c.weight, 0);
+  const total = fromScaled(components.reduce((s, c) => s + toScaled(c.weight), 0));
   const setC = (i: number, c: Partial<GradeComponent>) => setSettings({ components: components.map((x, j) => (j === i ? { ...x, ...c } : x)) });
   const setB = (i: number, b: Partial<GradeBand>) => setSettings({ bands: bands.map((x, j) => (j === i ? { ...x, ...b } : x)).sort((a, b2) => b2.min - a.min) });
   const n = (v: string) => Math.max(0, Number(v) || 0);
@@ -250,6 +278,7 @@ function Grading() {
           </>
         }
       >
+        <Issues list={validateComponents(components)} />
         <p className="mb-3 text-xs text-muted">Each component is entered out of its own maximum and counts for its weight in the final mark (e.g. two CATs 30%, assignment 10%, exam 60%). Removing a component hides its marks but keeps them.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
@@ -305,6 +334,7 @@ function Grading() {
           </>
         }
       >
+        <Issues list={validateBands(bands, passMark)} />
         <div className="mb-3 max-w-[200px]">
           <Field label="Pass mark (%)">
             <EditableText type="number" value={String(passMark)} onCommit={(v) => setSettings({ passMark: Math.min(100, n(v)) })} />

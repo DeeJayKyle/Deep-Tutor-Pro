@@ -5,11 +5,11 @@ import { useSyncExternalStore } from 'react';
 
 export interface DevicePrefs {
   density: 'comfortable' | 'compact';
-  treeOpen: boolean;
-  inspectorOpen: boolean | null; // null = decide by screen width
+  treeOpen: boolean | null; // null = decide by screen width
+  inspectorOpen: boolean | null;
 }
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: true, inspectorOpen: null };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -33,7 +33,7 @@ function load(): DevicePrefs {
     const raw = JSON.parse(read(KEY) ?? '{}') as Partial<DevicePrefs>;
     return {
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
-      treeOpen: raw.treeOpen !== false,
+      treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
       inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
     };
   } catch {

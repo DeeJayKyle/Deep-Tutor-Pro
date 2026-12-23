@@ -9,7 +9,11 @@ import { fullName, normStudent, now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, remove, update, upsert, useWorkspace } from '../state/store';
 import { docMeta, plural } from '../state/helpers';
-import { bandCounts, ColumnChart, MeterList } from '../ui/Charts';
+import { useContextMenu } from '../ui/ContextMenu';
+import { studentMenu } from '../ui/menus';
+import { StudentLink } from '../ui/previews';
+import MarksView, { unitsForClass } from './MarksView';
+import { useAuditGate } from './AuditDialog';
 import { A, Badge, Button, Card, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Stat, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 const STATUSES: StudentStatus[] = ['Active', 'Suspended', 'Deferred', 'Discontinued', 'Completed', 'Graduated'];
@@ -17,14 +21,10 @@ const STATUSES: StudentStatus[] = ['Active', 'Suspended', 'Deferred', 'Discontin
 export default function StudentsView() {
   const route = useRoute();
   const [a, b, c] = route.parts.slice(1);
-  if (a === 'class' && b && c === 'marks') return <MarksSheet classId={b} />;
+  if (a === 'class' && b && c === 'marks') return <MarksView classId={b} />;
   if (a === 'class' && b) return <ClassPage id={b} />;
   if (a && a !== 'class') return <StudentPage id={a} />;
   return <Overview />;
-}
-
-function unitsForClass(units: Unit[], cls: ClassGroup): Unit[] {
-  return sortUnits(units.filter((u) => u.year === cls.year && (!cls.programmeId || !u.programmeId || u.programmeId === cls.programmeId)));
 }
 
 function newClass(year = 1, programmeId?: string): ClassGroup {
@@ -161,6 +161,7 @@ function ClassPage({ id }: { id: string }) {
   const { busy, run } = useAction();
   const [tab, setTab] = useState<'students' | 'results' | 'details'>('students');
   const [q, setQ] = useState('');
+  const openMenu = useContextMenu();
   const [importRows, setImportRows] = useState<ReturnType<typeof parseRoster> | null>(null);
   const cls = ws.classes.find((c) => c.id === id);
   if (!cls)
@@ -304,11 +305,11 @@ function ClassPage({ id }: { id: string }) {
                 </thead>
                 <tbody>
                   {shown.map((s, i) => (
-                    <tr key={s.id} className="border-t border-line hover:bg-panel2/60">
+                    <tr key={s.id} className="border-t border-line hover:bg-panel2/60" onContextMenu={(e) => openMenu(e, studentMenu(s), fullName(s))}>
                       <td className="p-2.5 text-muted">{i + 1}</td>
                       <td className="p-2.5 font-mono text-xs">{s.regNo || '—'}</td>
                       <td className="p-2.5">
-                        <A to={`/students/${s.id}`}>{fullName(s)}</A>
+                        <StudentLink student={s} />
                       </td>
                       <td className="p-2.5">{s.gender || '—'}</td>
                       <td className="p-2.5">{s.phone || '—'}</td>
@@ -431,6 +432,8 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
   const { components, bands, passMark } = ws.settings;
   const { toast } = useUi();
   const { busy, run } = useAction();
+  const openMenu = useContextMenu();
+  const gate = useAuditGate();
   const rows = students.map((s) => {
     const results = units.map((u) => ({ unit: u, result: unitResult(ws.marks, s.id, u.id, components, bands, passMark) }));
     const finals = results.map((r) => r.result.weighted).filter((x): x is number => x !== null);
@@ -460,7 +463,8 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
     });
   if (!units.length) return <Empty title={`No Year ${cls.year} course units`}>Results appear once the class has units and marks.</Empty>;
   return (
-    <Card title="Final marks per unit" actions={<Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => void exportResults()}>Export Excel</Button>} padded={false}>
+    <Card title="Final marks per unit" actions={<Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units, marks: ws.marks, components, bands, passMark }, () => void exportResults())}>Export Excel</Button>} padded={false}>
+      {gate.dialog}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-sm">
           <thead className="bg-panel2 text-left text-xs text-muted">
@@ -480,9 +484,9 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.s.id} className="border-t border-line">
+              <tr key={r.s.id} className="border-t border-line" onContextMenu={(e) => openMenu(e, studentMenu(r.s), fullName(r.s))}>
                 <td className="p-2">
-                  <A to={`/students/${r.s.id}`}>{fullName(r.s)}</A>
+                  <StudentLink student={r.s} />
                 </td>
                 {r.results.map((x) => (
                   <td key={x.unit.id} className={cx('p-2', x.result.passed === false && 'text-bad')}>
@@ -498,266 +502,6 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
         </table>
       </div>
     </Card>
-  );
-}
-
-// -------------------------------------------------------------- Marks sheet --
-
-function MarksSheet({ classId }: { classId: string }) {
-  const ws = useWorkspace();
-  const route = useRoute();
-  const { toast } = useUi();
-  const { busy, run } = useAction();
-  const cls = ws.classes.find((c) => c.id === classId);
-  const units = cls ? unitsForClass(ws.units, cls) : [];
-  const allUnits = sortUnits(ws.units);
-  const unitId = route.query.get('unit') ?? units[0]?.id ?? '';
-  const unit = ws.units.find((u) => u.id === unitId);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const { components, bands, passMark } = ws.settings;
-  const students = useMemo(() => (cls ? ws.students.filter((s) => s.classId === cls.id).sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)) : []), [ws.students, cls]);
-  if (!cls)
-    return (
-      <Page title="Class not found" back={{ to: '/students', label: 'Students' }}>
-        <Empty title="This class was deleted." />
-      </Page>
-    );
-  const results = unit ? students.map((s) => ({ s, r: unitResult(ws.marks, s.id, unit.id, components, bands, passMark) })) : [];
-  const ranks = rank(results.map((x) => ({ id: x.s.id, value: x.r.weighted })));
-  const st = stats(results.map((x) => x.r.weighted), passMark);
-  const weightSum = components.reduce((s, c) => s + c.weight, 0);
-
-  const setScore = (studentId: string, componentId: string, input: string) => {
-    const comp = components.find((c) => c.id === componentId)!;
-    const key = `${studentId}|${componentId}`;
-    const parsed = parseScore(input, comp.maxScore);
-    if (!parsed.ok) {
-      setErrors((e) => ({ ...e, [key]: parsed.error }));
-      return;
-    }
-    setErrors((e) => {
-      const { [key]: _drop, ...rest } = e;
-      return rest;
-    });
-    update((w) => {
-      const i = w.marks.findIndex((m) => m.studentId === studentId && m.unitId === unitId && m.componentId === componentId);
-      const t = now();
-      if (i >= 0) return { ...w, marks: w.marks.map((m, j) => (j === i ? { ...m, score: parsed.value, updatedAt: t } : m)) };
-      if (parsed.value === null) return w;
-      const entry: MarkEntry = { id: uid('m-'), studentId, unitId, componentId, score: parsed.value, remark: '', updatedAt: t };
-      return { ...w, marks: [...w.marks, entry] };
-    });
-  };
-
-  const exportSheet = () =>
-    run('export', async () => {
-      if (!unit) return;
-      const blob = await buildXlsx([
-        {
-          name: unit.code || 'Marks',
-          columns: [
-            { header: 'Reg No', key: 'reg', width: 18 },
-            { header: 'Name', key: 'name', width: 28 },
-            ...components.map((c) => ({ header: `${c.name} (/${c.maxScore})`, key: c.id, width: 14 })),
-            { header: 'Final %', key: 'final' },
-            { header: 'Grade', key: 'grade' },
-            { header: 'Remark', key: 'remark', width: 16 },
-            { header: 'Position', key: 'pos' },
-          ],
-          rows: results.map(({ s, r }) => ({ reg: s.regNo, name: fullName(s), ...Object.fromEntries(components.map((c) => [c.id, r.scores[c.id] ?? ''])), final: r.weighted, grade: r.grade, remark: r.remark, pos: ranks[s.id] })),
-          notes: [
-            `${unitLabel(unit)} — ${cls.name}, ${cls.academicYear || ws.settings.academicYear}`,
-            `Weights: ${components.map((c) => `${c.name} ${c.weight}%`).join(', ')}. Pass mark ${passMark}%.`,
-            `Class mean ${st.mean ?? '—'}, median ${st.median ?? '—'}, pass rate ${st.passRate ?? '—'}%.`,
-          ],
-        },
-      ]);
-      const res = await saveBlob(blob, fileName(`${unit.code || unit.title} ${cls.name} marks`, 'xlsx'));
-      if (res.saved) toast(`Saved ${res.name}`);
-    });
-
-  const importSheet = (file: File) =>
-    run('import', async () => {
-      if (!unit) return;
-      const rows = /\.xlsx?$/i.test(file.name) ? await readXlsxRows(file) : parseCsv(await file.text());
-      const [head, ...body] = rows;
-      if (!head) throw new Error('The file is empty.');
-      const regCol = head.findIndex((h) => /reg|adm|index/i.test(h));
-      if (regCol < 0) throw new Error('The sheet needs a “Reg No” column to match students.');
-      const colFor = components.map((c) => head.findIndex((h) => h.toLowerCase().startsWith(c.name.toLowerCase())));
-      let n = 0;
-      const t = now();
-      update((w) => {
-        const marks = [...w.marks];
-        for (const r of body) {
-          const s = students.find((x) => x.regNo.trim().toLowerCase() === (r[regCol] ?? '').trim().toLowerCase());
-          if (!s) continue;
-          components.forEach((c, k) => {
-            const col = colFor[k];
-            if (col < 0 || r[col] === undefined || r[col] === '') return;
-            const parsed = parseScore(r[col], c.maxScore);
-            if (!parsed.ok) return;
-            const i = marks.findIndex((m) => m.studentId === s.id && m.unitId === unit.id && m.componentId === c.id);
-            if (i >= 0) marks[i] = { ...marks[i], score: parsed.value, updatedAt: t };
-            else marks.push({ id: uid('m-'), studentId: s.id, unitId: unit.id, componentId: c.id, score: parsed.value, remark: '', updatedAt: t });
-            n += 1;
-          });
-        }
-        return { ...w, marks };
-      });
-      toast(`${n} marks imported`);
-    });
-
-  return (
-    <Page
-      back={{ to: `/students/class/${cls.id}`, label: cls.name }}
-      title="Marks sheet"
-      subtitle={
-        <>
-          {cls.name} · {cls.academicYear || ws.settings.academicYear} · weights: {components.map((c) => `${c.name} ${c.weight}%`).join(', ')}
-          {weightSum !== 100 && <span className="text-warn"> (weights add to {weightSum}%, results are scaled)</span>} · <A to="/settings" query={{ tab: 'grading' }}>change</A>
-        </>
-      }
-      actions={
-        unit && (
-          <>
-            <FileButton accept=".xlsx,.csv" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void importSheet(f[0])} disabled={busy === 'import'}>
-              Import
-            </FileButton>
-            <Button icon={<Download className="h-4 w-4" />} busy={busy === 'export'} onClick={() => void exportSheet()}>
-              Export Excel
-            </Button>
-          </>
-        )
-      }
-    >
-      <div className="mb-4 max-w-xl">
-        <Field label="Course unit">
-          <Select value={unitId} onChange={(e) => navigate(`/students/class/${cls.id}/marks`, { unit: e.target.value }, true)}>
-            <optgroup label={`Year ${cls.year}`}>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {unitLabel(u)}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Other units">
-              {allUnits
-                .filter((u) => !units.includes(u))
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {unitLabel(u)}
-                  </option>
-                ))}
-            </optgroup>
-          </Select>
-        </Field>
-      </div>
-      {!unit ? (
-        <Empty title="No course units">Add units for this year first.</Empty>
-      ) : students.length === 0 ? (
-        <Empty title="No students in this class" action={<LinkButton to={`/students/class/${cls.id}`} variant="primary">Add students</LinkButton>} />
-      ) : (
-        <>
-          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            <Stat label="Marked" value={`${st.count}/${students.length}`} />
-            <Stat label="Mean" value={st.mean ?? '—'} />
-            <Stat label="Median" value={st.median ?? '—'} />
-            <Stat label="Highest" value={st.max ?? '—'} />
-            <Stat label="Lowest" value={st.min ?? '—'} />
-            <Stat label="Pass rate" value={st.passRate === null ? '—' : `${st.passRate}%`} />
-          </div>
-          {st.count > 0 && (
-            <div className="mb-4 grid gap-4 lg:grid-cols-3">
-              <Card title="Distribution of final marks" className="lg:col-span-2">
-                <ColumnChart
-                  ariaLabel="Number of students in each 10-mark band"
-                  data={bandCounts(results.map((x) => x.r.weighted).filter((v): v is number => v !== null))}
-                  reference={{ atIndex: passMark / 10, label: `Pass ${passMark}%` }}
-                />
-              </Card>
-              <Card title="Class average by component">
-                <MeterList
-                  ariaLabel="Class average for each assessment component, as a percentage of its maximum"
-                  rows={components.map((c) => {
-                    const vals = results.map((x) => x.r.scores[c.id]).filter((v): v is number => v !== null && v !== undefined);
-                    if (!vals.length) return { id: c.id, label: `${c.name} (none marked)`, value: 0, valueText: 'No marks yet', detail: 'No marks entered for this component yet' };
-                    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-                    return { id: c.id, label: `${c.name} (${vals.length} marked)`, value: (avg / c.maxScore) * 100, detail: `Average ${Math.round(avg * 10) / 10} of ${c.maxScore}` };
-                  })}
-                />
-              </Card>
-            </div>
-          )}
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-panel2 text-left text-xs text-muted">
-                <tr>
-                  <th className="sticky left-0 bg-panel2 p-2">Student</th>
-                  {components.map((c) => (
-                    <th key={c.id} className="p-2">
-                      {c.name}
-                      <div className="font-normal">
-                        /{c.maxScore} · {c.weight}%
-                      </div>
-                    </th>
-                  ))}
-                  <th className="p-2">Final %</th>
-                  <th className="p-2">Grade</th>
-                  <th className="p-2">Pos.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.map(({ s, r }) => (
-                  <tr key={s.id} className="border-t border-line">
-                    <td className="sticky left-0 bg-panel p-2">
-                      <A to={`/students/${s.id}`}>{fullName(s)}</A>
-                      <div className="font-mono text-[10px] text-muted">{s.regNo}</div>
-                    </td>
-                    {components.map((c) => {
-                      const key = `${s.id}|${c.id}`;
-                      return (
-                        <td key={c.id} className="p-1.5">
-                          <ScoreInput value={r.scores[c.id]} label={`${c.name} for ${fullName(s)}`} error={errors[key]} onCommit={(v) => setScore(s.id, c.id, v)} />
-                        </td>
-                      );
-                    })}
-                    <td className={cx('p-2 font-semibold', r.passed === false && 'text-bad')}>{r.weighted ?? '—'}</td>
-                    <td className="p-2">{r.grade ? <span title={r.remark}>{r.grade}</span> : '—'}</td>
-                    <td className="p-2">{ranks[s.id] ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-xs text-muted">Marks save as you type them (press Tab or Enter to move on). Empty cells mean “not yet marked”, not zero.</p>
-        </>
-      )}
-    </Page>
-  );
-}
-
-function ScoreInput({ value, onCommit, label, error }: { value: number | null | undefined; onCommit: (v: string) => void; label: string; error?: string }) {
-  const text = value === null || value === undefined ? '' : String(value);
-  const [draft, setDraft] = useState(text);
-  const [last, setLast] = useState(text);
-  if (text !== last) {
-    setLast(text);
-    setDraft(text);
-  }
-  return (
-    <div>
-      <input
-        aria-label={label}
-        inputMode="decimal"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== text && onCommit(draft)}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        className={cx('w-20 rounded-md border bg-panel2 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-accent/30', error ? 'border-bad' : 'border-line')}
-      />
-      {error && <div className="text-[10px] text-bad">{error}</div>}
-    </div>
   );
 }
 

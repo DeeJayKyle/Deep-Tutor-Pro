@@ -10,7 +10,7 @@ export function AutoAiSelect() {
   const { autoAi } = usePrefs();
   return (
     <Select aria-label="What AI does by itself" value={autoAi} onChange={(e) => setAutoAi(e.target.value as DevicePrefs['autoAi'])}>
-      <option value="all">Everything: outlines, draft notes and questions</option>
+      <option value="all">Outlines, notes and questions</option>
       <option value="outlines">Course outlines only</option>
       <option value="off">Nothing until I ask</option>
     </Select>

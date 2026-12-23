@@ -1,42 +1,42 @@
-import { useEffect, useState } from 'react';
-import { CloudDownload, Download, LogIn, LogOut, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { CloudDownload, Download, KeyRound, Plus, Trash2, Upload } from 'lucide-react';
 import type { GradeBand, GradeComponent, Workspace } from '../lib/model';
-import { cloud, createAccount, DEFAULT_SERVER, getSession, sameOriginServer, signIn, signOut, status as serverStatus, type ServerStatus, type SyncMeta } from '../lib/api';
+import { checkKey } from '../lib/ai/gemini';
+import { keySource, onKey, setOwnKey } from '../lib/ai/key';
+import { fetchOldCopy, forgetOldAccount, OLD_SERVER, oldAccount, onOldAccount } from '../lib/oldCloud';
 import { saveBlob } from '../lib/exporters';
 import { storageEstimate } from '../lib/db';
-import { mergeWorkspaces } from '../lib/sync';
+import { mergeWorkspaces } from '../lib/merge';
 import { createBackup, readBackup } from '../lib/backup';
 import { runTask } from '../lib/engine/client';
-import { DEFAULT_BANDS, DEFAULT_COMPONENTS, normalizeWorkspace, uid } from '../lib/workspace';
+import { DEFAULT_BANDS, DEFAULT_COMPONENTS, isEmptyWorkspace, normalizeWorkspace, uid } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
-import { replaceWorkspace, runSync, setSettings, store, useSyncStatus, useWorkspace } from '../state/store';
+import { replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
-import { createProblem } from '../lib/account';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { setPrefs, usePrefs } from '../lib/prefs';
 import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
-import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi, cx } from '../ui/kit';
+import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
 
-type Tab = 'account' | 'ai' | 'institution' | 'grading' | 'data';
+const TABS = [
+  { id: 'ai', label: 'AI & notes' },
+  { id: 'institution', label: 'Institution' },
+  { id: 'grading', label: 'Grading' },
+  { id: 'data', label: 'Backup & data' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
 
 export default function SettingsView() {
   const route = useRoute();
-  const tab = (route.query.get('tab') as Tab) || 'account';
+  const tab = TABS.find((t) => t.id === route.query.get('tab'))?.id ?? 'ai';
   return (
     <Page title="Settings" subtitle={`Deep Tutor Pro ${APP_VERSION}`}>
       <Tabs<Tab>
         value={tab}
         onChange={(t) => navigate('/settings', { tab: t }, true)}
-        tabs={[
-          { id: 'account', label: 'Account & server' },
-          { id: 'ai', label: 'AI & notes' },
-          { id: 'institution', label: 'Institution' },
-          { id: 'grading', label: 'Grading' },
-          { id: 'data', label: 'Sync, backup & data' },
-        ]}
+        tabs={[...TABS]}
       />
-      {tab === 'account' && <Account />}
       {tab === 'ai' && <Ai />}
       {tab === 'institution' && <Institution />}
       {tab === 'grading' && <Grading />}
@@ -45,143 +45,50 @@ export default function SettingsView() {
   );
 }
 
-function Account() {
-  const { toast } = useUi();
-  const { busy, run } = useAction();
-  const session = getSession();
-  const [server, setServer] = useState(session?.server ?? sameOriginServer() ?? DEFAULT_SERVER);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
-  const [mode, setMode] = useState<'signin' | 'create'>('signin');
-  const [st, setSt] = useState<ServerStatus | null>(null);
-  const gemini = st?.providers.find((p) => p.id === 'gemini');
-  const [, force] = useState(0);
-  useEffect(() => {
-    if (session) serverStatus().then(setSt).catch(() => setSt(null));
-  }, [session]);
-  if (session)
-    return (
-      <Card title="Signed in">
-        <div className="space-y-2 text-sm">
-          <div>
-            <span className="text-muted">Account:</span> <strong>{session.username}</strong> ({session.role})
-          </div>
-          <div>
-            <span className="text-muted">Server:</span> {session.server}
-          </div>
-          {st && (
-            <div>
-              <span className="text-muted">AI:</span> {gemini ? `${gemini.label} (${gemini.model})` : 'no Gemini key on the server'}
-            </div>
-          )}
-        </div>
-        <div className="mt-4 flex gap-2">
-          <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => void runSync()}>
-            Sync now
-          </Button>
-          {session.token && (
-            <Button
-              icon={<LogOut className="h-4 w-4" />}
-              onClick={async () => {
-                await signOut();
-                force((n) => n + 1);
-                toast('Signed out. Your data stays on this device.', 'info');
-              }}
-            >
-              Sign out
-            </Button>
-          )}
-        </div>
-      </Card>
-    );
-  return (
-    <Card title={mode === 'create' ? 'Create your Deep Tutor Pro account' : 'Sign in to your DeepTutor server'}>
-      <p className="mb-4 max-w-2xl text-sm text-muted">
-        AI features and cloud sync run on your DeepTutor server, which holds the Gemini key — it is never stored in this app. Without signing in, everything except AI and sync still works on this device.
-      </p>
-      <div role="group" aria-label="Account" className="mb-4 inline-flex rounded-lg border border-line p-0.5">
-        {(
-          [
-            ['signin', 'I have an account'],
-            ['create', 'Create an account'],
-          ] as const
-        ).map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={cx('min-h-9 rounded-md px-3 text-sm', mode === id ? 'bg-accent-solid font-medium text-accent-ink' : 'text-muted hover:text-ink')}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <form
-        className="grid max-w-md gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (mode === 'create')
-            void run('login', async () => {
-              await createAccount(server, username.trim(), password);
-              setPassword('');
-              setConfirmPw('');
-              force((n) => n + 1);
-            }, 'Account created — AI and cloud sync are on');
-          else
-            void run('login', async () => {
-              await signIn(server, username.trim(), password);
-              setPassword('');
-              force((n) => n + 1);
-            }, 'Signed in — AI and cloud sync are on');
-        }}
-      >
-        <Field label="Server address">
-          <Input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" />
-        </Field>
-        <Field label={mode === 'create' ? 'Choose a username or use your email' : 'Username'}>
-          <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-        </Field>
-        <Field label="Password">
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'create' ? 'new-password' : 'current-password'} />
-        </Field>
-        {mode === 'create' && (
-          <Field label="Repeat password">
-            <Input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} autoComplete="new-password" />
-          </Field>
-        )}
-        {mode === 'create' && createProblem(username, password, confirmPw) && <p className="text-sm text-muted">{createProblem(username, password, confirmPw)}</p>}
-        <Button type="submit" variant="primary" icon={<LogIn className="h-4 w-4" />} busy={busy === 'login'} disabled={mode === 'create' ? !!createProblem(username, password, confirmPw) : !username || !password}>
-          {mode === 'create' ? 'Create account' : 'Sign in'}
-        </Button>
-        <p className="text-xs text-muted">
-          {mode === 'create'
-            ? 'Your account is private: your workspace and cloud copy are visible only to you. '
-            : 'Use the same account as the DeepTutor website. '}
-          The first request can take up to a minute while the server wakes up.
-        </p>
-      </form>
-    </Card>
-  );
-}
-
 function Ai() {
   const ws = useWorkspace();
-  const [st, setSt] = useState<ServerStatus | null>(null);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    if (!getSession()) return;
-    serverStatus()
-      .then(setSt)
-      .catch((e) => setErr((e as Error).message));
-  }, []);
-  const gemini = st?.providers.find((p) => p.id === 'gemini');
+  const { busy, run } = useAction();
+  const source = useSyncExternalStore(onKey, keySource, keySource);
+  const [key, setKey] = useState('');
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card title="Google Gemini">
-        <div className="flex items-center gap-2 text-sm">
-          All AI features use Google Gemini.
-          {st && <Badge tone={gemini ? 'good' : 'bad'}>{gemini ? gemini.model : 'no key on server'}</Badge>}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge tone={source === 'none' ? 'bad' : 'good'}>{source === 'own' ? 'Your own key' : source === 'built-in' ? 'Built in' : 'No key'}</Badge>
+          {source === 'none' ? 'This copy of the app has no built-in key. Add a free one below.' : 'All AI features are ready to use.'}
         </div>
-        {err && <p className="mt-2 text-xs text-bad">{err}</p>}
         <p className="mt-3 text-xs text-muted">
-          {getSession() ? 'The key stays on your DeepTutor server.' : 'Sign in to your DeepTutor server, which holds the Gemini key.'} Offline, long AI tasks wait and continue when the connection returns, and Deep Solve shows matching passages from your library.
+          The best available Gemini model is chosen for each task, and the next one takes over when its free requests are used up. Offline, long AI tasks wait and continue by themselves, and Deep Solve shows matching passages from your library.
         </p>
+        <p className="mt-2 text-xs text-muted">What you ask, and the documents or photos an AI task needs, are sent to Google. On free keys Google may use them to improve its products, so leave out students’ names and other personal details.</p>
+        <form
+          className="mt-4 grid gap-2 border-t border-line pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(
+              'key',
+              async () => {
+                await checkKey(key);
+                await setOwnKey(key);
+                setKey('');
+              },
+              'Your Gemini key is in use',
+            );
+          }}
+        >
+          <Field label={source === 'none' ? 'Gemini key' : 'Use your own Gemini key (optional)'} hint="Gives you a daily allowance of your own. Kept on this device only, never in backups.">
+            <Input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          </Field>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" icon={<KeyRound className="h-4 w-4" />} busy={busy === 'key'} disabled={!key.trim()}>
+              Check and use
+            </Button>
+            {source === 'own' && <Button onClick={() => void run('remove-key', () => setOwnKey(''), 'Your key was removed from this device')}>Remove my key</Button>}
+            <a className="text-sm text-accent underline underline-offset-2" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+              Get a free key
+            </a>
+          </div>
+        </form>
       </Card>
       <Card title="Lecture notes">
         <Field label="Default detail level">
@@ -379,12 +286,9 @@ function Grading() {
 
 function Data() {
   const ws = useWorkspace();
-  const sync = useSyncStatus();
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
-  const [history, setHistory] = useState<SyncMeta[] | null>(null);
-  const signedIn = !!getSession();
   useEffect(() => {
     void storageEstimate().then(setUsage);
   }, [ws]);
@@ -406,17 +310,6 @@ function Data() {
       });
       await replaceWorkspace(replace ? incoming : mergeWorkspaces(store.get(), incoming));
       toast(replace ? 'Backup restored' : 'Backup combined with this device');
-      void runSync();
-    });
-
-  const loadHistory = () => run('history', async () => setHistory((await cloud.history()).items));
-  const restoreVersion = (rev: number) =>
-    run(`rev-${rev}`, async () => {
-      if (!(await confirm(`Restore cloud version ${rev}?`, { ok: 'Restore', detail: 'This device’s workspace is replaced by that version; it is then synced, so the current cloud copy moves into history.' }))) return;
-      const v = await cloud.version(rev);
-      await replaceWorkspace(normalizeWorkspace(JSON.parse(v.data)));
-      toast(`Version ${rev} restored`);
-      void runSync();
     });
 
   const counts = [
@@ -432,50 +325,8 @@ function Data() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="Cloud sync">
-        {signedIn ? (
-          <>
-            <label className="mb-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={ws.settings.autoSync} onChange={(e) => setSettings({ autoSync: e.target.checked })} className="h-4 w-4" />
-              Sync automatically (a few seconds after each change, and every 5 minutes)
-            </label>
-            <div className="mb-3 text-sm">
-              <span className="text-muted">Status:</span> {sync.message || 'Ready'}
-              {sync.lastSynced && <span className="text-muted"> · last synced {new Date(sync.lastSynced).toLocaleString()}</span>}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="primary" icon={<RefreshCw className="h-4 w-4" />} busy={sync.state === 'syncing'} onClick={() => void runSync()}>
-                Sync now
-              </Button>
-              <Button icon={<CloudDownload className="h-4 w-4" />} busy={busy === 'history'} onClick={() => void loadHistory()}>
-                Cloud history
-              </Button>
-            </div>
-            {history && (
-              <ul className="mt-3 divide-y divide-line text-sm">
-                {history.length === 0 && <li className="py-2 text-muted">No earlier versions yet.</li>}
-                {history.map((h) => (
-                  <li key={h.rev} className="flex items-center justify-between gap-2 py-2">
-                    <span>
-                      Version {h.rev} · {h.updated_at ? new Date(h.updated_at).toLocaleString() : '—'} · {h.device || 'unknown device'} · {formatBytes(h.size)}
-                    </span>
-                    <Button size="sm" busy={busy === `rev-${h.rev}`} onClick={() => void restoreVersion(h.rev)}>
-                      Restore
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-3 text-xs text-muted">Your cloud copy is private to your account. If two devices change things before syncing, you are asked how to combine them — nothing is overwritten silently.</p>
-          </>
-        ) : (
-          <p className="text-sm text-muted">
-            Sign in (<a className="text-accent underline underline-offset-2" href="#/settings?tab=account">Account & server</a>) to keep a private cloud copy and use the same workspace on your PC and phone.
-          </p>
-        )}
-      </Card>
       <Card title="Backup file">
-        <p className="mb-3 text-sm text-muted">A complete copy of your workspace in one file (with a checksum), to keep on a flash disk or send to another device.</p>
+        <p className="mb-3 text-sm text-muted">A complete copy of your workspace in one file (with a checksum). Your work is only on this device, so save one regularly, keep it somewhere else, and use it to move to another PC or phone: restore it there, and either replace or combine.</p>
         <div className="flex flex-wrap gap-2">
           <Button icon={<Download className="h-4 w-4" />} busy={busy === 'backup'} onClick={() => void backup()}>
             Save backup
@@ -485,6 +336,7 @@ function Data() {
           </FileButton>
         </div>
       </Card>
+      <OldCopy />
       <Card title="On this device" className="lg:col-span-2">
         <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           {counts.map(([label, n]) => (
@@ -501,5 +353,55 @@ function Data() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Accounts existed up to version 2.3; their cloud copy can still be fetched. */
+function OldCopy() {
+  const account = useSyncExternalStore(onOldAccount, oldAccount, oldAccount);
+  const { busy, run } = useAction();
+  const [server, setServer] = useState(account?.server ?? OLD_SERVER);
+  const [username, setUsername] = useState(account?.username ?? '');
+  const [password, setPassword] = useState('');
+  const [result, setResult] = useState('');
+  return (
+    <Card title="Copy from your old account">
+      <p className="mb-3 text-sm text-muted">Accounts and cloud sync were removed in version 3. If you used one, bring its cloud copy to this device: it is combined with what is here, and nothing is deleted in either place.</p>
+      <form
+        className="grid gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setResult('');
+          void run('old', async () => {
+            const copy = await fetchOldCopy(server, username, password);
+            if (copy) {
+              const here = store.get();
+              await replaceWorkspace(isEmptyWorkspace(here) ? copy : mergeWorkspaces(here, copy));
+            }
+            setPassword('');
+            await forgetOldAccount();
+            setResult(copy ? `Done: ${copy.units.length} units, ${copy.notes.length} notes, ${copy.papers.length} papers and ${copy.students.length} students were combined with this device.` : 'The old account holds no saved copy.');
+          });
+        }}
+      >
+        <Field label="Username">
+          <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+        </Field>
+        <Field label="Password" hint={account ? 'Leave empty to use the sign-in this device still has.' : undefined}>
+          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </Field>
+        <Field label="Server address">
+          <Input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" />
+        </Field>
+        <Button type="submit" icon={<CloudDownload className="h-4 w-4" />} busy={busy === 'old'} disabled={!account && (!username.trim() || !password)}>
+          Bring over the copy
+        </Button>
+        {result && (
+          <p role="status" className="text-sm text-good">
+            {result}
+          </p>
+        )}
+      </form>
+    </Card>
   );
 }

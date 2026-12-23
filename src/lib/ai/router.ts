@@ -1,39 +1,45 @@
-import { api, ApiError, getSession, isOnline, status, type Session, type SourceText, type TopicCtx, type UnitCtx } from '../api';
+import { ApiError, isOnline } from '../net';
 import { searchLibrary } from '../db';
 import type { Reference } from '../model';
 import { AnswerSchema, CurriculumSchema, ExamFormatSchema, ExamPaperSchema, LectureNotesSchema, MarkdownSchema, parseAi, QuestionSetSchema, UnitOutlineSchema } from '../schemas';
+import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './gemini';
+import { aiKey } from './key';
+import { normaliseFormat, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
+import * as prompts from './prompts';
+import type { AssessmentBody, NotesBody, QuestionsBody, SolveBody, Turn, UnitCtx } from './types';
 
-// Every AI request goes through here. The app uses Google Gemini only, through
-// the DeepTutor server, which holds the key. Answers are checked against their
-// schema before the app uses them. Offline, long jobs wait for the connection
-// (state/jobs.ts) and questions are answered with matching library passages.
+export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './types';
 
-export class NeedsSignIn extends Error {
+// Every AI request goes through here. The app uses Google Gemini only, called
+// directly with the built-in key or the tutor's own (key.ts). Answers are
+// checked against their schema before the app uses them. Offline, long jobs
+// wait for the connection (state/jobs.ts) and questions are answered with
+// matching library passages.
+
+export class NeedsKey extends Error {
   constructor() {
-    super('Sign in to the DeepTutor server (Settings › Account) to use AI features. Everything else works offline.');
+    super('This copy of the app has no built-in AI key. Add a free Gemini key in Settings › AI & notes. Everything else works without it.');
   }
 }
 
-let checked: { session: Session; gemini: boolean } | null = null;
-
 /** Throws a readable error when Gemini cannot be used now. */
 export async function requireAi(): Promise<void> {
-  const session = getSession();
-  if (!session) throw new NeedsSignIn();
+  if (!aiKey()) throw new NeedsKey();
   if (!isOnline()) throw new ApiError('You are offline. This needs an internet connection; everything else keeps working.', 0, undefined, 'offline');
-  // A server without a Gemini key would quietly answer with another AI. A "no"
-  // is asked again each time, so adding the key works without a restart.
-  if (checked?.session !== session || !checked.gemini) checked = { session, gemini: (await status()).providers.some((p) => p.id === 'gemini') };
-  if (!checked.gemini) throw new Error('Your DeepTutor server has no Gemini key, and this app only uses Gemini. Add GEMINI_API_KEY to the server.');
 }
 
 /** The connection dropped: worth waiting for, unlike a refusal or a timeout. */
 export const isConnectionLoss = (err: unknown): boolean => err instanceof ApiError && (err.reason === 'offline' || err.reason === 'unreachable');
 
-async function run<T>(request: () => Promise<T>): Promise<T> {
+async function ask(request: Ask) {
   await requireAi();
-  return request();
+  return askGemini(request);
 }
+const askJson = async (request: Ask) => {
+  const { text, model } = await ask({ ...request, json: true });
+  return { data: parseJson(text), model };
+};
+const unfence = (s: string) => s.replace(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n?```\s*$/, '$1').trim();
 
 // ------------------------------------------------------------ library passages --
 
@@ -43,117 +49,110 @@ export const setLibrary = (fn: () => Reference[]) => (libraryOf = fn);
 
 type LibrarySource = { title: string; url: string };
 
-/** Library passages that match a question, quoted, with the documents they come from. */
-async function libraryFor(query: string): Promise<{ text: string; sources: LibrarySource[] }> {
+/** Library passages that match a question, with the documents they come from. */
+async function libraryFor(query: string): Promise<{ passages: { label: string; text: string }[]; sources: LibrarySource[] }> {
   const refs = libraryOf();
   const names = new Map(refs.map((r) => [r.id, r.name]));
   const hits = await searchLibrary(query, refs, { limit: 6 });
   const ids = [...new Set(hits.map((h) => h.refId))];
   return {
-    text: hits.map((h) => `**S${ids.indexOf(h.refId) + 1}: ${names.get(h.refId) ?? 'Library document'}${h.place ? `, ${h.place}` : ''}**\n\n> ${h.text.replace(/\s*\n\s*/g, ' ')}`).join('\n\n'),
+    passages: hits.map((h) => ({ label: `S${ids.indexOf(h.refId) + 1}: ${names.get(h.refId) ?? 'Library document'}${h.place ? `, ${h.place}` : ''}`, text: h.text.replace(/\s*\n\s*/g, ' ') })),
     sources: ids.map((id, i) => ({ title: `S${i + 1}: ${names.get(id) ?? 'Library document'}`, url: `#/library/${id}` })),
   };
 }
 
 // --------------------------------------------------------------------- tasks --
 
-type Sources = (SourceText & { refId?: string })[];
-/** Library ids are for this device only. */
-const plain = <T extends { sources?: Sources }>(body: T): T => (body.sources ? { ...body, sources: body.sources.map(({ id, title, text }) => ({ id, title, text })) } : body);
-
-export interface NotesBody {
-  programme: string;
-  unit: UnitCtx;
-  topic: TopicCtx;
-  hour_start: number;
-  sources: Sources;
-  detail: string;
-  instructions?: string;
+export interface ChatRequest {
+  kind: 'tutor' | 'research';
+  text: string;
+  history: Turn[];
+  web: boolean;
+  library: boolean;
 }
-export interface AssessmentBody {
-  kind: string;
-  programme: string;
-  unit: UnitCtx;
-  topics: TopicCtx[];
-  sections: { title: string; type: string; count: number; marks_each: number; choose: number; instructions: string }[];
-  duration: string;
-  difficulty: string;
-  style_notes: string;
-  instructions: string;
-  sources: Sources;
-}
-export interface QuestionsBody {
-  unit: UnitCtx;
-  topic: TopicCtx;
-  count: number;
-  types: string[];
-  difficulty: string;
-  sources: Sources;
-}
-export type SolveBody = Parameters<typeof api.solve>[0];
 
 export const ai = {
-  outline: (text: string, titleHint: string, signal?: AbortSignal) =>
-    run(async () => {
-      const r = await api.outline(text, titleHint, signal);
-      return { ...parseAi(CurriculumSchema, r, 'the curriculum'), truncated: !!r.truncated, model: r.model };
-    }),
+  outline: async (text: string, titleHint: string, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.outlinePrompt({ text, title_hint: titleHint }), signal });
+    const outline = parseAi(CurriculumSchema, normaliseOutline(data), 'the curriculum');
+    if (!outline.units.length) throw new Error('No course units were found. Check that the document is a curriculum or teacher’s guide.');
+    return { ...outline, truncated: text.length > prompts.MAX_DOCUMENT_CHARS, model };
+  },
 
-  unitDetail: (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) =>
-    run(async () => {
-      const r = await api.unitDetail(programme, unit, text, signal);
-      return { ...parseAi(UnitOutlineSchema, r, 'the unit outline'), model: r.model };
-    }),
+  unitDetail: async (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.unitPrompt({ programme, unit, text }), signal });
+    return { ...parseAi(UnitOutlineSchema, normaliseUnit(data, unit.total_hours), 'the unit outline'), model };
+  },
 
-  notes: (body: NotesBody, signal?: AbortSignal) =>
-    run(async () => {
-      const r = await api.notes(plain(body), signal);
-      return { ...parseAi(LectureNotesSchema, r, 'the lecture notes'), model: r.model };
-    }),
+  notes: async (body: NotesBody, signal?: AbortSignal) => {
+    const { text, model } = await ask({ models: FAST_MODELS, system: prompts.AUTHOR_SYSTEM, text: prompts.notesPrompt(body), signal });
+    return { ...parseAi(LectureNotesSchema, { markdown: unfence(text) }, 'the lecture notes'), model };
+  },
 
-  slides: (title: string, markdown: string) =>
-    run(async () => {
-      const r = await api.slides(title, markdown);
-      return { ...parseAi(MarkdownSchema, r, 'the slides'), model: r.model };
-    }),
+  slides: async (title: string, markdown: string) => {
+    const { text, model } = await ask({ models: FAST_MODELS, system: prompts.AUTHOR_SYSTEM, text: prompts.slidesPrompt(title, markdown, 16) });
+    return { ...parseAi(MarkdownSchema, { markdown: unfence(text) }, 'the slides'), model };
+  },
 
-  examFormat: (text: string) =>
-    run(async () => {
-      const r = await api.examFormat(text);
-      return { ...parseAi(ExamFormatSchema, r, 'the exam format'), model: r.model };
-    }),
+  examFormat: async (text: string, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.examFormatPrompt(text), signal });
+    const format = normaliseFormat(data);
+    if (!format.sections.length) throw new Error('No question sections were recognised in this paper.');
+    return { ...parseAi(ExamFormatSchema, format, 'the exam format'), model };
+  },
 
-  assessment: (body: AssessmentBody, signal?: AbortSignal) =>
-    run(async () => {
-      const r = await api.assessment(plain(body), signal);
-      return { ...parseAi(ExamPaperSchema, r, 'the paper'), model: r.model };
-    }),
+  assessment: async (body: AssessmentBody, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.assessmentPrompt(body), signal });
+    return { ...parseAi(ExamPaperSchema, normalisePaper(data), 'the paper'), model };
+  },
 
-  questions: (body: QuestionsBody, signal?: AbortSignal) =>
-    run(async () => {
-      const r = await api.questions(plain(body), signal);
-      return { ...parseAi(QuestionSetSchema, r, 'the questions'), model: r.model };
-    }),
+  questions: async (body: QuestionsBody, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: STRONG_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.questionsPrompt(body), signal });
+    const questions = normaliseQuestions(data.questions).map((q) => ({ ...q, topic: q.topic || body.topic.title }));
+    return { ...parseAi(QuestionSetSchema, { questions }, 'the questions'), model };
+  },
 
   /** Offline, the passages of the library that match the question are returned instead. */
   solve: async (body: SolveBody, signal?: AbortSignal): Promise<{ answer: string; model: string; sources?: LibrarySource[] }> => {
     try {
-      return await run(async () => {
-        const r = await api.solve(body, signal);
-        return { ...parseAi(AnswerSchema, r, 'the answer'), model: r.model };
+      const { text, model } = await ask({
+        models: body.mode === 'tutor' ? FAST_MODELS : STRONG_MODELS,
+        system: prompts.solveSystem(body.mode, body.context),
+        history: body.history.slice(-20),
+        text: prompts.solveText(body),
+        media: body.images,
+        signal,
       });
+      return { ...parseAi(AnswerSchema, { answer: text }, 'the answer'), model };
     } catch (err) {
       const found = isConnectionLoss(err) ? await libraryFor(body.text) : null;
-      if (!found?.text) throw err;
-      return { answer: `**Not an AI answer.** Gemini cannot be reached without a connection, so these are the passages of your library that best match the question.\n\n${found.text}`, model: 'Library search', sources: found.sources };
+      if (!found?.passages.length) throw err;
+      const quoted = found.passages.map((p) => `**${p.label}**\n\n> ${p.text}`).join('\n\n');
+      return { answer: `**Not an AI answer.** Gemini cannot be reached without a connection, so these are the passages of your library that best match the question.\n\n${quoted}`, model: 'Library search', sources: found.sources };
     }
   },
 
-  revise: (instruction: string, content: string, context: string) =>
-    run(async () => {
-      const r = await api.revise(instruction, content, context);
-      return { ...parseAi(MarkdownSchema, r, 'the revised text'), model: r.model };
-    }),
+  /** Tutor chat and Deep Research: Gemini with Google Search and the tutor's own library. */
+  chat: async (body: ChatRequest, signal?: AbortSignal): Promise<{ answer: string; model: string; sources: LibrarySource[] }> => {
+    await requireAi();
+    const found = body.library ? await libraryFor(body.text).catch(() => null) : null;
+    const passages = found?.passages.length ? `\n\nPASSAGES FROM THE LECTURER'S LIBRARY (cite as [Source: S#]):\n\n${found.passages.map((p) => `--- ${p.label} ---\n${p.text}`).join('\n\n')}` : '';
+    const res = await askGemini({ models: body.kind === 'research' ? STRONG_MODELS : FAST_MODELS, system: prompts.chatSystem(body.kind, body.web), history: body.history.slice(-12), text: body.text + passages, web: body.web, signal });
+    const { answer } = parseAi(AnswerSchema, { answer: res.text }, 'the answer');
+    const note = body.web && res.web === null ? '> **Answered without a web search**, which was not available. Check anything recent or numerical.\n\n' : '';
+    // Only the documents the answer really cites.
+    const cited = (found?.sources ?? []).filter((_, i) => new RegExp(`\\[Source:[^\\]]*\\bS${i + 1}\\b`).test(answer));
+    return { answer: note + answer, model: res.model, sources: [...cited, ...(res.web ?? []).map((w, i) => ({ title: `${i + 1}. ${w.title}`, url: w.url }))] };
+  },
 
-  transcribe: (audio: string) => run(() => api.transcribe(audio)),
+  revise: async (instruction: string, content: string, context: string) => {
+    const { text, model } = await ask({ models: FAST_MODELS, system: prompts.AUTHOR_SYSTEM, text: prompts.revisePrompt(instruction, content, context) });
+    return { ...parseAi(MarkdownSchema, { markdown: unfence(text) }, 'the revised text'), model };
+  },
+
+  /** `audio`: a WAV recording in base64. */
+  transcribe: async (audio: string) => {
+    const { text, model } = await ask({ models: FAST_MODELS, text: 'Transcribe this voice note exactly. Reply with the transcript only.', media: [audio.startsWith('data:') ? audio : `data:audio/wav;base64,${audio}`] });
+    return { text, model };
+  },
 };

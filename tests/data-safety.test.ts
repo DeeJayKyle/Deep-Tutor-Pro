@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeWorkspace, emptyWorkspace } from '../src/lib/workspace';
-import { isEmptyWorkspace, mergeWorkspaces } from '../src/lib/sync';
+import { normalizeWorkspace, emptyWorkspace, isEmptyWorkspace } from '../src/lib/workspace';
+import { mergeWorkspaces } from '../src/lib/merge';
 import { stampChanges } from '../src/state/store';
 import { applyUnitDetail } from '../src/lib/curriculum';
 import { toCsv } from '../src/lib/roster';

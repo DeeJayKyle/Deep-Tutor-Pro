@@ -10,6 +10,7 @@ import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, store, remove, update, upsert, useWorkspace } from '../state/store';
 import { docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
+import { toExamFormat } from '../state/autopilot';
 import { addReference } from '../state/library';
 import { useContextMenu } from '../ui/ContextMenu';
 import { landing, startDrag, type DropTarget } from '../ui/drag';
@@ -158,15 +159,7 @@ function Builder() {
   const analyseFormat = (text: string, name: string) =>
     run('format', async () => {
       const res = await ai.examFormat(text);
-      const f: ExamFormat = {
-        id: uid('fmt-'),
-        name: res.name && res.name !== 'Reference exam format' ? res.name : `Format of ${name}`,
-        duration: res.duration,
-        instructions: res.instructions,
-        styleNotes: res.style_notes,
-        sections: res.sections.map((s) => ({ title: s.title, type: s.type as QuestionType, count: s.count, marksEach: s.marks_each, choose: s.choose, instructions: s.instructions })),
-        createdAt: now(),
-      };
+      const f = toExamFormat(res, name);
       upsert('formats', f);
       setFormatId(f.id);
       toast(`Format saved: ${f.sections.length} sections, ${formatTotal(f)} marks`);
@@ -524,7 +517,7 @@ function PaperEditor({ id }: { id: string }) {
   if (!paper)
     return (
       <Page title="Assessment not found" back={{ to: '/assessments', label: 'Assessments' }}>
-        <Empty title="This paper was deleted or has not synced to this device yet." />
+        <Empty title="This paper was deleted, or is not on this device." />
       </Page>
     );
   const locked = paper.status === 'final';

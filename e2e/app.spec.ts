@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { installFakeServer, signIn } from './fake-server';
+import { installFakeGemini } from './fake-gemini';
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url).pathname;
 
@@ -27,7 +27,6 @@ const SCREENS: [string, RegExp][] = [
   ['/students', /Students & marks/],
   ['/solve', /Deep Solve/],
   ['/research', /Tutor chat & research/],
-  ['/knowledge', /Knowledge bases/],
   ['/settings', /Settings/],
 ];
 
@@ -48,7 +47,7 @@ async function importCurriculum(page: Page) {
   await expect(page.getByRole('heading', { name: 'Year 1', exact: true })).toBeVisible();
 }
 
-test('every screen opens without errors on a fresh install (signed out, offline-capable)', async ({ page }) => {
+test('every screen opens without errors on a fresh install (offline-capable)', async ({ page }) => {
   const errors = collectErrors(page);
   for (const [path, heading] of SCREENS) {
     await page.goto(`/#${path}`);
@@ -59,21 +58,20 @@ test('every screen opens without errors on a fresh install (signed out, offline-
 
 test('curriculum import reads the PDF on the device and builds classes, units and contact-hour outlines', async ({ page }) => {
   test.skip(test.info().project.name === 'mobile', 'Covered on desktop');
-  const server = await installFakeServer(page);
+  const server = await installFakeGemini(page);
   const errors = collectErrors(page);
-  await signIn(page);
   await importCurriculum(page);
 
   // The analysed text sent to the AI came from the real PDF text layer.
-  const outline = server.calls.find((c) => c.path === '/tutorpro/curriculum/outline');
-  expect(String((outline?.body as { text: string }).text)).toContain('CP 112 Pharmacology I');
+  const outline = server.calls.find((c) => c.task === 'outline');
+  expect(outline?.prompt).toContain('CP 112 Pharmacology I');
 
   // Per-unit details run in the background, with each unit's own section of the document.
   await expect(page.getByText('3 topics').first()).toBeVisible({ timeout: 30_000 });
-  const findCall = () => server.calls.find((c) => c.path === '/tutorpro/curriculum/unit' && (c.body as { unit: { title: string } }).unit.title === 'Dispensing Practice');
-  await expect.poll(() => !!findCall()).toBe(true); // units are read two at a time
+  const findCall = () => server.calls.find((c) => c.task === 'unit' && c.prompt.startsWith('Course unit: CP 211 Dispensing Practice'));
+  await expect.poll(() => !!findCall()).toBe(true); // several units are read at a time
   const unitCall = findCall();
-  expect(String((unitCall?.body as { text: string }).text)).toContain('Labelling and counselling');
+  expect(unitCall?.prompt).toContain('Labelling and counselling');
 
   // Classes per year are created and linked.
   await page.goto('/#/students');
@@ -100,10 +98,43 @@ test('library reads Word documents and scanned pages (OCR) offline', async ({ pa
   await expect(page.getByLabel(/Extracted text/)).toHaveValue(/vaccines/i);
 });
 
+test('Autopilot: documents dropped on any screen are read, sorted and organised', async ({ page }) => {
+  test.setTimeout(90_000);
+  const server = await installFakeGemini(page);
+  const errors = collectErrors(page);
+  await page.goto('/#/bank');
+  await expect(page.getByRole('heading', { name: 'Question bank', exact: true })).toBeVisible();
+  const names = ['curriculum.pdf', 'past-paper.pdf', 'pharmacokinetics-chapter.docx', 'scanned-page.pdf'];
+  const data = await page.evaluateHandle((files) => {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name));
+    return dt;
+  }, names.map((name) => ({ name, data: readFileSync(fixture(name)).toString('base64') })));
+  await page.dispatchEvent('main', 'dragenter', { dataTransfer: data });
+  await expect(page.getByText('Drop for Autopilot')).toBeVisible();
+  await page.dispatchEvent('main', 'drop', { dataTransfer: data });
+
+  await expect(page.getByRole('heading', { name: /Autopilot finished/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/Certificate in Pharmacy: 3 course units/)).toBeVisible();
+  await expect(page.getByText(/Exam format saved/)).toBeVisible();
+  // The scan was read by the built-in reader, not the reserve.
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/vendor/tesseract/')))).toBe(false);
+
+  // One tap goes on to draft notes for every topic.
+  await page.getByRole('button', { name: /Write draft notes for 8 topics/ }).click();
+  await page.getByRole('button', { name: 'Write notes', exact: true }).click();
+  await expect.poll(() => server.calls.filter((c) => c.task === 'notes').length, { timeout: 30_000 }).toBe(8);
+
+  // Undo keeps the programme that now has notes, and says so.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByText(/Undone, except Certificate in Pharmacy/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('lecture notes are generated per topic, edited, and exported to Word, PDF and PowerPoint', async ({ page }) => {
   test.skip(test.info().project.name === 'mobile', 'Covered on desktop');
-  await installFakeServer(page);
-  await signIn(page);
+  await installFakeGemini(page);
   await importCurriculum(page);
   await expect(page.getByText('3 topics').first()).toBeVisible({ timeout: 30_000 });
   await page.goto('/#/units');
@@ -140,8 +171,7 @@ test('lecture notes are generated per topic, edited, and exported to Word, PDF a
 
 test('exams follow a reference paper format and export with a marking scheme', async ({ page }) => {
   test.skip(test.info().project.name === 'mobile', 'Covered on desktop');
-  const server = await installFakeServer(page);
-  await signIn(page);
+  const server = await installFakeGemini(page);
   await importCurriculum(page);
   await expect(page.getByText('3 topics').first()).toBeVisible({ timeout: 30_000 });
   await page.goto('/#/assessments/new');
@@ -152,9 +182,11 @@ test('exams follow a reference paper format and export with a marking scheme', a
   await page.getByLabel('Principles of pharmacology (10 h, hours 1–10)').uncheck();
   await page.getByRole('button', { name: 'Write the paper' }).click();
   await expect(page.getByText('42 marks', { exact: true })).toBeVisible({ timeout: 30_000 });
-  const call = server.calls.find((c) => c.path === '/tutorpro/assessment')!.body as { topics: { title: string }[]; style_notes: string };
-  expect(call.topics.map((t) => t.title)).toEqual(['Pharmacokinetics', 'Pharmacodynamics']);
-  expect(call.style_notes).toBe('Formal wording');
+  const call = server.calls.find((c) => c.task === 'assessment')!.prompt;
+  expect(call).toContain('- Pharmacokinetics (25 h)');
+  expect(call).toContain('- Pharmacodynamics (25 h)');
+  expect(call).not.toContain('- Principles of pharmacology (10 h)');
+  expect(call).toContain('Follow this reference style: Formal wording');
 
   const download = page.waitForEvent('download');
   await page.locator('aside').getByRole('button', { name: 'Word' }).nth(1).click();
@@ -205,35 +237,80 @@ test('students: biodata, marks with weighted grades, persistence after reload', 
 });
 
 test('Deep Solve answers typed questions and keeps the conversation', async ({ page }) => {
-  const server = await installFakeServer(page);
-  await signIn(page);
+  const server = await installFakeGemini(page);
   await page.goto('/#/solve');
   await page.getByLabel('Your question').fill('Calculate the dose for a 14 kg child');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
-  expect(server.calls.some((c) => c.path === '/tutorpro/solve')).toBe(true);
+  expect(server.calls).toMatchObject([{ task: 'solve', key: 'e2e-key' }]);
   await page.reload();
   await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
   await expect(page.getByText('Calculate the dose for a 14 kg child').filter({ visible: true }).first()).toBeVisible();
 });
 
-test('signed-in changes are saved to the cloud copy', async ({ page }) => {
-  test.skip(test.info().project.name === 'mobile', 'Covered on desktop');
-  const server = await installFakeServer(page);
-  await signIn(page);
-  await page.goto('/#/settings?tab=data');
-  await page.getByRole('button', { name: 'Sync now' }).click();
-  await expect.poll(() => server.cloud.rev, { timeout: 15_000 }).toBeGreaterThan(0);
-  expect(server.cloud.sha256).toMatch(/^[0-9a-f]{64}$/);
-  const data = JSON.parse(server.cloud.data!);
-  expect(data.schema).toBe(3);
-});
-
-test('AI features explain how to sign in when signed out', async ({ page }) => {
+test('AI works on first start with nothing to set up, and moves on when a model is used up', async ({ page }) => {
+  const gemini = await installFakeGemini(page);
+  gemini.usedUp = ['gemini-3.8-flash'];
+  await page.goto('/#/');
+  await expect(page.getByRole('link', { name: 'AI ready' })).toBeVisible();
+  await expect(page.getByText(/Sign in|account|Gemini key/)).toHaveCount(0);
   await page.goto('/#/solve');
   await page.getByLabel('Your question').fill('Explain pharmacokinetics');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText(/Sign in to the DeepTutor server/)).toBeVisible();
+  await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
+  expect(gemini.calls[0].model).toBe('gemini-3.6-flash');
+});
+
+test('a tutor can use their own Gemini key, kept after a restart, and go back', async ({ page }) => {
+  const gemini = await installFakeGemini(page);
+  await page.goto('/#/settings');
+  await expect(page.getByText('Built in', { exact: true })).toBeVisible();
+  const field = page.getByLabel(/Use your own Gemini key/);
+  await field.fill('wrong');
+  await page.getByRole('button', { name: 'Check and use' }).click();
+  await expect(page.getByText(/Google does not accept this key/)).toBeVisible();
+  await field.fill('my-key');
+  await page.getByRole('button', { name: 'Check and use' }).click();
+  await expect(page.getByText('Your own key', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Your own key', { exact: true })).toBeVisible();
+  await page.goto('/#/solve');
+  await page.getByLabel('Your question').fill('Explain pharmacokinetics');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
+  expect(gemini.calls[0].key).toBe('my-key');
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: 'Remove my key' }).click();
+  await expect(page.getByText('Built in', { exact: true })).toBeVisible();
+});
+
+test('Deep Research searches the web and shows its sources', async ({ page }) => {
+  const gemini = await installFakeGemini(page);
+  await page.goto('/#/research/research');
+  await page.getByLabel('Message').fill('Antimicrobial resistance in East Africa');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
+  expect(gemini.calls[0].web).toBe(true);
+  await page.getByText('Sources (1)').click();
+  await expect(page.getByRole('link', { name: '1. Pharmacokinetics review' })).toHaveAttribute('href', 'https://example.org/pk');
+});
+
+test('the cloud copy of an old account is brought over once', async ({ page }) => {
+  await page.route('https://tutor-companion.djrileykyle.workers.dev/api/tutorpro/**', (route) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+    if (route.request().url().endsWith('/auth/login')) return route.fulfill({ headers, json: { token: 't' } });
+    return route.fulfill({ headers, json: { data: JSON.stringify({ units: [{ id: 'old1', code: 'OLD 101', title: 'From the cloud', year: 1 }] }) } });
+  });
+  await page.goto('/#/units?add=1'); // something of this device's own
+  await expect(page.locator('main h1')).toHaveText('New course unit');
+  await page.goto('/#/settings?tab=data');
+  await page.getByLabel('Username').fill('tutor');
+  await page.getByLabel('Password').fill('secret');
+  await page.getByRole('button', { name: 'Bring over the copy' }).click();
+  await expect(page.getByText(/^Done: 1 units/)).toBeVisible();
+  await page.goto('/#/units');
+  await expect(page.getByText('From the cloud', { exact: true })).toBeVisible();
+  await expect(page.getByText('New course unit', { exact: true }).first()).toBeVisible();
 });
 
 test('search (Ctrl+K) jumps to a student and stays out of the way of open dialogs', async ({ page }) => {
@@ -266,29 +343,6 @@ test('search (Ctrl+K) jumps to a student and stays out of the way of open dialog
   await search.press('Enter');
   await expect(page.locator('main h1')).toHaveText('Amina Nakato');
   await expect(page.getByRole('dialog', { name: 'Search everything' })).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
-
-test('a new tutor can create their own account from Settings', async ({ page }) => {
-  const errors = collectErrors(page);
-  await installFakeServer(page);
-  await page.goto('/#/settings');
-  await page.getByRole('button', { name: 'Create an account' }).click();
-  const create = page.getByRole('button', { name: 'Create account', exact: true });
-  await page.getByLabel('Choose a username or use your email').fill('taken');
-  await page.getByLabel('Password', { exact: true }).fill('longenough');
-  await expect(create).toBeDisabled();
-  await expect(page.getByText('The two passwords are different.')).toBeVisible();
-  await page.getByLabel('Repeat password').fill('longenough');
-  await create.click();
-  await expect(page.getByText('That username is taken. Choose another, or sign in.')).toBeVisible();
-
-  await page.getByLabel('Choose a username or use your email').fill('amina.n');
-  await page.getByLabel('Password', { exact: true }).fill('longenough');
-  await page.getByLabel('Repeat password').fill('longenough');
-  await create.click();
-  await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
-  await expect(page.getByText('amina.n')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

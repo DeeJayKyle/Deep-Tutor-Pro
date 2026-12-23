@@ -25,7 +25,6 @@ const SCREEN: Record<string, string> = {
   students: 'Students & marks',
   solve: 'Deep Solve',
   research: 'Tutor chat & research',
-  knowledge: 'Knowledge bases',
   settings: 'Settings',
 };
 

@@ -1,7 +1,7 @@
 {
   "name": "deeptutor",
   "private": true,
-  "version": "2.3.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -26,6 +26,7 @@
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.16.0",
+    "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "^6.4.299",
     "pptxgenjs": "^4.0.1",
     "react": "^19.0.0",
@@ -35,6 +36,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@arcships/light-ocr-model-ppocrv6-small": "0.3.4",
+    "@arcships/light-ocr-model-ppocrv6-tiny": "0.1.0",
     "@axe-core/playwright": "^4.11.0",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/vite": "^4.0.0",

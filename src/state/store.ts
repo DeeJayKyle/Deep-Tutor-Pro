@@ -7,28 +7,16 @@ import type { WorkspaceDelta } from '../lib/engine/protocol';
 import { deviceId } from '../lib/prefs';
 import { stampEdits } from '../lib/merge';
 import { emptyWorkspace, migrateLegacy, normalizeWorkspace, now } from '../lib/workspace';
-import { ApiError, getSession } from '../lib/api';
-import { acceptCloud, mergeWorkspaces, resolveWith, syncNow, type SyncOutcome } from '../lib/sync';
 
 // One workspace store for the whole app. Every change is saved to the device
-// at once (debounced) and, when signed in with auto-sync on, uploaded to the
-// tutor's cloud copy shortly afterwards.
+// at once (debounced).
 
 type Listener = () => void;
-
-export interface SyncStatus {
-  state: 'idle' | 'syncing' | 'error' | 'conflict' | 'offline' | 'signed-out';
-  message: string;
-  lastSynced: string | null;
-  conflict?: Extract<SyncOutcome, { kind: 'conflict' }>;
-}
 
 let ws: Workspace = emptyWorkspace();
 let loaded = false;
 let saveError = '';
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let syncTimer: ReturnType<typeof setTimeout> | undefined;
-let sync: SyncStatus = { state: 'signed-out', message: '', lastSynced: null };
 const listeners = new Set<Listener>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -40,7 +28,6 @@ export const store = {
   get: () => ws,
   isLoaded: () => loaded,
   saveError: () => saveError,
-  sync: () => sync,
 };
 
 /** False when the storage belongs to another tab or cannot be opened. */
@@ -177,10 +164,9 @@ export function update(fn: (w: Workspace) => Workspace): void {
     saveTimer = undefined;
     void persist();
   }, 300);
-  scheduleSync();
 }
 
-/** Replace the whole workspace (restore, cloud copy). */
+/** Replace the whole workspace (restore). */
 export async function replaceWorkspace(next: Workspace): Promise<void> {
   ws = normalizeWorkspace(next);
   emit();
@@ -230,134 +216,6 @@ export function useWorkspace(): Workspace {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
-export function useSyncStatus(): SyncStatus {
-  return useSyncExternalStore(store.subscribe, store.sync, store.sync);
-}
-
 export function useSaveError(): string {
   return useSyncExternalStore(store.subscribe, store.saveError, store.saveError);
-}
-
-// Sync ---------------------------------------------------------------------
-
-function setSync(next: Partial<SyncStatus>) {
-  sync = { ...sync, ...next };
-  emit();
-}
-
-export function scheduleSync(delay = 8000): void {
-  clearTimeout(syncTimer);
-  if (!getSession() || !ws.settings.autoSync) return;
-  syncTimer = setTimeout(() => void runSync(), delay);
-}
-
-let running: Promise<void> | null = null;
-let again = false;
-
-export function runSync(): Promise<void> {
-  if (running) {
-    // A change arrived during this sync: sync once more when it finishes.
-    again = true;
-    return running;
-  }
-  running = (async () => {
-    if (!getSession()) {
-      setSync({ state: 'signed-out', message: 'Sign in to back up and sync.' });
-      return;
-    }
-    if (sync.state === 'conflict') return;
-    setSync({ state: 'syncing', message: 'Syncing…' });
-    try {
-      await flush();
-      const snapshot = ws;
-      const result = await syncNow(snapshot);
-      const at = new Date().toISOString();
-      switch (result.kind) {
-        case 'up-to-date':
-          setSync({ state: 'idle', message: 'Up to date', lastSynced: at });
-          break;
-        case 'pushed':
-          setSync({ state: 'idle', message: 'Saved to the cloud', lastSynced: at });
-          break;
-        case 'pulled':
-          if (ws === snapshot) {
-            await replaceWorkspace(result.ws);
-            setSync({ state: 'idle', message: 'Updated from the cloud', lastSynced: at });
-          } else {
-            // Edits made while the cloud copy was downloading are kept: combine
-            // both, then upload the combined copy on the next sync.
-            await replaceWorkspace(mergeWorkspaces(ws, result.ws));
-            setSync({ state: 'idle', message: 'Updated from the cloud', lastSynced: at });
-            scheduleSync(1000);
-          }
-          break;
-        case 'conflict':
-          await combine(result, at);
-          break;
-        case 'offline':
-          setSync({ state: 'offline', message: 'Offline — changes are kept on this device' });
-          break;
-        case 'signed-out':
-          setSync({ state: 'signed-out', message: 'Sign in to back up and sync.' });
-          break;
-      }
-    } catch (err) {
-      const offline = err instanceof ApiError && err.status === 0;
-      setSync({ state: offline ? 'offline' : 'error', message: offline ? 'Offline — will sync when connected' : (err as Error).message });
-    } finally {
-      running = null;
-      if (again) {
-        again = false;
-        scheduleSync(1000);
-      }
-    }
-  })();
-  return running;
-}
-
-/**
- * Both this device and another one changed the workspace. Edits to different
- * fields are combined and uploaded; the tutor is asked only when the same field
- * was changed on both.
- */
-async function combine(first: Extract<SyncOutcome, { kind: 'conflict' }>, at: string): Promise<void> {
-  let c = first;
-  for (let attempt = 0; attempt < 3 && c.combinable; attempt += 1) {
-    await replaceWorkspace(mergeWorkspaces(ws, c.cloud));
-    const result = await resolveWith(ws, c.cloudRev, false);
-    if (result.kind !== 'conflict') {
-      setSync({ state: 'idle', message: `Combined with ${c.cloudDevice || 'another device'}`, lastSynced: at });
-      return;
-    }
-    c = result; // yet another device uploaded in the meantime
-  }
-  setSync({ state: 'conflict', message: 'Changes on another device need review', conflict: c });
-}
-
-/** Conflict resolution chosen by the tutor. */
-export async function resolveConflict(choice: 'device' | 'cloud' | 'merge'): Promise<void> {
-  const c = sync.conflict;
-  if (!c) return;
-  setSync({ state: 'syncing', message: 'Resolving…', conflict: undefined });
-  try {
-    if (choice === 'cloud') {
-      await replaceWorkspace(c.cloud);
-      await acceptCloud(ws, c.cloudRev);
-    } else {
-      if (choice === 'merge') await replaceWorkspace(mergeWorkspaces(ws, c.cloud));
-      const result = await resolveWith(ws, c.cloudRev);
-      if (result.kind === 'conflict') {
-        setSync({ state: 'conflict', message: 'The cloud changed again — review once more', conflict: result });
-        return;
-      }
-    }
-    setSync({ state: 'idle', message: 'Conflict resolved', lastSynced: new Date().toISOString() });
-  } catch (err) {
-    setSync({ state: 'error', message: (err as Error).message, conflict: c });
-  }
-}
-
-export function onSessionChanged(): void {
-  if (getSession()) void runSync();
-  else setSync({ state: 'signed-out', message: 'Sign in to back up and sync.', conflict: undefined });
 }

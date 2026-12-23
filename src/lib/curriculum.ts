@@ -194,6 +194,22 @@ export function applyOutline(ws: Workspace, outline: Outline, opts: { referenceI
   };
 }
 
+/** Without a programme and everything that belongs to it. Students stay, without a class. */
+export function removeProgramme(ws: Workspace, id: string): Workspace {
+  const units = new Set(ws.units.filter((u) => u.programmeId === id).map((u) => u.id));
+  const classes = new Set(ws.classes.filter((c) => c.programmeId === id).map((c) => c.id));
+  return {
+    ...ws,
+    programmes: ws.programmes.filter((p) => p.id !== id),
+    units: ws.units.filter((u) => !units.has(u.id)),
+    notes: ws.notes.filter((n) => !units.has(n.unitId)),
+    papers: ws.papers.filter((p) => !units.has(p.unitId)),
+    bank: ws.bank.filter((q) => !units.has(q.unitId)),
+    classes: ws.classes.filter((c) => !classes.has(c.id)),
+    students: ws.students.map((s) => (classes.has(s.classId) ? { ...s, classId: '' } : s)),
+  };
+}
+
 export function applyUnitDetail(unit: Unit, d: UnitDetail): Unit {
   // Topics already in the unit keep their ids, so notes, bank questions and
   // papers linked to them stay linked when the outline is read again.

@@ -3,7 +3,7 @@ import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 
 import type { Programme, Reference } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { ai, requireAi } from '../lib/ai/router';
-import { applyOutline, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
+import { applyOutline, removeProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
 import { navigate, useRoute } from '../state/router';
 import { patch, update, useWorkspace } from '../state/store';
 import { plural } from '../state/helpers';
@@ -347,7 +347,7 @@ function ProgrammePage({ id }: { id: string }) {
   if (!p)
     return (
       <Page title="Programme not found" back={{ to: '/curriculum', label: 'Curriculum' }}>
-        <Empty title="This programme was deleted or has not synced to this device yet." />
+        <Empty title="This programme was deleted, or is not on this device." />
       </Page>
     );
   const units = sortUnits(ws.units.filter((u) => u.programmeId === p.id));
@@ -359,20 +359,9 @@ function ProgrammePage({ id }: { id: string }) {
   const set = (changes: Partial<Programme>) => patch('programmes', p.id, changes);
 
   const del = async () => {
-    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup or cloud history.` })))
+    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup.` })))
       return;
-    const unitIds = new Set(units.map((u) => u.id));
-    const classIds = new Set(classes.map((c) => c.id));
-    update((w) => ({
-      ...w,
-      programmes: w.programmes.filter((x) => x.id !== p.id),
-      units: w.units.filter((u) => !unitIds.has(u.id)),
-      notes: w.notes.filter((n) => !unitIds.has(n.unitId)),
-      papers: w.papers.filter((x) => !unitIds.has(x.unitId)),
-      bank: w.bank.filter((q) => !unitIds.has(q.unitId)),
-      classes: w.classes.filter((c) => !classIds.has(c.id)),
-      students: w.students.map((s) => (classIds.has(s.classId) ? { ...s, classId: '' } : s)),
-    }));
+    update((w) => removeProgramme(w, p.id));
     toast('Programme deleted');
     navigate('/curriculum');
   };

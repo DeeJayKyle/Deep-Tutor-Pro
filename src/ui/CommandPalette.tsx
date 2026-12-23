@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Library, ListChecks, Zap, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
 import { getPrefs, setPrefs } from '../lib/prefs';
 import { TYPE_LABEL } from '../lib/papers';
-import { runSync, setSettings, useWorkspace } from '../state/store';
+import { setSettings, useWorkspace } from '../state/store';
 import { isDark } from './theme';
 import { navigate } from '../state/router';
 import { fullName, unitLabel } from '../lib/workspace';
@@ -72,13 +72,12 @@ const SCREENS: [string, string][] = [
   ['Students & marks', '/students'],
   ['Deep Solve', '/solve'],
   ['Tutor chat & research', '/research'],
-  ['Knowledge bases', '/knowledge'],
   ['Settings', '/settings'],
   ['Grading settings', '/settings?tab=grading'],
-  ['Sync & backup', '/settings?tab=data'],
+  ['Backup & data', '/settings?tab=data'],
 ];
 
-/** Another dialog (a form, the sync conflict) is open: leave it in charge of the keyboard. */
+/** Another dialog (a form, a question) is open: leave it in charge of the keyboard. */
 const otherDialogOpen = () => !!document.querySelector('[role="dialog"][aria-modal="true"]:not([data-palette])');
 
 export function CommandPalette() {
@@ -123,7 +122,6 @@ function Palette({ onClose }: { onClose: () => void }) {
     command('New course unit', 'add create', () => navigate('/units', { add: '1' }));
     command(isDark(ws.settings.theme) ? 'Switch to Daylight Paper' : 'Switch to OLED Study', 'theme light dark mode appearance', () => setSettings({ theme: isDark(ws.settings.theme) ? 'light' : 'dark' }));
     command(getPrefs().density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing', 'density', () => setPrefs({ density: getPrefs().density === 'compact' ? 'comfortable' : 'compact' }));
-    command('Sync now', 'cloud save', () => void runSync());
     command('Show the course unit tree', 'curriculum pane left', () => setPrefs({ treeOpen: true }));
     command('Show sources and AI copilot', 'inspector pane right references', () => setPrefs({ inspectorOpen: true }));
     command('Print this page', '', () => setTimeout(() => window.print(), 50));

@@ -145,7 +145,7 @@ function NoteEditor({ id }: { id: string }) {
   if (!note)
     return (
       <Page title="Note not found" back={{ to: '/notes', label: 'Lecture notes' }}>
-        <Empty title="This note was deleted or has not synced to this device yet." />
+        <Empty title="This note was deleted, or is not on this device." />
       </Page>
     );
   const idx = siblings.findIndex((n) => n.id === note.id);

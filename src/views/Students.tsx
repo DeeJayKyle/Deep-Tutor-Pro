@@ -167,7 +167,7 @@ function ClassPage({ id }: { id: string }) {
   if (!cls)
     return (
       <Page title="Class not found" back={{ to: '/students', label: 'Students' }}>
-        <Empty title="This class was deleted or has not synced to this device yet." />
+        <Empty title="This class was deleted, or is not on this device." />
       </Page>
     );
   const students = ws.students.filter((s) => s.classId === cls.id).sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName));
@@ -515,7 +515,7 @@ function StudentPage({ id }: { id: string }) {
   if (!s)
     return (
       <Page title="Student not found" back={{ to: '/students', label: 'Students' }}>
-        <Empty title="This student was deleted or has not synced to this device yet." />
+        <Empty title="This student was deleted, or is not on this device." />
       </Page>
     );
   const cls = ws.classes.find((c) => c.id === s.classId);

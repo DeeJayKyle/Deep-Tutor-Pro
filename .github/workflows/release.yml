@@ -2,9 +2,13 @@ name: Release Deep Tutor Pro
 # Builds the web app, the Windows installer and the Android APK, then publishes
 # a GitHub release tagged v<version> with all three plus SHA256SUMS.txt.
 #
-# Run from Actions -> Release Deep Tutor Pro -> Run workflow, or push a v2.* tag.
+# Run from Actions -> Release Deep Tutor Pro -> Run workflow, or push a v<version> tag.
 # An existing release is never overwritten unless "replace" is ticked, and the
 # v1.6.14 release is never touched.
+#
+# AI: the repository secret GEMINI_API_KEY (a free-tier key) is built into the
+# app. Anyone can read it out of the published files, so use a key from a Google
+# project without billing, restricted to the Gemini API.
 #
 # Signing (optional repository secrets; never commit keys):
 #   Windows: WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD
@@ -34,7 +38,7 @@ on:
         default: false
   push:
     tags:
-      - "v2.*"
+      - "v[2-9].*"
 
 permissions:
   contents: read
@@ -109,7 +113,39 @@ jobs:
 
       - run: npm run lint
       - run: npm test
-      - run: npm run build
+
+      # Stops the release before anything is published when AI would not work.
+      - name: Check that Gemini accepts the key and answers
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          key="$(printf '%s' "$GEMINI_API_KEY" | tr -d '[:space:]')"
+          if [ -z "$key" ]; then echo "::error::The repository secret GEMINI_API_KEY is missing or empty."; exit 1; fi
+          answered=""
+          for model in $(node -e "
+            const s = require('fs').readFileSync('src/lib/ai/gemini.ts', 'utf8');
+            console.log([...new Set(s.match(/gemini-[0-9a-z.-]+/g))].join(' '))"); do
+            status="$(printf 'x-goog-api-key: %s' "$key" | curl -sS -m 60 -o answer.json -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
+              -d '{"contents":[{"parts":[{"text":"Reply with OK."}]}]}' \
+              "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent" || true)"
+            echo "$model: HTTP $status"
+            if [ "$status" = 200 ]; then answered=yes; fi
+          done
+          rm -f answer.json
+          if [ -z "$answered" ]; then echo "::error::No Gemini model answered with this key. Check the key and its restrictions."; exit 1; fi
+
+      # Release builds carry the free-tier Gemini key from the repository secret
+      # GEMINI_API_KEY, so AI works without setup. Tutors can use their own key.
+      - name: Build, with the built-in Gemini key
+        env:
+          VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm run build
+          if grep -rqF -- "$(printf '%s' "$VITE_GEMINI_API_KEY" | tr -d '[:space:]')" dist/assets; then
+            echo "The Gemini key is built in."
+          else
+            echo "::error::GEMINI_API_KEY is set, but did not reach the build"; exit 1
+          fi
 
       - name: Zip the web app
         run: |

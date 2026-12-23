@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Loader2, MessageSquarePlus, Search, Send, Telescope, Trash2, Video } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
-import { getSession, knowledgeBases, research, runAgent, type KnowledgeBaseInfo, type ResearchItem, type StreamEvent } from '../lib/api';
-import { assemble, sourcesOf, stageOf } from '../lib/stream';
+import { findMedia, youtubeSearch, type ResearchItem } from '../lib/research';
 import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate } from '../state/helpers';
-import { NeedsSignIn } from '../lib/ai/router';
+import { ai, requireAi } from '../lib/ai/router';
 import { Markdown } from '../ui/Markdown';
 import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
@@ -18,14 +17,14 @@ export default function ResearchView() {
   const route = useRoute();
   const tab = (route.parts[1] as Tab) || 'chat';
   return (
-    <Page title="Tutor chat & research" subtitle="DeepTutor’s agents: a tutor that can search the web and your knowledge bases, multi-step Deep Research with sources, and real articles, images and videos for your lessons.">
+    <Page title="Tutor chat & research" subtitle="Gemini with Google Search and your own library: a teaching assistant, Deep Research reports with sources, and real articles and images for your lessons.">
       <Tabs<Tab>
         value={tab}
         onChange={(t) => navigate(`/research/${t}`)}
         tabs={[
           { id: 'chat', label: 'Tutor chat' },
           { id: 'research', label: 'Deep Research' },
-          { id: 'find', label: 'Find articles, images & videos' },
+          { id: 'find', label: 'Find articles & images' },
         ]}
       />
       {tab === 'find' ? <Finder /> : <AgentChat kind={tab === 'research' ? 'research' : 'tutor'} />}
@@ -41,29 +40,22 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   const chatId = route.query.get('chat') ?? '';
   const chat = chats.find((c) => c.id === chatId);
   const [text, setText] = useState('');
-  const [events, setEvents] = useState<StreamEvent[] | null>(null);
-  const [kbs, setKbs] = useState<KnowledgeBaseInfo[]>([]);
-  const [chosenKbs, setChosenKbs] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [web, setWeb] = useState(true);
+  const [library, setLibrary] = useState(true);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const base = `/research/${kind === 'research' ? 'research' : 'chat'}`;
 
   useEffect(() => {
-    knowledgeBases
-      .list()
-      .then(setKbs)
-      .catch(() => setKbs([]));
-  }, []);
-  useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chat?.messages.length, events?.length]);
+  }, [chat?.messages.length, busy]);
 
   const send = async () => {
     const body = text.trim();
     if (!body) return;
     try {
-      if (!getSession()) throw new NeedsSignIn();
+      await requireAi();
     } catch (err) {
       toast((err as Error).message, 'bad');
       return;
@@ -71,46 +63,25 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
     const t = now();
     const userMsg: ChatMessage = { id: uid('msg-'), role: 'user', content: body, attachments: [], createdAt: t };
     let current: Chat = chat ?? { id: uid('ch-'), kind, title: body.slice(0, 80), messages: [], createdAt: t, updatedAt: t };
-    const history = current.messages
-      .slice(-6)
-      .map((m) => `${m.role === 'user' ? 'Tutor' : 'Assistant'}: ${m.content.slice(0, 2000)}`)
-      .join('\n\n');
+    const history = current.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
     current = { ...current, messages: [...current.messages, userMsg], updatedAt: t };
     upsert('chats', current);
     if (!chat) navigate(base, { chat: current.id }, true);
     setText('');
-    const collected: StreamEvent[] = [];
-    setEvents([]);
+    setBusy(true);
     abort.current = new AbortController();
     let reply: ChatMessage;
     try {
-      await runAgent(
-        {
-          message: history ? `Conversation so far:\n${history}\n\nTutor: ${body}` : body,
-          capability: kind === 'research' ? 'deep_research' : 'chat',
-          knowledge_bases: chosenKbs,
-          tools: kind === 'tutor' && web ? ['web_search'] : [],
-        },
-        (e) => {
-          collected.push(e);
-          setEvents([...collected]);
-        },
-        abort.current.signal,
-      );
-      const err = collected.find((e) => e.type === 'error');
-      const answer = assemble(collected);
-      reply = err && !answer
-        ? { id: uid('msg-'), role: 'assistant', content: err.content || 'DeepTutor reported an error.', attachments: [], error: true, createdAt: now() }
-        : { id: uid('msg-'), role: 'assistant', content: answer || '_No answer was produced._', attachments: [], sources: sourcesOf(collected), model: kind === 'research' ? 'DeepTutor Deep Research' : 'DeepTutor tutor', createdAt: now() };
+      const res = await ai.chat({ kind, text: body, history, web, library }, abort.current.signal);
+      reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], sources: res.sources, model: res.model, createdAt: now() };
     } catch (err) {
       reply = { id: uid('msg-'), role: 'assistant', content: (err as Error).message, attachments: [], error: true, createdAt: now() };
     }
     const id = current.id;
     update((w) => ({ ...w, chats: w.chats.map((c) => (c.id === id ? { ...c, messages: [...c.messages, reply], updatedAt: now() } : c)) }));
-    setEvents(null);
+    setBusy(false);
   };
 
-  const live = events ? assemble(events) : '';
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
       <aside className="space-y-3">
@@ -131,37 +102,27 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
           ))}
         </ul>
         <Card title="Use these sources">
-          {kind === 'tutor' && <Checkbox checked={web} onChange={setWeb} label={<span className="text-xs">Web search</span>} />}
-          <div className="mt-2 text-xs text-muted">Knowledge bases</div>
-          {kbs.length === 0 ? (
-            <p className="text-xs text-muted">
-              None. <a href="#/knowledge" className="text-accent underline underline-offset-2">Create one</a> from your library.
-            </p>
-          ) : (
-            kbs.map((k) => <Checkbox key={k.name} checked={chosenKbs.includes(k.name)} onChange={(v) => setChosenKbs(v ? [...chosenKbs, k.name] : chosenKbs.filter((x) => x !== k.name))} label={<span className="text-xs">{k.name}</span>} />)
-          )}
+          <Checkbox checked={web} onChange={setWeb} label={<span className="text-xs">Web search</span>} />
+          <Checkbox checked={library} onChange={setLibrary} label={<span className="text-xs">My reference library</span>} />
         </Card>
       </aside>
       <div className="flex min-h-[60vh] flex-col rounded-xl border border-line bg-panel">
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {!chat?.messages.length && !events ? (
+          {!chat?.messages.length && !busy ? (
             <Empty icon={kind === 'research' ? <Telescope className="h-8 w-8" /> : <BookMarked className="h-8 w-8" />} title={kind === 'research' ? 'Research a topic in depth' : 'Talk to your AI teaching assistant'}>
               {kind === 'research'
-                ? 'Deep Research plans the question, searches several sources, and writes a referenced report you can save as lecture notes. It takes a few minutes.'
-                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your knowledge bases.'}
+                ? 'Deep Research searches the web and your library, compares the sources, and writes a referenced report you can save as lecture notes. It can take a few minutes.'
+                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library.'}
             </Empty>
           ) : (
             chat?.messages.map((m) => <Bubble key={m.id} m={m} />)
           )}
-          {events && (
-            <div className="rounded-2xl border border-line px-4 py-3">
-              <div className="mb-2 flex items-center gap-2 text-xs text-muted">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> {stageOf(events) || 'Thinking…'}
-                <Button size="sm" variant="ghost" onClick={() => abort.current?.abort()}>
-                  Stop
-                </Button>
-              </div>
-              {live && <Markdown source={live} />}
+          {busy && (
+            <div role="status" className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 text-xs text-muted">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {kind === 'research' ? 'Searching and writing the report…' : 'Thinking…'}
+              <Button size="sm" variant="ghost" onClick={() => abort.current?.abort()}>
+                Stop
+              </Button>
             </div>
           )}
           <div ref={bottom} />
@@ -177,11 +138,11 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 768) {
                 e.preventDefault();
-                void send();
+                if (!busy) void send();
               }
             }}
           />
-          <Button variant="primary" aria-label="Send" icon={<Send className="h-4 w-4" />} disabled={!!events || !text.trim()} onClick={() => void send()} />
+          <Button variant="primary" aria-label="Send" icon={<Send className="h-4 w-4" />} disabled={busy || !text.trim()} onClick={() => void send()} />
         </div>
       </div>
     </div>
@@ -216,7 +177,7 @@ function Bubble({ m }: { m: ChatMessage }) {
             {m.sources.map((s, i) => (
               <li key={i}>
                 {s.url ? (
-                  <a className="text-accent underline underline-offset-2" href={s.url} target="_blank" rel="noopener noreferrer">
+                  <a className="text-accent underline underline-offset-2" href={s.url} {...(s.url.startsWith('#') ? {} : { target: '_blank', rel: 'noopener noreferrer' })}>
                     {s.title}
                   </a>
                 ) : (
@@ -248,17 +209,10 @@ function Bubble({ m }: { m: ChatMessage }) {
 
 function Finder() {
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState<'articles' | 'images' | 'videos'>('articles');
-  const [results, setResults] = useState<ResearchItem[] | null>(null);
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [kind, setKind] = useState<'articles' | 'images'>('articles');
+  const [found, setFound] = useState<{ kind: 'articles' | 'images'; results: ResearchItem[]; notes: string[] } | null>(null);
   const { busy, run } = useAction();
-  const search = () =>
-    run('search', async () => {
-      if (!getSession()) throw new NeedsSignIn();
-      const res = await research(q.trim(), kind, 12);
-      setResults(res.results);
-      setWarnings([...(res.notes ?? []), ...(res.search_url ? [`Search YouTube directly: ${res.search_url}`] : [])]);
-    });
+  const search = () => run('search', async () => setFound({ kind, ...(await findMedia(q.trim(), kind)) }));
   return (
     <div>
       <form
@@ -277,7 +231,6 @@ function Finder() {
             [
               ['articles', FileText, 'Articles'],
               ['images', ImageIcon, 'Images'],
-              ['videos', Video, 'Videos'],
             ] as const
           ).map(([k, Icon, label]) => (
             <button type="button" key={k} onClick={() => setKind(k)} className={cx('flex items-center gap-1 rounded-md px-3 py-1.5 text-xs', kind === k ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
@@ -288,19 +241,22 @@ function Finder() {
         <Button type="submit" variant="primary" busy={busy === 'search'} disabled={q.trim().length < 2}>
           Search
         </Button>
+        <a href={youtubeSearch(q.trim() || 'lecture')} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm hover:border-accent">
+          <Video className="h-4 w-4" /> Videos on YouTube
+        </a>
       </form>
-      <p className="mb-3 text-xs text-muted">Results come from real indexes (OpenAlex, arXiv, Wikimedia Commons, YouTube) with links to the original — nothing here is written by AI.</p>
-      {warnings.map((w) => (
+      <p className="mb-3 text-xs text-muted">Results come from real indexes (OpenAlex, arXiv, Wikimedia Commons) with links to the original — nothing here is written by AI.</p>
+      {found?.notes.map((w) => (
         <p key={w} className="mb-2 text-xs text-warn">
           {w}
         </p>
       ))}
-      {results &&
-        (results.length === 0 ? (
+      {found &&
+        (found.results.length === 0 ? (
           <Empty title="Nothing found">Try different words.</Empty>
         ) : (
-          <div className={cx('grid gap-3', kind === 'articles' ? 'md:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3')}>
-            {results.map((r, i) => (
+          <div className={cx('grid gap-3', found.kind === 'articles' ? 'md:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3')}>
+            {found.results.map((r, i) => (
               <Card key={i} className="flex flex-col">
                 {r.thumbnail && <img src={r.thumbnail} alt="" loading="lazy" className="mb-2 aspect-video w-full rounded-lg object-cover" />}
                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:text-accent">
@@ -308,9 +264,8 @@ function Finder() {
                 </a>
                 <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-muted">
                   {r.provider && <Badge>{r.provider}</Badge>}
-                  {(r.year || r.date) && <span>{String(r.year ?? r.date).slice(0, 10)}</span>}
+                  {r.date && <span>{r.date}</span>}
                   {r.authors?.length ? <span className="truncate">{r.authors.slice(0, 3).join(', ')}</span> : null}
-                  {r.channel && <span>{r.channel}</span>}
                   {r.license && <span>{r.license}</span>}
                 </div>
                 {r.summary && <p className="mt-2 line-clamp-4 text-xs text-muted">{r.summary}</p>}

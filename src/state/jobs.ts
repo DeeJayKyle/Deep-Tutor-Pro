@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { QueuedJob } from '../lib/engine/protocol';
-import { isConnectionLoss, NeedsSignIn } from '../lib/ai/router';
-import { ApiError } from '../lib/api';
+import { isConnectionLoss, NeedsKey } from '../lib/ai/router';
+import { isDailyLimit, isKeyRefused } from '../lib/ai/gemini';
+import { ApiError } from '../lib/net';
 import { deleteQueuedJob, listQueuedJobs, saveQueuedJob } from '../lib/db';
 import { now } from '../lib/workspace';
 
@@ -9,7 +10,8 @@ import { now } from '../lib/workspace';
 // of a unit) run as background jobs: they keep going while the tutor moves
 // around the app, show progress in the header, and can be stopped. What is
 // left to do is kept in the job_queue table, so a job pauses when the
-// connection drops, and continues when it returns or the app is opened again.
+// connection drops or the day's free AI requests are used up, and continues
+// when they are back or the app is opened again.
 
 export interface Job {
   id: string;
@@ -42,8 +44,10 @@ export function useJobs(): Job[] {
 }
 
 export const allJobs = () => jobs;
-/** True while any background AI task is still working (do not reload then). */
-export const anyRunning = () => jobs.some((j) => j.status === 'running');
+/** Work outside the job queue that a reload would lose, such as documents being read. */
+export const otherWork = new Set<string>();
+/** True while any background task is still working (do not reload then). */
+export const anyRunning = () => otherWork.size > 0 || jobs.some((j) => j.status === 'running');
 export const isRunning = (id: string) => jobs.some((j) => j.id === id && j.status === 'running');
 
 export interface JobContext {
@@ -60,8 +64,28 @@ export function defineJob<P>(kind: string, concurrency: number, work: (payload: 
 }
 
 const queued = new Map<string, QueuedJob>();
+/** Puts more hands on a running job when items join it. */
+const hire = new Map<string, () => void>();
 
-/** Start a job over `items`; resolves when it finishes, is stopped, or pauses for lack of a connection. */
+// All jobs together do at most this many items at once: the free AI requests
+// are also limited per minute.
+const AT_ONCE = 6;
+let busy = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(work: () => Promise<T>): Promise<T> {
+  if (busy >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  else busy += 1;
+  try {
+    return await work();
+  } finally {
+    // The next in line takes over this place.
+    const next = waiting.shift();
+    if (next) next();
+    else busy -= 1;
+  }
+}
+
+/** Start a job over `items`; resolves when it finishes, is stopped, or pauses (see waitFor). */
 export async function startJob<P>(opts: { id: string; kind: string; label: string; link?: string; payload: P; items: string[] }): Promise<Job> {
   const existing = jobs.find((j) => j.id === opts.id && (j.status === 'running' || j.status === 'paused'));
   if (existing) {
@@ -73,6 +97,7 @@ export async function startJob<P>(opts: { id: string; kind: string; label: strin
       q.items.push(...extra);
       q.pending.push(...extra);
       existing.total += extra.length;
+      hire.get(opts.id)?.();
       await store(q);
       emit();
     }
@@ -85,7 +110,14 @@ export async function startJob<P>(opts: { id: string; kind: string; label: strin
   return run(q);
 }
 
-const needsSignIn = (err: unknown) => err instanceof NeedsSignIn || (err instanceof ApiError && err.status === 401);
+/** Why the whole job has to wait, rather than this one item having failed; null when it is the item. */
+export function waitFor(err: unknown): { message: string; retry: boolean; slow?: boolean } | null {
+  if (isConnectionLoss(err)) return { message: 'Waiting for the connection; continues by itself', retry: true };
+  if (isDailyLimit(err)) return { message: 'Today’s free AI requests are used up; continues by itself', retry: true, slow: true };
+  if (err instanceof ApiError && err.status === 503) return { message: 'Gemini is busy; continues by itself', retry: true };
+  if (err instanceof NeedsKey || isKeyRefused(err)) return { message: 'Needs a working Gemini key (Settings)', retry: false };
+  return null;
+}
 
 /** Progress is worth keeping, but a full disk must not stop the work itself. */
 async function store(q: QueuedJob): Promise<void> {
@@ -105,7 +137,7 @@ function run(q: QueuedJob): Promise<Job> {
     return Promise.resolve(job);
   }
   q.status = 'running';
-  let lost: unknown = null;
+  let lost: ReturnType<typeof waitFor> = null;
   const { signal } = job.controller;
   const taken = new Set<string>();
   const worker = async () => {
@@ -125,11 +157,15 @@ function run(q: QueuedJob): Promise<Job> {
         },
       };
       try {
-        await kind.work(q.payload as never, item, ctx);
+        await slot(async () => {
+          if (!signal.aborted && !lost) await kind.work(q.payload as never, item, ctx);
+        });
+        if (signal.aborted || lost) return;
       } catch (err) {
         if (signal.aborted) return;
-        if (isConnectionLoss(err) || needsSignIn(err)) {
-          lost = err; // the item stays in the queue
+        const wait = waitFor(err);
+        if (wait) {
+          lost = wait; // the item stays in the queue
           return;
         }
         q.errors.push((err as Error).message || String(err));
@@ -142,17 +178,27 @@ function run(q: QueuedJob): Promise<Job> {
     }
   };
   return (async () => {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(kind.concurrency, q.pending.length)) }, worker));
+    const team = new Set<Promise<void>>();
+    const fill = () => {
+      while (team.size < kind.concurrency && !signal.aborted && !lost && q.pending.some((i) => !taken.has(i))) {
+        const one: Promise<void> = worker().finally(() => team.delete(one));
+        team.add(one);
+      }
+    };
+    hire.set(q.id, fill);
+    for (fill(); team.size; fill()) await Promise.race(team);
+    hire.delete(q.id);
     if (signal.aborted) {
       job.status = 'cancelled';
       job.message = 'Stopped';
       await forget(q.id);
     } else if (lost) {
       job.status = 'paused';
-      job.message = needsSignIn(lost) ? 'Sign in to continue' : 'Waiting for the connection; continues by itself';
+      const { message, retry, slow } = lost as NonNullable<typeof lost>;
+      job.message = message;
       q.status = 'paused';
       await store(q);
-      if (!needsSignIn(lost)) retryLater(q.id);
+      if (retry) retryLater(q.id, slow);
     } else {
       job.status = job.errors.length && job.errors.length >= job.total ? 'error' : 'done';
       job.message = job.errors.length ? `Finished with ${job.errors.length} problem(s)` : 'Finished';
@@ -169,15 +215,15 @@ async function forget(id: string): Promise<void> {
   await deleteQueuedJob(id).catch(() => undefined);
 }
 
-// The server can be unreachable while the device is online (it may be waking
-// up), so paused jobs are also tried again after 30 s, 1 min, 2 min … 10 min.
+// Google can be unreachable or busy while the device is online, so paused jobs
+// are also tried again after 30 s, 1 min, 2 min … 10 min; a daily limit hourly.
 const retries = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-function retryLater(id: string): void {
+function retryLater(id: string, slow = false): void {
   const n = retries.get(id) ?? 0;
   retries.set(id, n + 1);
   clearTimeout(timers.get(id));
-  timers.set(id, setTimeout(() => resumeJob(id), Math.min(30_000 * 2 ** n, 600_000)));
+  timers.set(id, setTimeout(() => resumeJob(id), slow ? 3_600_000 : Math.min(30_000 * 2 ** n, 600_000)));
 }
 
 export function resumeJob(id: string): void {
@@ -186,7 +232,7 @@ export function resumeJob(id: string): void {
   if (q && !isRunning(id)) void run(q);
 }
 
-/** Continue everything that waits for a connection. */
+/** Continue everything that waits. */
 export function resumeJobs(): void {
   retries.clear();
   for (const id of queued.keys()) resumeJob(id);

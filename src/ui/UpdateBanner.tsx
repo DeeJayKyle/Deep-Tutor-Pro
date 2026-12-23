@@ -57,7 +57,7 @@ export function UpdateBanner() {
           Deep Tutor Pro {release.version} is available.{' '}
           {release.reinstall ? (
             <>
-              It cannot install over this version: first save a backup under <a href="#/settings?tab=data" className="underline underline-offset-2">Settings › Sync, backup & data</a> (or sync to the cloud), then uninstall and install the new version.
+              It cannot install over this version: first save a backup under <a href="#/settings?tab=data" className="underline underline-offset-2">Settings › Backup & data</a>, then uninstall and install the new version.
             </>
           ) : (
             'It installs over this version and keeps your work.'

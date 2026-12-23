@@ -1,11 +1,14 @@
-import { ArrowRight, BookOpen, BrainCircuit, CheckCircle2, ClipboardList, FileText, GraduationCap, LogIn, MessageSquare, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
+import { ArrowRight, BookOpen, BrainCircuit, CheckCircle2, ClipboardList, CloudDownload, FileText, GraduationCap, KeyRound, MessageSquare, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { useWorkspace } from '../state/store';
-import { getSession } from '../lib/api';
+import { keySource, onKey } from '../lib/ai/key';
+import { oldAccount, onOldAccount } from '../lib/oldCloud';
 import { sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
 import { A, Card, Empty, LinkButton, Page } from '../ui/kit';
+import { AutopilotCard } from '../ui/Autopilot';
 import { MeterList } from '../ui/Charts';
 import { formatDate, plural } from '../state/helpers';
 
@@ -18,12 +21,13 @@ interface Step {
 }
 
 /** What to do next, worked out from the workspace (most useful first). */
-export function nextSteps(ws: Workspace, signedIn: boolean): Step[] {
+export function nextSteps(ws: Workspace, { hasKey, oldCopy }: { hasKey: boolean; oldCopy: boolean }): Step[] {
   const steps: Step[] = [];
   const covered = coveredTopics(ws);
   if (!ws.programmes.length && !ws.units.length)
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
-  if (!signedIn) steps.push({ icon: LogIn, title: 'Sign in to switch on AI and sync', detail: 'Notes, exams, Deep Solve and cloud backup need your DeepTutor server. New to it? You can create an account in Settings.', to: '/settings', action: 'Sign in' });
+  if (oldCopy) steps.push({ icon: CloudDownload, title: 'Bring over your cloud copy', detail: 'Accounts and cloud sync have been removed. Fetch what your old account still holds, so everything is on this device.', to: '/settings?tab=data', action: 'Open' });
+  if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Gemini key', detail: 'This copy of the app has no built-in key. AI features need one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
   const pending = ws.units.filter((u) => !u.analysed);
   if (pending.length) {
     const p = ws.programmes.find((x) => x.id === pending[0].programmeId);
@@ -49,8 +53,9 @@ const coveredTopics = (ws: Workspace) => new Set(ws.notes.map((n) => n.topicId))
 
 export default function Home() {
   const ws = useWorkspace();
-  const signedIn = !!getSession();
-  const steps = nextSteps(ws, signedIn);
+  const hasKey = useSyncExternalStore(onKey, keySource, keySource) !== 'none';
+  const oldCopy = !!useSyncExternalStore(onOldAccount, oldAccount, oldAccount);
+  const steps = nextSteps(ws, { hasKey, oldCopy });
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const greeting = ws.settings.tutorName ? `Welcome back, ${ws.settings.tutorName}` : 'Welcome to Deep Tutor Pro';
   const unitsById = new Map(ws.units.map((u) => [u.id, u]));
@@ -77,6 +82,7 @@ export default function Home() {
 
   return (
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
+      <AutopilotCard />
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="lg:col-span-2" aria-labelledby="next-steps">
           <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">

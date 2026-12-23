@@ -1,6 +1,6 @@
 // Deep Tutor Pro workspace model. Everything the tutor creates lives in one
-// Workspace object that is saved on the device (IndexedDB) and, when signed
-// in, synced to the tutor's private cloud copy on the DeepTutor server.
+// Workspace object that is saved on the device; backup files carry it to
+// another one.
 
 export const SCHEMA_VERSION = 3;
 
@@ -9,7 +9,7 @@ export type ID = string;
 /** Field path → "<ISO time>|<device id>" of its last edit, used to combine devices field by field. */
 export type Edits = Record<string, string>;
 
-/** Items that are saved and synced on their own. */
+/** Items that are saved and merged on their own. */
 export interface Tracked {
   edits?: Edits;
 }
@@ -295,7 +295,6 @@ export interface Settings extends Tracked {
   components: GradeComponent[];
   bands: GradeBand[];
   passMark: number;
-  autoSync: boolean;
   theme: 'dark' | 'light' | 'system';
   updatedAt?: string; // when settings last changed (used when combining devices)
 }

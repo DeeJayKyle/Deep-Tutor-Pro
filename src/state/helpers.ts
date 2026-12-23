@@ -1,5 +1,5 @@
 import type { Reference, Topic, Unit, Workspace } from '../lib/model';
-import type { SourceText, TopicCtx, UnitCtx } from '../lib/api';
+import type { SourceText, TopicCtx, UnitCtx } from '../lib/ai/types';
 import { setLibrary } from '../lib/ai/router';
 import { relevantExcerpt } from '../lib/extract';
 import { unitTotalHours } from '../lib/curriculum';

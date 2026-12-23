@@ -102,7 +102,6 @@ export function defaultSettings(): Settings {
     components: DEFAULT_COMPONENTS.map((c) => ({ ...c })),
     bands: DEFAULT_BANDS.map((b) => ({ ...b })),
     passMark: 50,
-    autoSync: true,
     theme: 'dark',
   };
 }
@@ -128,6 +127,11 @@ export function emptyWorkspace(): Workspace {
 }
 
 // ---------------------------------------------------------------------------
+/** Nothing the tutor made yet: a fresh device that can simply take another copy. */
+export function isEmptyWorkspace(ws: Workspace): boolean {
+  return COLLECTIONS.every((k) => (k === 'formats' ? ws.formats.every((f) => f.builtIn) : ws[k].length === 0)) && !ws.settings.updatedAt;
+}
+
 // Tolerant normalisation: saved data, restored backups and synced copies all
 // pass through here. Missing fields get defaults; malformed items are dropped
 // rather than crashing the app.
@@ -265,7 +269,6 @@ function normalizeFields(input: unknown): Workspace {
     components: components.length ? components : base.settings.components,
     bands: bands.length ? bands.sort((a, b) => b.min - a.min) : base.settings.bands,
     passMark: num(s.passMark, 50),
-    autoSync: s.autoSync === undefined ? true : Boolean(s.autoSync),
     theme: oneOf(s.theme, ['dark', 'light', 'system'] as const, 'dark'),
     updatedAt: str(s.updatedAt) || undefined,
   };

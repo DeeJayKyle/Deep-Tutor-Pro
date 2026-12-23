@@ -1,9 +1,8 @@
 import { useEffect, useSyncExternalStore, useState } from 'react';
-import { ArrowLeft, ArrowRight, Cloud, CloudOff, Database, RefreshCw, TriangleAlert } from 'lucide-react';
-import { getSession } from '../lib/api';
+import { ArrowLeft, ArrowRight, CloudOff, Database, KeyRound, Sparkles, TriangleAlert } from 'lucide-react';
+import { keySource, onKey } from '../lib/ai/key';
 import { onStorageState, storageState } from '../lib/db';
 import { href } from '../state/router';
-import { runSync, useSyncStatus } from '../state/store';
 import { usePlace } from '../state/place';
 import { ApprovalBadge } from './previews';
 import { cx } from './kit';
@@ -42,33 +41,26 @@ export function StoragePill() {
   );
 }
 
-/** Connection to the DeepTutor server: AI and the cloud copy. */
-export function CloudPill() {
-  const s = useSyncStatus();
+/** Whether Google Gemini can be used now. */
+export function AiPill() {
+  const source = useSyncExternalStore(onKey, keySource, keySource);
   const online = useOnline();
   if (!online)
     return (
-      <span className={cx(pill, 'bg-warn/15 text-warn')} title="Everything keeps working; AI and sync resume when you reconnect.">
+      <span className={cx(pill, 'bg-warn/15 text-warn')} title="Everything on this device keeps working; AI resumes when you reconnect.">
         <CloudOff className="h-3.5 w-3.5" /> Offline
       </span>
     );
-  if (!getSession())
+  if (source === 'none')
     return (
-      <a href={href('/settings')} className={cx(pill, 'bg-panel2 text-muted hover:text-ink')}>
-        <CloudOff className="h-3.5 w-3.5" /> Sign in for AI & sync
+      <a href={href('/settings', { tab: 'ai' })} className={cx(pill, 'bg-panel2 text-muted hover:text-ink')}>
+        <KeyRound className="h-3.5 w-3.5" /> Add a Gemini key
       </a>
     );
-  const bad = s.state === 'error' || s.state === 'conflict';
   return (
-    <button
-      type="button"
-      onClick={() => void runSync()}
-      title={[s.message, s.lastSynced && `Last synced ${new Date(s.lastSynced).toLocaleString()}`].filter(Boolean).join(' · ') || 'Sync now'}
-      className={cx(pill, s.state === 'error' ? 'bg-bad/15 text-bad' : s.state === 'conflict' ? 'bg-warn/15 text-warn' : 'bg-good/10 text-good')}
-    >
-      {s.state === 'syncing' ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
-      <span className="max-w-[12rem] truncate">{s.state === 'syncing' ? 'Syncing' : bad ? s.message || 'Sync needs attention' : 'Cloud Connected'}</span>
-    </button>
+    <a href={href('/settings', { tab: 'ai' })} title={source === 'own' ? 'Google Gemini, with your own key' : 'Google Gemini is built in'} className={cx(pill, 'bg-good/10 text-good')}>
+      <Sparkles className="h-3.5 w-3.5" /> AI ready
+    </a>
   );
 }
 

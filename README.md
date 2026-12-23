@@ -33,7 +33,7 @@ The app uses **Google Gemini only** and calls it directly. Release builds have a
 - expect its free requests to be shared by everyone who uses the app;
 - if it is misused or Google blocks it, make a new key, change the secret, and publish a new version. Tutors with their own key are not affected.
 
-**Models.** Each kind of task has a list of models in `src/lib/ai/gemini.ts`, strongest first for Deep Solve and exams, most free requests first for the rest. A model that is used up, overloaded or retired is skipped and the next one answers.
+**Models.** Each kind of task has a list of models in `src/lib/ai/gemini.ts`, strongest first for Deep Solve and exams, most free requests first for the rest. A model that is used up, overloaded or retired is skipped and the next one answers. When a model stays silent (20 seconds, or up to a minute when it was told to reason), the next one is asked as well; the first to start writing gives the answer and the others are stopped.
 
 **Limits and offline.** Long AI jobs are kept in a queue on the device. They pause when the connection drops or the day's free requests are used up, and carry on later, even after a restart. Offline, Deep Solve shows the best matching passages from your library instead, marked as not an AI answer.
 

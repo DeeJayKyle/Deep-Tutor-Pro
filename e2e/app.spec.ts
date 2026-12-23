@@ -286,6 +286,19 @@ test('a tutor can use their own Gemini key, kept after a restart, and go back', 
   await expect(page.getByText('Built in', { exact: true })).toBeVisible();
 });
 
+test('the next model answers when one does not reply', async ({ page }) => {
+  const gemini = await installFakeGemini(page);
+  gemini.silent = ['gemini-3.8-flash'];
+  await page.clock.install();
+  await page.goto('/#/solve');
+  await page.getByLabel('Your question').fill('Explain pharmacokinetics');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => gemini.calls.length).toBe(1);
+  await page.clock.fastForward(21_000);
+  await expect(page.getByText('116.7 mg per dose.')).toBeVisible();
+  expect(gemini.calls.map((c) => c.model)).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash']);
+});
+
 test('Deep Research searches the web and shows its sources', async ({ page }) => {
   const gemini = await installFakeGemini(page);
   await page.goto('/#/research/research');

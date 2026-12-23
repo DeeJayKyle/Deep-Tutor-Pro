@@ -129,7 +129,7 @@ jobs:
             case "$model" in *-2.5-*) think='"thinkingBudget":-1' ;; *) think='"thinkingLevel":"medium"' ;; esac
             status="$(printf 'x-goog-api-key: %s' "$key" | curl -sS -m 60 -o answer.json -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
               -d '{"contents":[{"parts":[{"text":"Reply with OK."}]}],"generationConfig":{"thinkingConfig":{'"$think"'}}}' \
-              "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent" || true)"
+              "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse" || true)"
             echo "$model: HTTP $status"
             if [ "$status" = 200 ]; then answered=yes; fi
           done

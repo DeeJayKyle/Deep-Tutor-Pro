@@ -10,13 +10,20 @@ interface AnalysePayload {
   programmeId: string;
 }
 
-defineJob<AnalysePayload>('analyse-units', 4, async ({ programmeId }, unitId, ctx) => {
+/** Units whose curriculum was searched since the app was opened, and lists no topics for them. */
+export const listsNoTopics = new Set<string>();
+
+/**
+ * Read one unit's outline from the curriculum. False when it lists no topics.
+ * With `onlyIfEmpty`, topics the tutor added in the meantime are left alone.
+ */
+export async function readUnit(programmeId: string, unitId: string, ctx: JobContext, onlyIfEmpty = false): Promise<boolean> {
   const ws = store.get();
   const programme = ws.programmes.find((p) => p.id === programmeId);
   const source = ws.references.find((r) => r.id === programme?.sourceReferenceId);
   const units = ws.units.filter((u) => u.programmeId === programmeId);
   const unit = units.find((u) => u.id === unitId);
-  if (!programme || !unit) return; // deleted since the job was started
+  if (!programme || !unit) return true; // deleted since the job was started
   if (!source) throw new Error('The curriculum document for this programme is no longer in the library. Upload it again.');
   ctx.step(`Reading ${unitLabel(unit)}…`);
   const section = unitSection(source.text, unit, units.filter((u) => u.id !== unit.id));
@@ -29,10 +36,18 @@ defineJob<AnalysePayload>('analyse-units', 4, async ({ programmeId }, unitId, ct
       if (again.topics.length) detail = again;
     }
   }
-  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId ? applyUnitDetail(u, detail) : u)) }));
-  // Not counted as done: the unit stays "pending", and its page offers a suggested outline.
-  if (!detail.topics.length) throw new Error(`${unitLabel(unit)}: the curriculum lists no topics for this unit.`);
+  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId && !(onlyIfEmpty && !needsOutline(u)) ? applyUnitDetail(u, detail) : u)) }));
+  if (detail.topics.length) listsNoTopics.delete(unitId);
+  else listsNoTopics.add(unitId);
   ctx.advance(`${unitLabel(unit)}: ${detail.topics.length} topics`);
+  return detail.topics.length > 0;
+}
+
+defineJob<AnalysePayload>('analyse-units', 4, async ({ programmeId }, unitId, ctx) => {
+  if (await readUnit(programmeId, unitId, ctx)) return;
+  // Not counted as done: the unit stays "pending", and an outline can be suggested.
+  const unit = store.get().units.find((u) => u.id === unitId);
+  throw new Error(`${unit ? unitLabel(unit) : 'A unit'}: the curriculum lists no topics for this unit.`);
 });
 
 /** Extract topics, contact hours and objectives for each unit from the curriculum. */
@@ -57,7 +72,7 @@ export async function suggestOutline(unitId: string, signal?: AbortSignal): Prom
   const siblings = ws.units.filter((u) => u.programmeId === unit.programmeId && u.id !== unitId).map(unitLabel);
   const detail = await ai.suggestOutline({ programme: programme?.title ?? '', unit: unitCtx(unit), siblings, sources: sourcesFor(refs, `${unit.title} contents chapter introduction`) }, signal);
   if (!detail.topics.length) throw new Error('No outline was suggested. Try again.');
-  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId ? { ...applyUnitDetail(u, detail), hoursEstimated: true, outlineSuggested: true } : u)) }));
+  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId && needsOutline(u) ? { ...applyUnitDetail(u, detail), hoursEstimated: true, outlineSuggested: true } : u)) }));
 }
 
 defineJob<AnalysePayload>('suggest-outlines', 4, async (_payload, unitId, ctx) => {
@@ -84,30 +99,39 @@ interface NotesPayload {
   instructions?: string;
 }
 
-defineJob<NotesPayload>('unit-notes', 4, writeNote);
+defineJob<NotesPayload>('unit-notes', 4, async (payload, topicId, ctx) => void (await writeNote(payload, topicId, ctx)));
 
-async function writeNote({ unitId, referenceIds, instructions }: NotesPayload, topicId: string, ctx: JobContext): Promise<void> {
+/** Write one topic's draft and return its id. With `onlyIfMissing`, a topic that has a note by then is left alone. */
+export async function writeNote({ unitId, referenceIds, instructions }: NotesPayload, topicId: string, ctx: JobContext, onlyIfMissing = false): Promise<string | undefined> {
   const ws = store.get();
   const unit = ws.units.find((u) => u.id === unitId);
   const topic = unit?.topics.find((t) => t.id === topicId);
   if (!unit || !topic) return; // deleted since the job was started
+  const covered = (w: Workspace) => onlyIfMissing && w.notes.some((n) => n.unitId === unitId && n.topicId === topicId);
+  if (covered(ws)) return;
   const refs = referenceIds ? ws.references.filter((r) => referenceIds.includes(r.id)) : unitReferences(ws, unit);
   ctx.step(`Writing “${topic.title}”…`);
   const range = hourRanges(unit.topics)[topic.id];
+  const at = unit.topics.indexOf(topic);
   const res = await ai.notes(
     {
       programme: programmeTitle(ws, unit),
       unit: unitCtx(unit),
       topic: topicCtx(topic),
       hour_start: range.start,
+      before: unit.topics.slice(0, at).map((t) => t.title),
+      after: unit.topics.slice(at + 1).map((t) => t.title),
       sources: sourcesFor(refs, `${topic.title} ${topic.subtopics.join(' ')} ${topic.objectives.join(' ')}`),
       detail: ws.settings.noteDetail,
       instructions,
     },
     ctx.signal,
   );
+  ctx.signal.throwIfAborted();
   const t = now();
+  let id: string | undefined;
   update((w) => {
+    if (covered(w) || !w.units.some((u) => u.id === unitId)) return w;
     // Notes the tutor approved are never overwritten: a new draft is added beside them.
     const existing = w.notes.find((n) => n.unitId === unitId && n.topicId === topic.id && n.status === 'draft');
     const note = {
@@ -124,9 +148,11 @@ async function writeNote({ unitId, referenceIds, instructions }: NotesPayload, t
       createdAt: existing?.createdAt ?? t,
       updatedAt: t,
     };
+    id = note.id;
     return { ...w, notes: existing ? w.notes.map((n) => (n.id === existing.id ? { ...n, ...note } : n)) : [...w.notes, note] };
   });
   ctx.advance(`Finished “${topic.title}”`);
+  return id;
 }
 
 // Items are unit/topic: every topic of a programme that has no note yet.

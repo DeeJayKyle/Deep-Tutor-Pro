@@ -9,6 +9,7 @@ Windows · Android · Web — works offline, no account needed.
 | Area | Features |
 | --- | --- |
 | **Autopilot** | Drop documents on any screen, or add them on Home. They are read several at a time, sorted, and linked to the units they are about. A curriculum becomes a programme with classes, units, topics and contact hours; a past paper becomes a reusable exam format. Each document shows what became of it and what to check. One tap then writes draft notes for every topic. **Undo** takes back what a run added. |
+| **AI by itself** | For programmes made from a curriculum, AI completes the outlines (suggesting topics, marked as such, where the curriculum lists none), matches library documents to units, then drafts notes and practice questions for every topic. It fills gaps only and never changes a tutor’s work. On the built-in key it writes at most 30 notes or question sets a day per device. **Settings › AI & notes** limits it to outlines or turns it off. |
 | **Curriculum** | Upload a curriculum (PDF, scanned PDF, Word, PowerPoint, photos). AI analysis finds the programme, years, semesters, course units, credits and contact hours; you review and edit before anything is created. A class is made for each year of study. Each unit’s topics, contact hours and learning objectives are extracted in the background. |
 | **Classes & units** | Fully editable outlines: topics with contact-hour numbering (Hours 1–6, 7–21…), objectives, subtopics, practicals, aims, outcomes, teaching methods, references. |
 | **Reference library** | Textbooks, guidelines, past papers, slides and photos. Text is read on the device: PDF text layer, OCR for scanned pages and photos (several pages at once; pages that were hard to read are named), Word, PowerPoint, Excel, OpenDocument, HTML, RTF. Full-text search across every page, offline. Link references to units. |
@@ -36,7 +37,7 @@ The app uses **Google Gemini only** and calls it directly. Release builds have a
 
 **Limits and offline.** Long AI jobs are kept in a queue on the device. They pause when the connection drops or the day's free requests are used up, and carry on later, even after a restart. Offline, Deep Solve shows the best matching passages from your library instead, marked as not an AI answer.
 
-**Privacy.** What a tutor asks, and the documents or photos a task needs, go to Google; on free keys Google may use them to improve its products. AI output is always marked as a draft until you approve it.
+**Privacy.** What a tutor asks, and the documents or photos a task needs, go to Google, also when AI works by itself; on free keys Google may use them to improve its products. AI output is always marked as a draft until you approve it.
 
 To try AI in development, put `VITE_GEMINI_API_KEY=…` in `.env.local` (ignored by git), or enter a key in Settings.
 
@@ -100,7 +101,7 @@ python3 scripts/check_workspace_hygiene.py
 
 - `src/workers/engine.worker.ts` — SQLite (`@sqlite.org/sqlite-wasm` on OPFS), full-text search (FTS5), and the slow work: reading documents, OCR, exports, checksums. `src/lib/engine/` holds its typed messages, tables and client. Two copies run: one owns the database, one does the slow tasks. `page.worker.ts` reads scanned pages, one copy per processor core less one.
 - `src/lib/` — engines: data model, grading (marks as whole hundredths), checked AI answers (`schemas.ts`), Gemini (`ai/`: tasks in `router.ts`, requests and model choice in `gemini.ts`, `prompts.ts`), OCR (`ocr/`), merging, curriculum, papers, exam versions, marks sheet, exporters.
-- `src/state/` — workspace store (autosave), router, resumable AI jobs (`jobs.ts`), Autopilot (`autopilot.ts`).
+- `src/state/` — workspace store (autosave), router, resumable AI jobs (`jobs.ts`), Autopilot (`autopilot.ts`), what AI does by itself (`steward.ts`).
 - `src/views/`, `src/ui/` — screens and components; themes in `src/ui/theme/`.
 - `e2e/` — end-to-end tests with a fake Gemini and real PDF/Word fixtures (`scripts/make_fixtures.py`, `scripts/make_docx_fixture.mjs`).
 - `packaging/windows` (Electron, `app://tutor-pro`; Windows' own OCR through `ocr.cjs`), `packaging/android` (Capacitor; ML Kit OCR).

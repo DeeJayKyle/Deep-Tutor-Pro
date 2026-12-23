@@ -116,6 +116,24 @@ describe('answers', () => {
     expect(() => parseJson('[1]')).toThrow(/malformed/);
   });
 
+  it('reasoning is asked for in the way each model understands, and left out when refused', async () => {
+    const unit = { code: '', title: 'Pharmacology', year: 1 };
+    handler = (model) => (model.includes('3.5') ? { status: 400, json: { error: { message: 'Thinking level is not supported for this model.' } } } : says('{}'));
+    let first = true;
+    const refusing = handler;
+    handler = (model) => {
+      if (!first) return says('{}');
+      first = false;
+      return refusing(model);
+    };
+    await ai.unitDetail('', unit, 'text');
+    expect(asked.map((a) => a.body.generationConfig.thinkingConfig)).toEqual([{ thinkingLevel: 'medium' }, undefined]);
+    asked = [];
+    handler = (model) => (model.includes('2.5') ? says('{}') : { status: 404, json: {} });
+    await ai.unitDetail('', unit, 'text');
+    expect(asked.at(-1)!.body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: -1 });
+  });
+
   it('photos and recordings are sent as data', async () => {
     await ai.solve({ ...question, images: ['data:image/jpeg;base64,QUJD'] });
     expect(asked[0].body.contents[0].parts[1]).toEqual({ inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } });

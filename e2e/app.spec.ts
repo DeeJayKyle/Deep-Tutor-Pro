@@ -7,6 +7,8 @@ const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url)
 // Newer Chromium returns a Promise from scrollIntoView(); emulate it everywhere so
 // code that leaks such return values (e.g. from an effect) fails on any browser.
 test.beforeEach(async ({ page }) => {
+  // What AI does by itself has tests of its own (steward.spec.ts).
+  await page.addInitScript(() => localStorage.getItem('dtp-device-prefs') ?? localStorage.setItem('dtp-device-prefs', JSON.stringify({ autoAi: 'off' })));
   await page.addInitScript(() => {
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (...args: Parameters<typeof original>) {

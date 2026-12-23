@@ -131,8 +131,8 @@ export function unitSurroundings(text: string, unit: Named, maxChars = 60_000): 
 }
 
 const isBlank = (t: Topic) => /^(new topic)?$/i.test(t.title.trim()) && !t.objectives.length && !t.subtopics.length && !t.practicals;
-/** No topics yet, whatever an earlier reading recorded. */
-export const needsOutline = (u: Unit): boolean => !u.analysed || (!!u.programmeId && u.topics.every(isBlank));
+/** No topics yet, whatever an earlier reading recorded. Topics added by hand count. */
+export const needsOutline = (u: Unit): boolean => u.topics.every(isBlank) && (!u.analysed || !!u.programmeId);
 
 /** A total already includes every kind of hour, so clinical hours equal to it beside others are the "CH" (contact hours) column misread. */
 export const checkedHours = <T extends { lecture: number; tutorial: number; practical: number; clinical: number; total: number }>(h: T): T =>

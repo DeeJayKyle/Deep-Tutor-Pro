@@ -7,9 +7,11 @@ export interface DevicePrefs {
   density: 'comfortable' | 'compact';
   treeOpen: boolean | null; // null = decide by screen width
   inspectorOpen: boolean | null;
+  /** What AI does for programmes without being asked (state/steward.ts). */
+  autoAi: 'all' | 'outlines' | 'off';
 }
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all' };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -35,6 +37,7 @@ function load(): DevicePrefs {
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
       inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
+      autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' ? raw.autoAi : 'all',
     };
   } catch {
     return DEFAULTS;

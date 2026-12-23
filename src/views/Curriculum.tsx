@@ -347,7 +347,7 @@ function ProgrammePage({ id }: { id: string }) {
   if (!p)
     return (
       <Page title="Programme not found" back={{ to: '/curriculum', label: 'Curriculum' }}>
-        <Empty title="This programme was deleted or has not synced to this device yet." />
+        <Empty title="This programme was deleted, or is not on this device." />
       </Page>
     );
   const units = sortUnits(ws.units.filter((u) => u.programmeId === p.id));
@@ -359,7 +359,7 @@ function ProgrammePage({ id }: { id: string }) {
   const set = (changes: Partial<Programme>) => patch('programmes', p.id, changes);
 
   const del = async () => {
-    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup or cloud history.` })))
+    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup.` })))
       return;
     const unitIds = new Set(units.map((u) => u.id));
     const classIds = new Set(classes.map((c) => c.id));

@@ -524,7 +524,7 @@ function PaperEditor({ id }: { id: string }) {
   if (!paper)
     return (
       <Page title="Assessment not found" back={{ to: '/assessments', label: 'Assessments' }}>
-        <Empty title="This paper was deleted or has not synced to this device yet." />
+        <Empty title="This paper was deleted, or is not on this device." />
       </Page>
     );
   const locked = paper.status === 'final';

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../src/lib/api';
-import { NeedsSignIn } from '../src/lib/ai/router';
+import { ApiError } from '../src/lib/net';
+import { NeedsKey } from '../src/lib/ai/router';
 import { deleteQueuedJob, listQueuedJobs, saveQueuedJob } from '../src/lib/db';
 import { allJobs, cancelJob, defineJob, restoreJobs, resumeJobs, startJob } from '../src/state/jobs';
 
@@ -46,11 +46,19 @@ describe('job queue', () => {
     expect(done).toEqual(['a3:y']);
   });
 
-  it('waits for sign-in instead of failing every item', async () => {
-    fail.a = new NeedsSignIn();
-    expect(await start('a4', ['a'])).toMatchObject({ status: 'paused', message: 'Sign in to continue' });
-    cancelJob('a4');
-    await vi.waitFor(async () => expect(await listQueuedJobs()).toEqual([]));
-    expect(job('a4')?.status).toBe('cancelled');
+  it('waits for a key, a new day or a quieter moment instead of failing every item', async () => {
+    for (const [id, err, message] of [
+      ['a4', new NeedsKey(), /Needs a working Gemini key/],
+      ['a5', new ApiError('used up', 429, 'daily-limit'), /used up; continues by itself/],
+      ['a6', new ApiError('no', 403, 'key-refused'), /Needs a working Gemini key/],
+      ['a7', new ApiError('busy', 503), /busy; continues by itself/],
+    ] as const) {
+      fail.a = err;
+      expect(await start(id, ['a'])).toMatchObject({ status: 'paused', errors: [], message: expect.stringMatching(message) });
+      expect((await listQueuedJobs())[0]).toMatchObject({ id, pending: ['a'] });
+      cancelJob(id);
+      await vi.waitFor(async () => expect(await listQueuedJobs()).toEqual([]));
+      expect(job(id)?.status).toBe('cancelled');
+    }
   });
 });

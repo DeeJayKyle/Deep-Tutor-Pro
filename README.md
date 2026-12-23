@@ -2,7 +2,7 @@
 
 **From curriculum to marks sheet — one app for lecturers.** Import a full curriculum or teacher’s guide (for example *Diploma in Pharmacy* or *Certificate in Pharmacy*) and Deep Tutor Pro builds the classes, course units, outlines, learning objectives and contact hours. Then write lecture notes by contact hour from your own references, set exams and coursework with marking schemes, keep a question bank with solutions, record students’ biodata and marks by year of study, and solve any question with Deep Solve.
 
-Windows · Android · Web — works offline, syncs when online.
+Windows · Android · Web — works offline, no account needed.
 
 ## What it does
 
@@ -16,21 +16,30 @@ Windows · Android · Web — works offline, syncs when online.
 | **Question bank** | Questions with worked solutions per unit and topic: AI-generated, collected from papers, or your own. Build papers from the bank; export with or without answers. |
 | **Students & marks** | Classes by year of study, full biodata, import/export class lists (Excel/CSV), marks per course unit for each assessment component (CATs, assignments, practicals, exam) in a spreadsheet with keyboard navigation, paste from Excel, undo and redo, configurable weights and grade bands, borderline flags, a check for missing marks before export, rankings, statistics, results summaries, GPA and transcripts. Promote a class to the next year. |
 | **Deep Solve** | Step-by-step solutions from typed questions, photos of questions, attached documents or voice notes; explain mode; script-marking mode. Save answers as notes. |
-| **Tutor chat & Deep Research** | DeepTutor’s agents with web search and your knowledge bases; multi-step research reports with sources; real articles, images and videos (OpenAlex, arXiv, Wikimedia Commons, YouTube). |
-| **Knowledge bases** | Turn library documents into searchable knowledge bases on your DeepTutor server. |
-| **Sync & backup** | Everything is stored on the device in a SQLite database. Signed in, it syncs to your private cloud copy; edits from two devices to different fields or marks are combined automatically, and you choose when both changed the same one; earlier cloud versions can be restored. Backup files carry a SHA-256 checksum. |
+| **Tutor chat & Deep Research** | Gemini with Google Search and your own reference library; research reports with sources; real articles and images (OpenAlex, arXiv, Wikimedia Commons). |
+| **Backup** | Everything is stored on the device in a SQLite database. A backup file (with a SHA-256 checksum) moves it to another device, where it can replace or be combined with what is there, field by field. |
 
 Hyperlinks connect everything: a topic links to its notes and bank questions, a paper to its unit and marks sheet, a student to their marks, and so on.
 
-## AI and the server
+## AI
 
-AI runs on your **DeepTutor server** ([DeeJayKyle/DeepTutor](https://github.com/DeeJayKyle/DeepTutor), `/api/tutorpro`), which holds the API key — the apps never see it. The app uses **Google Gemini only**: set `GEMINI_API_KEY` on the server. Sign in, or create your own account, under **Settings › Account & server** (default server: `https://tutor-companion.djrileykyle.workers.dev`). The web app is also served from that address at `/pro/`.
+The app uses **Google Gemini only** and calls it directly. Release builds have a key built in, so AI works on first start. Under **Settings › AI & notes** a tutor can use a key of their own instead ([get one free](https://aistudio.google.com/apikey)); it stays on that device and is never in a backup.
 
-To set the AI up, get a key from [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in the server's environment. If the server has no Gemini key, the app says so rather than use another AI. For each request the app suggests `gemini-2.5-flash` (curriculum, notes, chat) or `gemini-2.5-pro` (Deep Solve, exams); the DeepTutor server currently decides the model itself, from `TUTORPRO_GEMINI_MODEL`. Tutor chat, research and knowledge bases run on the server's own agents with the model configured there.
+**Setting the built-in key.** Add a repository secret named `GEMINI_API_KEY` (GitHub › Settings › Secrets and variables › Actions). `release.yml` builds it into the app. Never commit it. Anyone can read a built-in key out of the published files, so:
 
-Long AI jobs (reading a curriculum, notes for many topics) are kept in a queue on the device: they pause when the connection drops and carry on when it returns, even after a restart. Offline, Deep Solve shows the best matching passages from your library instead, marked as not an AI answer.
+- create it in a Google project **without billing**, so that misuse cannot cost anything, and restrict it to the Gemini API;
+- expect its free requests to be shared by everyone who uses the app;
+- if it is misused or Google blocks it, make a new key, change the secret, and publish a new version. Tutors with their own key are not affected.
 
-Without signing in, everything except AI, knowledge bases and cloud sync works on the device. AI output is always marked as a draft until you approve it.
+**Models.** Each kind of task has a list of models in `src/lib/ai/gemini.ts`, strongest first for Deep Solve and exams, most free requests first for the rest. A model that is used up, overloaded or retired is skipped and the next one answers.
+
+**Limits and offline.** Long AI jobs are kept in a queue on the device. They pause when the connection drops or the day's free requests are used up, and carry on later, even after a restart. Offline, Deep Solve shows the best matching passages from your library instead, marked as not an AI answer.
+
+**Privacy.** What a tutor asks, and the documents or photos a task needs, go to Google; on free keys Google may use them to improve its products. AI output is always marked as a draft until you approve it.
+
+To try AI in development, put `VITE_GEMINI_API_KEY=…` in `.env.local` (ignored by git), or enter a key in Settings.
+
+Up to version 2.3 the app had accounts on a DeepTutor server. **Settings › Backup & data** can still bring that cloud copy to the device.
 
 ## Keyboard and mouse
 
@@ -82,10 +91,10 @@ python3 scripts/check_workspace_hygiene.py
 ```
 
 - `src/workers/engine.worker.ts` — SQLite (`@sqlite.org/sqlite-wasm` on OPFS), full-text search (FTS5), and the slow work: reading documents, OCR, exports, checksums. `src/lib/engine/` holds its typed messages, tables and client. Two copies run: one owns the database, one does the slow tasks.
-- `src/lib/` — engines: data model, grading (marks as whole hundredths), checked AI answers (`schemas.ts`), Gemini requests (`ai/router.ts`), OCR (`ocr/`), merge and sync, curriculum, papers, exam versions, marks sheet, exporters.
-- `src/state/` — workspace store (autosave, sync), router, resumable AI jobs.
+- `src/lib/` — engines: data model, grading (marks as whole hundredths), checked AI answers (`schemas.ts`), Gemini (`ai/`: tasks in `router.ts`, requests and model choice in `gemini.ts`, `prompts.ts`), OCR (`ocr/`), merging, curriculum, papers, exam versions, marks sheet, exporters.
+- `src/state/` — workspace store (autosave), router, resumable AI jobs.
 - `src/views/`, `src/ui/` — screens and components; themes in `src/ui/theme/`.
-- `e2e/` — end-to-end tests with a fake DeepTutor server and real PDF/Word fixtures (`scripts/make_fixtures.py`, `scripts/make_docx_fixture.mjs`).
+- `e2e/` — end-to-end tests with a fake Gemini and real PDF/Word fixtures (`scripts/make_fixtures.py`, `scripts/make_docx_fixture.mjs`).
 - `packaging/windows` (Electron, `app://tutor-pro`; Windows' own OCR through `ocr.cjs`), `packaging/android` (Capacitor; ML Kit OCR). The web app, and both when that fails, use Tesseract.
 
 The first start after an update from version 2.2 or earlier copies the IndexedDB workspace into SQLite and checks it before using it; the old copy is left in place. Where a browser has no OPFS, the app keeps using IndexedDB. The workspace is open in one tab at a time; another tab offers to take over.

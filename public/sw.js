@@ -1,10 +1,12 @@
 // Deep Tutor Pro service worker (web build only; the Windows and Android
 // apps already ship every file). Precaches the whole app on first visit so it
-// opens and works offline; the OCR engine is cached the first time it is used.
-// API calls to the DeepTutor server are never cached.
+// opens and works offline; the page then asks for the OCR engine in the
+// background. Calls to other servers are never touched.
 
 const CACHE = 'dtp-app';
 const RUNTIME = 'dtp-runtime';
+// Some hosts answer with "Vary: Origin"; the saved files are the same for every request.
+const SAVED = { ignoreSearch: true, ignoreVary: true };
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -31,6 +33,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Both SIMD builds: which one is used depends on the browser.
+const OCR = ['worker.min.js', 'tesseract-core-relaxedsimd-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js', 'eng.traineddata.gz'];
+self.addEventListener('message', (event) => {
+  if (event.data !== 'fetch-ocr') return;
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(RUNTIME);
+      for (const name of OCR) {
+        const url = `vendor/tesseract/${name}`;
+        if (!(await caches.match(url, SAVED))) await cache.add(url).catch(() => undefined);
+      }
+    })(),
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -50,7 +67,7 @@ self.addEventListener('fetch', (event) => {
           if (fresh.ok && !fresh.redirected) return fresh;
           throw new Error('bad response');
         } catch {
-          return (await caches.match('./', { ignoreSearch: true })) || (await caches.match('index.html', { ignoreSearch: true })) || Response.error();
+          return (await caches.match('./', SAVED)) || (await caches.match('index.html', SAVED)) || Response.error();
         }
       })(),
     );
@@ -59,7 +76,7 @@ self.addEventListener('fetch', (event) => {
   // Built files are content-hashed: cache first.
   event.respondWith(
     (async () => {
-      const hit = await caches.match(req, { ignoreSearch: true });
+      const hit = await caches.match(req, SAVED);
       if (hit) return hit;
       const res = await fetch(req);
       if (res.ok && (url.pathname.includes('/vendor/') || url.pathname.includes('/assets/'))) {

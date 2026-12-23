@@ -58,9 +58,12 @@ describe('bandCounts', () => {
 });
 
 describe('Home next steps', () => {
-  it('starts a new tutor with importing the curriculum and signing in', () => {
-    const steps = nextSteps(normalizeWorkspace({}), false).map((s) => s.title);
-    expect(steps).toEqual(['Import your curriculum', 'Sign in to switch on AI and sync']);
+  const titles = (state: { hasKey: boolean; oldCopy: boolean }) => nextSteps(normalizeWorkspace({}), state).map((s) => s.title);
+  it('asks a new tutor for nothing but a curriculum', () => {
+    expect(titles({ hasKey: true, oldCopy: false })).toEqual(['Import your curriculum']);
+  });
+  it('mentions the key only when none is built in, and the old cloud copy only when there was an account', () => {
+    expect(titles({ hasKey: false, oldCopy: true })).toEqual(['Import your curriculum', 'Bring over your cloud copy', 'Add a free Gemini key']);
   });
 
   it('points at the first unit with topics that have no notes, and at drafts to review', () => {
@@ -69,20 +72,9 @@ describe('Home next steps', () => {
       notes: [{ id: 'n1', unitId: 'u1', topicId: 't1', status: 'draft' }],
       papers: [{ id: 'p1', unitId: 'u1', status: 'final' }],
     });
-    const steps = nextSteps(ws, true);
+    const steps = nextSteps(ws, { hasKey: true, oldCopy: false });
     expect(steps[0]).toMatchObject({ title: 'Write notes for PHA 112', to: '/units/u1?tab=notes' });
     expect(steps.map((s) => s.title)).toContain('Approve 1 draft note');
     expect(steps.map((s) => s.title)).not.toContain('Review 1 draft paper');
-  });
-});
-
-describe('new account form', () => {
-  it('explains what is missing before the account can be created', async () => {
-    const { createProblem } = await import('../src/lib/account');
-    expect(createProblem('', 'longenough', 'longenough')).toMatch(/Choose a username/);
-    expect(createProblem('a b', 'longenough', 'longenough')).toMatch(/3–64 letters/);
-    expect(createProblem('amina', 'short', 'short')).toMatch(/at least 8/);
-    expect(createProblem('amina', 'longenough', 'different')).toMatch(/different/);
-    expect(createProblem('amina@school.ac.ke', 'longenough', 'longenough')).toBe('');
   });
 });

@@ -6,6 +6,10 @@ name: Release Deep Tutor Pro
 # An existing release is never overwritten unless "replace" is ticked, and the
 # v1.6.14 release is never touched.
 #
+# AI: the repository secret GEMINI_API_KEY (a free-tier key) is built into the
+# app. Anyone can read it out of the published files, so use a key from a Google
+# project without billing, restricted to the Gemini API.
+#
 # Signing (optional repository secrets; never commit keys):
 #   Windows: WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD
 #   Android: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
@@ -109,7 +113,21 @@ jobs:
 
       - run: npm run lint
       - run: npm test
-      - run: npm run build
+
+      # Release builds carry the free-tier Gemini key from the repository secret
+      # GEMINI_API_KEY, so AI works without setup. Tutors can use their own key.
+      - name: Build, with the built-in Gemini key
+        env:
+          VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm run build
+          if [ -z "$VITE_GEMINI_API_KEY" ]; then
+            echo "::warning::No GEMINI_API_KEY secret: this build has no built-in AI key, and tutors must add their own in Settings."
+          elif grep -rqF -- "$(printf '%s' "$VITE_GEMINI_API_KEY" | tr -d '[:space:]')" dist/assets; then
+            echo "The Gemini key is built in."
+          else
+            echo "::error::GEMINI_API_KEY is set, but did not reach the build"; exit 1
+          fi
 
       - name: Zip the web app
         run: |

@@ -90,7 +90,6 @@ function sample() {
       components: [{ id: 'cat1', name: 'CAT 1', kind: 'coursework', weight: 40, maxScore: 30 }],
       bands: [{ min: 0, grade: 'F', points: 0, remark: 'Fail' }, { min: 50, grade: 'P', points: 1, remark: 'Pass' }],
       passMark: 50,
-      autoSync: false,
       theme: 'light',
     },
   };
@@ -166,7 +165,7 @@ describe('normalizeWorkspace', () => {
     expect(ws.chats[0].messages[0]).toMatchObject({ role: 'user', attachments: [{ kind: 'document', name: '' }] });
     expect(ws.settings.components).toEqual([{ id: expect.any(String), name: 'Component', kind: 'other', weight: 0, maxScore: 1 }]);
     expect(ws.settings.bands).toEqual(DEFAULT_BANDS);
-    expect(ws.settings).toMatchObject({ passMark: 50, theme: 'dark', provider: 'gemini', autoSync: true });
+    expect(ws.settings).toMatchObject({ passMark: 50, theme: 'dark', provider: 'gemini' });
     expect(ws.updatedAt).toBe('12345');
   });
 
@@ -209,7 +208,7 @@ describe('normalizeWorkspace', () => {
     expect(ws.papers[0].sections[0].questions[0]).toEqual(input.papers[0].sections[0].questions[0]);
     expect(ws.marks).toEqual(input.marks);
     expect(ws.students[0]).toMatchObject(input.students[0]);
-    expect(ws.settings).toMatchObject({ institution: 'School', provider: 'gemini', noteDetail: 'comprehensive', autoSync: false, theme: 'light' });
+    expect(ws.settings).toMatchObject({ institution: 'School', provider: 'gemini', noteDetail: 'comprehensive', theme: 'light' });
     expect(ws.settings.components).toEqual(input.settings.components);
     // bands are sorted highest first so grading picks the right one
     expect(ws.settings.bands.map((b) => b.grade)).toEqual(['P', 'F']);

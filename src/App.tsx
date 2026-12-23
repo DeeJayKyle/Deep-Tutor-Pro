@@ -3,7 +3,6 @@ import {
   BookOpen,
   BrainCircuit,
   ClipboardList,
-  Database,
   FileText,
   GraduationCap,
   Home,
@@ -20,18 +19,18 @@ import {
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
-import { loadWorkspace, onSessionChanged, runSync, store, useSaveError, useWorkspace } from './state/store';
+import { loadWorkspace, store, useSaveError, useWorkspace } from './state/store';
 import { onStorageState, storageState, takeOver } from './lib/db';
-import { adoptCookieSession, loadSession, onSession } from './lib/api';
+import { loadKey, onKey } from './lib/ai/key';
+import { loadOldAccount } from './lib/oldCloud';
 import { Button, Spinner, UiProvider, cx } from './ui/kit';
-import { ConflictDialog } from './views/ConflictDialog';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { UpdateBanner } from './ui/UpdateBanner';
 import { CommandPalette } from './ui/CommandPalette';
 import { CameraButton } from './ui/CameraButton';
 import { ContextMenuProvider } from './ui/ContextMenu';
 import { Inspector } from './ui/Inspector';
-import { CloudPill, PathBar, StoragePill, useHistoryKeys } from './ui/StatusBar';
+import { AiPill, PathBar, StoragePill, useHistoryKeys } from './ui/StatusBar';
 import { UnitTree } from './ui/UnitTree';
 import { useTheme } from './ui/theme';
 import { getPrefs, setPrefs, usePrefs } from './lib/prefs';
@@ -47,7 +46,6 @@ const AssessmentsView = lazy(() => import('./views/Assessments'));
 const BankView = lazy(() => import('./views/Bank'));
 const SolveView = lazy(() => import('./views/Solve'));
 const ResearchView = lazy(() => import('./views/Research'));
-const KnowledgeView = lazy(() => import('./views/Knowledge'));
 const StudentsView = lazy(() => import('./views/Students'));
 const SettingsView = lazy(() => import('./views/Settings'));
 
@@ -64,7 +62,6 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/students', label: 'Students & marks', short: 'Marks', icon: Users, group: 'Assess' },
   { to: '/solve', label: 'Deep Solve', short: 'Solve', icon: BrainCircuit, group: 'AI' },
   { to: '/research', label: 'Tutor chat & research', icon: Search, group: 'AI' },
-  { to: '/knowledge', label: 'Knowledge bases', icon: Database, group: 'AI' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
 
@@ -92,8 +89,6 @@ function routeView(first: string | undefined): React.ReactNode {
       return <SolveView />;
     case 'research':
       return <ResearchView />;
-    case 'knowledge':
-      return <KnowledgeView />;
     case 'students':
       return <StudentsView />;
     case 'settings':
@@ -276,7 +271,7 @@ function Shell() {
           <div className="ml-auto flex items-center gap-2">
             <JobsTray />
             <StoragePill />
-            <CloudPill />
+            <AiPill />
             <button type="button" aria-label="Sources and AI copilot" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and AI copilot" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
               <PanelRight className="h-5 w-5" />
             </button>
@@ -308,7 +303,6 @@ function Shell() {
           <Inspector onClose={() => setPrefs({ inspectorOpen: false })} />
         </aside>
       )}
-      <ConflictDialog />
       <CommandPalette />
     </div>
   );
@@ -323,30 +317,18 @@ export function App() {
     (async () => {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
-        await loadSession();
+        await Promise.all([loadKey(), loadOldAccount()]);
         if (cancelled) return;
         setReady(true);
         void restoreJobs();
-        await adoptCookieSession();
-        onSessionChanged();
       } catch (err) {
         setError((err as Error).message || String(err));
       }
     })();
-    const off = onSession((s) => {
-      onSessionChanged();
-      if (s) resumeJobs();
-    });
-    const online = () => store.isLoaded() && void runSync();
-    window.addEventListener('online', online);
-    const timer = setInterval(() => {
-      if (store.isLoaded() && document.visibilityState === 'visible' && store.get().settings.autoSync) void runSync();
-    }, 5 * 60_000);
+    const off = onKey(resumeJobs);
     return () => {
       cancelled = true;
       off();
-      window.removeEventListener('online', online);
-      clearInterval(timer);
     };
   }, []);
 

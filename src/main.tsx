@@ -5,7 +5,7 @@ import '@fontsource-variable/inter';
 import './index.css';
 import { anyRunning } from './state/jobs';
 import { flush } from './state/store';
-import { requestsInFlight } from './lib/api';
+import { requestsInFlight } from './lib/net';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -52,6 +52,9 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && impor
         });
       })
       .catch(() => undefined);
+    // Fetch the OCR engine in the background, so that scans can be read
+    // without a connection from the first time on.
+    void navigator.serviceWorker.ready.then((reg) => setTimeout(() => reg.active?.postMessage('fetch-ocr'), 5000));
     // A new build has taken over (the first install of the worker is not an
     // update). It is used the next time the app is opened; the banner offers
     // to switch now. Never reloads by itself, so unsaved typing and AI answers

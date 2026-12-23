@@ -1,0 +1,496 @@
+{
+ "bodies": {
+  "outline": {
+   "text": "CURRICULUM CURRICULUM CURRICULUM CURRICULUM CURRICULUM ",
+   "title_hint": "Diploma"
+  },
+  "unit": {
+   "programme": "Diploma",
+   "unit": {
+    "code": "PHA 112",
+    "title": "Pharmacology I",
+    "year": 1,
+    "total_hours": 60
+   },
+   "text": "Section text"
+  },
+  "notes": {
+   "programme": "Diploma",
+   "unit": {
+    "code": "PHA 112",
+    "title": "Pharmacology I",
+    "year": 1,
+    "total_hours": 60
+   },
+   "topic": {
+    "title": "Pharmacokinetics",
+    "hours": 7.5,
+    "objectives": [
+     "Explain ADME",
+     "Calculate clearance"
+    ],
+    "subtopics": [
+     "Absorption",
+     "Excretion"
+    ],
+    "practicals": "Plot a curve"
+   },
+   "hour_start": 11,
+   "sources": [
+    {
+     "id": "S1",
+     "title": "Rang",
+     "text": " Clearance is... "
+    },
+    {
+     "id": "",
+     "title": "",
+     "text": "<50000 x>"
+    }
+   ],
+   "detail": "brief",
+   "instructions": "Use local examples"
+  },
+  "notesPlain": {
+   "programme": "",
+   "unit": {
+    "code": "",
+    "title": "U",
+    "year": 0
+   },
+   "topic": {
+    "title": "T",
+    "hours": 2,
+    "objectives": [],
+    "subtopics": []
+   },
+   "hour_start": 1,
+   "sources": [],
+   "detail": "standard"
+  },
+  "assessment": {
+   "kind": "exam",
+   "programme": "Diploma",
+   "unit": {
+    "code": "PHA 112",
+    "title": "Pharmacology I",
+    "year": 1,
+    "total_hours": 60
+   },
+   "topics": [
+    {
+     "title": "Pharmacokinetics",
+     "hours": 7.5,
+     "objectives": [
+      "Explain ADME",
+      "Calculate clearance"
+     ],
+     "subtopics": [
+      "Absorption",
+      "Excretion"
+     ],
+     "practicals": "Plot a curve"
+    },
+    {
+     "title": "T2",
+     "hours": 0,
+     "objectives": [],
+     "subtopics": []
+    }
+   ],
+   "sections": [
+    {
+     "title": "Section A",
+     "type": "mcq",
+     "count": 20,
+     "marks_each": 1,
+     "choose": 0,
+     "instructions": ""
+    },
+    {
+     "title": "",
+     "type": "essay",
+     "count": 4,
+     "marks_each": 12.5,
+     "choose": 2,
+     "instructions": "Answer any two."
+    }
+   ],
+   "duration": "3 hours",
+   "difficulty": "mixed",
+   "style_notes": "Formal",
+   "instructions": "Avoid doses",
+   "sources": [
+    {
+     "id": "S1",
+     "title": "Rang",
+     "text": " Clearance is... "
+    },
+    {
+     "id": "",
+     "title": "",
+     "text": "<50000 x>"
+    }
+   ]
+  },
+  "questions": {
+   "unit": {
+    "code": "PHA 112",
+    "title": "Pharmacology I",
+    "year": 1,
+    "total_hours": 60
+   },
+   "topic": {
+    "title": "Pharmacokinetics",
+    "hours": 7.5,
+    "objectives": [
+     "Explain ADME",
+     "Calculate clearance"
+    ],
+    "subtopics": [
+     "Absorption",
+     "Excretion"
+    ],
+    "practicals": "Plot a curve"
+   },
+   "count": 10,
+   "types": [
+    "mcq",
+    "short"
+   ],
+   "difficulty": "hard",
+   "sources": [
+    {
+     "id": "S1",
+     "title": "Rang",
+     "text": " Clearance is... "
+    },
+    {
+     "id": "",
+     "title": "",
+     "text": "<50000 x>"
+    }
+   ]
+  },
+  "slides": {
+   "title": "Deck",
+   "markdown": "# N",
+   "max_slides": 16
+  },
+  "examFormat": {
+   "text": "SECTION A answer all questions"
+  }
+ },
+ "prompts": {
+  "outline": "Analyse this curriculum / teacher's guide and return JSON with this shape:\n{\"programme\": {\"title\": \"\", \"institution\": \"\", \"award_level\": \"Certificate|Diploma|Degree|...\", \"duration_years\": 0, \"total_hours\": 0, \"overview\": \"\", \"entry_requirements\": \"\", \"assessment_policy\": \"grading, weights of coursework vs exam, pass mark\"},\n \"classes\": [{\"name\": \"e.g. Diploma in Pharmacy Year 1\", \"year\": 1}],\n \"units\": [{\"code\": \"\", \"title\": \"\", \"year\": 1, \"semester\": 1, \"credit_units\": 0, \"lecture_hours\": 0, \"tutorial_hours\": 0, \"practical_hours\": 0, \"clinical_hours\": 0, \"total_hours\": 0, \"start_marker\": \"the exact heading line where this unit's detailed content begins in the document\"}]}\nList every course unit / module / subject in the order they appear, with the year and semester in which it is taught. One class per year of study.\nTitle hint from the tutor: Diploma\n\nDOCUMENT:\nCURRICULUM CURRICULUM CURRICULUM CURRICULUM CURRICULUM ",
+  "unit": "Course unit: PHA 112 Pharmacology I\nProgramme: Diploma\nYear of study: 1\nTotal contact hours for this unit: 60\nFrom the document section below, extract this unit's full outline as JSON:\n{\"overview\": \"\", \"aims\": [], \"learning_outcomes\": [], \"topics\": [{\"title\": \"\", \"hours\": 0, \"objectives\": [], \"subtopics\": [], \"practicals\": \"\"}], \"teaching_methods\": [], \"assessment\": \"\", \"references\": [], \"hours_estimated\": false}\nKeep topics in teaching order. Copy each topic's contact hours from the document. If the document gives no hours per topic, share the unit's total hours across topics in proportion to their content and set hours_estimated to true. Objectives are the specific learning objectives listed for the topic (\"By the end of this topic the learner should be able to...\").\n\nDOCUMENT SECTION:\nSection text",
+  "notes": "Course unit: PHA 112 Pharmacology I\nProgramme: Diploma\nYear of study: 1\nTopic: Pharmacokinetics\nContact hours for this topic: 7.5 (unit hours 11–18.5)\nLearning objectives:\n- Explain ADME\n- Calculate clearance\nSubtopics to cover:\n- Absorption\n- Excretion\nPracticals: Plot a curve\n\n\nWrite concise notes (about 900–1400 words) in Markdown for this topic, organised by contact hours:\n# Pharmacokinetics\n## Learning objectives\n## Introduction\nThen one '## Contact hour N: <focus>' section per contact hour (or '## Contact hours N–M: <focus>' for a 2-hour session), numbered with the unit hour numbers above, each with explanations, definitions, examples, a table where it helps, and clinical / practical application.\n## Practical / class activity\n## Summary of key points\n## Revision questions (with brief answers)\n## References\n\nTutor's instructions: Use local examples\n\nREFERENCE EXCERPTS (cite as [Source: S#]):\n\n--- S1: Rang ---\nClearance is...\n\n--- S2: Untitled ---\n<15000 x><15000 x>",
+  "notesPlain": "Course unit: U\nTopic: T\nContact hours for this topic: 2 (unit hours 1–2)\n\n\n\n\n\nWrite full lecture notes (about 1800–2800 words) in Markdown for this topic, organised by contact hours:\n# T\n## Learning objectives\n## Introduction\nThen one '## Contact hour N: <focus>' section per contact hour (or '## Contact hours N–M: <focus>' for a 2-hour session), numbered with the unit hour numbers above, each with explanations, definitions, examples, a table where it helps, and clinical / practical application.\n## Practical / class activity\n## Summary of key points\n## Revision questions (with brief answers)\n## References",
+  "assessment": "Course unit: PHA 112 Pharmacology I\nProgramme: Diploma\nYear of study: 1\nWrite an end-of-semester examination paper. Difficulty: mixed.\nDuration: 3 hours\nTotal marks: 45\nTopics to test (spread questions across them in proportion to their contact hours):\n- Pharmacokinetics (7.5 h) — objectives: Explain ADME; Calculate clearance\n- T2\nRequired sections:\n- Section A: 20 mcq question(s), 1 mark(s) each\n- Section B: 4 essay question(s), 12.5 mark(s) each, candidates answer any 2. Answer any two.\nFollow this reference style: Formal\nTutor's instructions: Avoid doses\nReturn JSON: {\"title\": \"\", \"instructions\": \"rubric for candidates\", \"duration\": \"\", \"sections\": [{\"title\": \"\", \"type\": \"\", \"instructions\": \"\", \"choose\": 0, \"questions\": [{\"type\": \"mcq|true_false|short|structured|essay|case|fill|matching|calculation|practical\", \"prompt\": \"\", \"options\": [\"for mcq only\"], \"answer_index\": 0, \"answer\": \"short correct answer\", \"marks\": 0, \"topic\": \"\", \"difficulty\": \"easy|moderate|hard\", \"outcome\": \"objective assessed\", \"marking_points\": [{\"point\": \"\", \"marks\": 0}], \"solution\": \"worked model answer\"}]}]}\nEvery question needs its marking scheme (marking_points summing to its marks) and a model answer in solution. Write exactly the number of questions requested per section.\nREFERENCE EXCERPTS (cite as [Source: S#]):\n\n--- S1: Rang ---\nClearance is...\n\n--- S2: Untitled ---\n<15000 x>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "questions": "Course unit: PHA 112 Pharmacology I\nYear of study: 1\nTopic: Pharmacokinetics\nObjectives: Explain ADME; Calculate clearance\nSubtopics: Absorption; Excretion\nWrite 10 question-bank questions of these types: mcq, short. Difficulty: hard. Cover different objectives and subtopics.\nReturn JSON: {\"questions\": [{\"type\": \"mcq|true_false|short|structured|essay|case|fill|matching|calculation|practical\", \"prompt\": \"\", \"options\": [\"for mcq only\"], \"answer_index\": 0, \"answer\": \"short correct answer\", \"marks\": 0, \"topic\": \"\", \"difficulty\": \"easy|moderate|hard\", \"outcome\": \"objective assessed\", \"marking_points\": [{\"point\": \"\", \"marks\": 0}], \"solution\": \"worked model answer\"}]}\nEach question needs a full worked solution and a marking scheme.\nREFERENCE EXCERPTS (cite as [Source: S#]):\n\n--- S1: Rang ---\nClearance is...\n\n--- S2: Untitled ---\n<15000 x>",
+  "slides": "Turn these lecture notes into a presentation of at most 16 slides.\nFormat: '# <deck title>' once, then for each slide '## <slide title>', 3–6 short bullet points ('- '), and a line 'Notes: <speaker notes>'. Keep [Source: S#] tags on the bullets they belong to. Start with a title/objectives slide and end with a summary slide.\nDeck title: Deck\n\nNOTES:\n# N",
+  "examFormat": "This is a reference examination paper. Describe its format so new papers can follow it, as JSON:\n{\"name\": \"\", \"duration\": \"\", \"instructions\": \"the rubric / instructions to candidates\", \"style_notes\": \"how questions are worded, verbs used, level, how marks are shown\", \"sections\": [{\"title\": \"Section A\", \"type\": \"mcq|true_false|short|structured|essay|case|fill|matching|calculation|practical\", \"count\": 0, \"marks_each\": 0, \"choose\": 0, \"instructions\": \"\"}]}\nchoose = how many questions candidates must answer when they choose (0 = all).\n\nPAPER:\nSECTION A answer all questions"
+ },
+ "normalised": {
+  "unit": [
+   {
+    "topics": [
+     {
+      "title": "A",
+      "hours": "10 h",
+      "objectives": "1. One\n2. Two"
+     },
+     "B",
+     {
+      "title": "C"
+     },
+     {
+      "hours": 3
+     }
+    ],
+    "aims": [
+     "- x"
+    ]
+   },
+   {
+    "overview": "",
+    "aims": [
+     "x"
+    ],
+    "learning_outcomes": [],
+    "topics": [
+     {
+      "title": "A",
+      "hours": 10.0,
+      "objectives": [
+       "One",
+       "Two"
+      ],
+      "subtopics": [],
+      "practicals": ""
+     },
+     {
+      "title": "B",
+      "hours": 10.0,
+      "objectives": [],
+      "subtopics": [],
+      "practicals": ""
+     },
+     {
+      "title": "C",
+      "hours": 10.0,
+      "objectives": [],
+      "subtopics": [],
+      "practicals": ""
+     }
+    ],
+    "teaching_methods": [],
+    "assessment": "",
+    "references": [],
+    "hours_estimated": true
+   }
+  ],
+  "outline": [
+   {
+    "programme": {
+     "title": "Diploma in Pharmacy",
+     "duration_years": "3 years"
+    },
+    "units": [
+     {
+      "code": "PHA 111",
+      "title": "Pharmaceutics I",
+      "year": "1",
+      "semester": 1,
+      "lecture_hours": "45",
+      "practical_hours": 30
+     },
+     {
+      "code": "PHA 111",
+      "title": "Duplicate"
+     },
+     {
+      "title": ""
+     },
+     {
+      "code": "PHA 211",
+      "title": "Pharmacology II",
+      "year": 2,
+      "total_hours": "60 hours"
+     },
+     "nonsense"
+    ]
+   },
+   {
+    "programme": {
+     "title": "Diploma in Pharmacy",
+     "institution": "",
+     "award_level": "",
+     "duration_years": 3,
+     "total_hours": 135.0,
+     "overview": "",
+     "entry_requirements": "",
+     "assessment_policy": ""
+    },
+    "classes": [
+     {
+      "name": "Diploma in Pharmacy — Year 1",
+      "year": 1
+     },
+     {
+      "name": "Diploma in Pharmacy — Year 2",
+      "year": 2
+     },
+     {
+      "name": "Diploma in Pharmacy — Year 3",
+      "year": 3
+     }
+    ],
+    "units": [
+     {
+      "code": "PHA 111",
+      "title": "Pharmaceutics I",
+      "year": 1,
+      "semester": 1,
+      "credit_units": 0,
+      "lecture_hours": 45.0,
+      "tutorial_hours": 0,
+      "practical_hours": 30.0,
+      "clinical_hours": 0,
+      "total_hours": 75.0,
+      "start_marker": ""
+     },
+     {
+      "code": "PHA 211",
+      "title": "Pharmacology II",
+      "year": 2,
+      "semester": 1,
+      "credit_units": 0,
+      "lecture_hours": 0,
+      "tutorial_hours": 0,
+      "practical_hours": 0,
+      "clinical_hours": 0,
+      "total_hours": 60.0,
+      "start_marker": ""
+     }
+    ]
+   }
+  ],
+  "paper": [
+   {
+    "title": "T",
+    "sections": [
+     {
+      "type": "Multiple choice",
+      "questions": [
+       {
+        "prompt": "Q1",
+        "options": [
+         "a",
+         "b"
+        ],
+        "answer": "B",
+        "marks": 1
+       },
+       {
+        "prompt": ""
+       }
+      ]
+     },
+     {
+      "title": "E",
+      "type": "long essay",
+      "choose": 1,
+      "questions": [
+       {
+        "prompt": "Q2",
+        "marks": 20,
+        "marking_points": [
+         "p",
+         {
+          "point": "q",
+          "marks": "3"
+         }
+        ]
+       },
+       {
+        "prompt": "Q3",
+        "marks": 10
+       }
+      ]
+     },
+     {
+      "title": "empty",
+      "questions": []
+     }
+    ]
+   },
+   {
+    "title": "T",
+    "instructions": "",
+    "duration": "",
+    "total_marks": 21.0,
+    "sections": [
+     {
+      "title": "Section A",
+      "type": "mcq",
+      "instructions": "",
+      "choose": 0,
+      "questions": [
+       {
+        "type": "mcq",
+        "prompt": "Q1",
+        "options": [
+         "a",
+         "b"
+        ],
+        "answer_index": 1,
+        "answer": "B. b",
+        "solution": "",
+        "marking_points": [],
+        "marks": 1.0,
+        "topic": "",
+        "difficulty": "moderate",
+        "outcome": ""
+       }
+      ]
+     },
+     {
+      "title": "E",
+      "type": "essay",
+      "instructions": "",
+      "choose": 1,
+      "questions": [
+       {
+        "type": "essay",
+        "prompt": "Q2",
+        "options": [],
+        "answer_index": null,
+        "answer": "",
+        "solution": "",
+        "marking_points": [
+         {
+          "point": "p",
+          "marks": 1.0
+         },
+         {
+          "point": "q",
+          "marks": 3.0
+         }
+        ],
+        "marks": 20.0,
+        "topic": "",
+        "difficulty": "moderate",
+        "outcome": ""
+       },
+       {
+        "type": "essay",
+        "prompt": "Q3",
+        "options": [],
+        "answer_index": null,
+        "answer": "",
+        "solution": "",
+        "marking_points": [],
+        "marks": 10.0,
+        "topic": "",
+        "difficulty": "moderate",
+        "outcome": ""
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "format": [
+   {
+    "sections": [
+     {
+      "type": "SAQ",
+      "count": "5 questions",
+      "marks_each": 4,
+      "choose": 9
+     },
+     {
+      "count": 0
+     }
+    ]
+   },
+   {
+    "name": "Reference exam format",
+    "duration": "",
+    "instructions": "",
+    "style_notes": "",
+    "sections": [
+     {
+      "title": "Section A",
+      "type": "short",
+      "count": 5,
+      "marks_each": 4.0,
+      "choose": 5,
+      "instructions": ""
+     }
+    ]
+   }
+  ]
+ }
+}

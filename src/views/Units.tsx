@@ -185,7 +185,7 @@ function UnitPage({ id }: { id: string }) {
   if (!unit)
     return (
       <Page title="Course unit not found" back={{ to: '/units', label: 'Course units' }}>
-        <Empty title="This unit was deleted or has not synced to this device yet." />
+        <Empty title="This unit was deleted, or is not on this device." />
       </Page>
     );
   const programme = ws.programmes.find((p) => p.id === unit.programmeId);

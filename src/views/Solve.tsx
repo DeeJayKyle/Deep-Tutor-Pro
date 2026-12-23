@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrainCircuit, Camera, Copy, FileText, ImagePlus, Loader2, MessageSquarePlus, Mic, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
-import { api, type SourceText } from '../lib/api';
+import type { SourceText } from '../lib/ai/types';
 import { ai, isConnectionLoss, requireAi } from '../lib/ai/router';
 import { ACCEPT, imageToDataUrl, isImage } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';

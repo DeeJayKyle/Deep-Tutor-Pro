@@ -35,6 +35,8 @@ import { UnitTree } from './ui/UnitTree';
 import { useTheme } from './ui/theme';
 import { getPrefs, setPrefs, usePrefs } from './lib/prefs';
 import './state/curriculumJobs';
+import './state/autopilot';
+import { DropAnywhere } from './ui/Autopilot';
 import { cancelJob, dismissJob, restoreJobs, resumeJob, resumeJobs, useJobs } from './state/jobs';
 
 const HomeView = lazy(() => import('./views/Home'));
@@ -114,7 +116,7 @@ function JobsTray() {
         {running.length ? `${running.length} AI task${running.length > 1 ? 's' : ''} running` : jobs.some((j) => j.status === 'paused') ? 'AI tasks paused' : 'AI tasks finished'}
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-80 rounded-xl border border-line bg-panel p-3 shadow-2xl">
+        <div className="absolute right-0 z-40 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-line bg-panel p-3 shadow-2xl">
           {jobs.map((j) => (
             <div key={j.id} className="mb-3 last:mb-0">
               <div className="flex items-center justify-between gap-2 text-sm">
@@ -304,6 +306,7 @@ function Shell() {
         </aside>
       )}
       <CommandPalette />
+      <DropAnywhere />
     </div>
   );
 }

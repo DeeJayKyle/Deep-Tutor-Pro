@@ -69,7 +69,7 @@ test('curriculum import reads the PDF on the device and builds classes, units an
   // Per-unit details run in the background, with each unit's own section of the document.
   await expect(page.getByText('3 topics').first()).toBeVisible({ timeout: 30_000 });
   const findCall = () => server.calls.find((c) => c.task === 'unit' && c.prompt.startsWith('Course unit: CP 211 Dispensing Practice'));
-  await expect.poll(() => !!findCall()).toBe(true); // units are read two at a time
+  await expect.poll(() => !!findCall()).toBe(true); // several units are read at a time
   const unitCall = findCall();
   expect(unitCall?.prompt).toContain('Labelling and counselling');
 
@@ -96,6 +96,40 @@ test('library reads Word documents and scanned pages (OCR) offline', async ({ pa
   await page.getByRole('button', { name: 'Close', exact: true }).first().click();
   await page.getByRole('link', { name: 'scanned-page.pdf' }).click();
   await expect(page.getByLabel(/Extracted text/)).toHaveValue(/vaccines/i);
+});
+
+test('Autopilot: documents dropped on any screen are read, sorted and organised', async ({ page }) => {
+  test.setTimeout(90_000);
+  const server = await installFakeGemini(page);
+  const errors = collectErrors(page);
+  await page.goto('/#/bank');
+  await expect(page.getByRole('heading', { name: 'Question bank', exact: true })).toBeVisible();
+  const names = ['curriculum.pdf', 'past-paper.pdf', 'pharmacokinetics-chapter.docx', 'scanned-page.pdf'];
+  const data = await page.evaluateHandle((files) => {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name));
+    return dt;
+  }, names.map((name) => ({ name, data: readFileSync(fixture(name)).toString('base64') })));
+  await page.dispatchEvent('main', 'dragenter', { dataTransfer: data });
+  await expect(page.getByText('Drop for Autopilot')).toBeVisible();
+  await page.dispatchEvent('main', 'drop', { dataTransfer: data });
+
+  await expect(page.getByRole('heading', { name: /Autopilot finished/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/Certificate in Pharmacy: 3 course units/)).toBeVisible();
+  await expect(page.getByText(/Exam format saved/)).toBeVisible();
+  // The scan was read by the built-in reader, not the reserve.
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('/vendor/tesseract/')))).toBe(false);
+
+  // One tap goes on to draft notes for every topic.
+  await page.getByRole('button', { name: /Write draft notes for 8 topics/ }).click();
+  await page.getByRole('button', { name: 'Write notes', exact: true }).click();
+  await expect.poll(() => server.calls.filter((c) => c.task === 'notes').length, { timeout: 30_000 }).toBe(8);
+
+  // Undo keeps the programme that now has notes, and says so.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByText(/Undone, except Certificate in Pharmacy/)).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('lecture notes are generated per topic, edited, and exported to Word, PDF and PowerPoint', async ({ page }) => {

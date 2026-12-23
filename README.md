@@ -8,9 +8,10 @@ Windows · Android · Web — works offline, no account needed.
 
 | Area | Features |
 | --- | --- |
+| **Autopilot** | Drop documents on any screen, or add them on Home. They are read several at a time, sorted, and linked to the units they are about. A curriculum becomes a programme with classes, units, topics and contact hours; a past paper becomes a reusable exam format. Each document shows what became of it and what to check. One tap then writes draft notes for every topic. **Undo** takes back what a run added. |
 | **Curriculum** | Upload a curriculum (PDF, scanned PDF, Word, PowerPoint, photos). AI analysis finds the programme, years, semesters, course units, credits and contact hours; you review and edit before anything is created. A class is made for each year of study. Each unit’s topics, contact hours and learning objectives are extracted in the background. |
 | **Classes & units** | Fully editable outlines: topics with contact-hour numbering (Hours 1–6, 7–21…), objectives, subtopics, practicals, aims, outcomes, teaching methods, references. |
-| **Reference library** | Textbooks, guidelines, past papers, slides and photos. Text is read on the device: PDF text layer, OCR for scanned pages and images, Word, PowerPoint, Excel, OpenDocument, HTML, RTF. Full-text search across every page, offline. Link references to units. |
+| **Reference library** | Textbooks, guidelines, past papers, slides and photos. Text is read on the device: PDF text layer, OCR for scanned pages and photos (several pages at once; pages that were hard to read are named), Word, PowerPoint, Excel, OpenDocument, HTML, RTF. Full-text search across every page, offline. Link references to units. |
 | **Lecture notes** | Generated per topic, organised by contact hours and grounded in the unit’s references (`[Source: S#]` tags). Rest the pointer on a source tag to see the passage behind it; statements without a source are listed. Edit side by side, revise with AI (with undo), then approve: approved notes are locked. Export to **Word, PDF, PowerPoint**, or an AI-condensed slide deck. |
 | **Exams & coursework** | Exams, CATs, assignments, quizzes, practicals. Choose the topics and the format — standard (MCQ + short answer + long essay), CAT, assignment, or your own sections — or upload a reference exam and copy its format and style. Every question has a marking scheme and model answer. Marks, answers and marking schemes are checked against each other. Drag questions in from the bank. **Versions A & B** shuffles the multiple-choice questions into two papers with matching marking schemes. Export the paper and the marking scheme to Word or PDF. |
 | **Question bank** | Questions with worked solutions per unit and topic: AI-generated, collected from papers, or your own. Build papers from the bank; export with or without answers. |
@@ -40,6 +41,13 @@ The app uses **Google Gemini only** and calls it directly. Release builds have a
 To try AI in development, put `VITE_GEMINI_API_KEY=…` in `.env.local` (ignored by git), or enter a key in Settings.
 
 Up to version 2.3 the app had accounts on a DeepTutor server. **Settings › Backup & data** can still bring that cloud copy to the device.
+
+
+### Models on the device
+
+Scans and photos are read without a connection by three PaddleOCR models (PP-OCRv6) that share each page: one finds the lines, a quick one reads them, and a careful one reads again the lines the quick one was not sure of. Order: Android uses ML Kit first and these models second; Windows uses these models first and Windows' own OCR second; Tesseract is the last reserve. The web app fetches the models (about 42 MB with their engine) in the background after the first visit.
+
+Measured on a 4-core computer with a 12-page scanned PDF (three pages each: clean, small print, poor scan, dark photo): 16 s instead of 50 s with version 2.3's Tesseract. Wrong words: clean and small print about 1% (mostly spacing), poor scans 1.6% and photos 2.7%, where Tesseract could not read them (90% or more wrong). A single wrong character can still change a dose, so check figures in text that came from a scan.
 
 ## Keyboard and mouse
 
@@ -90,12 +98,12 @@ npm run test:e2e     # Playwright, desktop + phone (set PW_CHROMIUM to use a pre
 python3 scripts/check_workspace_hygiene.py
 ```
 
-- `src/workers/engine.worker.ts` — SQLite (`@sqlite.org/sqlite-wasm` on OPFS), full-text search (FTS5), and the slow work: reading documents, OCR, exports, checksums. `src/lib/engine/` holds its typed messages, tables and client. Two copies run: one owns the database, one does the slow tasks.
+- `src/workers/engine.worker.ts` — SQLite (`@sqlite.org/sqlite-wasm` on OPFS), full-text search (FTS5), and the slow work: reading documents, OCR, exports, checksums. `src/lib/engine/` holds its typed messages, tables and client. Two copies run: one owns the database, one does the slow tasks. `page.worker.ts` reads scanned pages, one copy per processor core less one.
 - `src/lib/` — engines: data model, grading (marks as whole hundredths), checked AI answers (`schemas.ts`), Gemini (`ai/`: tasks in `router.ts`, requests and model choice in `gemini.ts`, `prompts.ts`), OCR (`ocr/`), merging, curriculum, papers, exam versions, marks sheet, exporters.
-- `src/state/` — workspace store (autosave), router, resumable AI jobs.
+- `src/state/` — workspace store (autosave), router, resumable AI jobs (`jobs.ts`), Autopilot (`autopilot.ts`).
 - `src/views/`, `src/ui/` — screens and components; themes in `src/ui/theme/`.
 - `e2e/` — end-to-end tests with a fake Gemini and real PDF/Word fixtures (`scripts/make_fixtures.py`, `scripts/make_docx_fixture.mjs`).
-- `packaging/windows` (Electron, `app://tutor-pro`; Windows' own OCR through `ocr.cjs`), `packaging/android` (Capacitor; ML Kit OCR). The web app, and both when that fails, use Tesseract.
+- `packaging/windows` (Electron, `app://tutor-pro`; Windows' own OCR through `ocr.cjs`), `packaging/android` (Capacitor; ML Kit OCR).
 
 The first start after an update from version 2.2 or earlier copies the IndexedDB workspace into SQLite and checks it before using it; the old copy is left in place. Where a browser has no OPFS, the app keeps using IndexedDB. The workspace is open in one tab at a time; another tab offers to take over.
 - `.github/workflows/ci.yml` (checks) and `release.yml` (Windows installer, Android APK, web zip, GitHub release).

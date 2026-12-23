@@ -33,17 +33,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Both SIMD builds: which one is used depends on the browser.
-const OCR = ['worker.min.js', 'tesseract-core-relaxedsimd-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js', 'eng.traineddata.gz'];
+// The page reader and its models; Tesseract, the reserve, is fetched when it is needed.
+const OCR = ['find.onnx', 'quick.onnx', 'quick.json', 'careful.onnx', 'careful.json'].map((name) => `vendor/paddle-v6/${name}`);
 self.addEventListener('message', (event) => {
   if (event.data !== 'fetch-ocr') return;
   event.waitUntil(
     (async () => {
       const cache = await caches.open(RUNTIME);
-      for (const name of OCR) {
-        const url = `vendor/tesseract/${name}`;
+      const { later = [] } = await fetch('precache.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+      for (const url of [...later, ...OCR]) {
         if (!(await caches.match(url, SAVED))) await cache.add(url).catch(() => undefined);
       }
+      // Engine files of earlier versions.
+      if (later.length)
+        for (const { url } of await cache.keys()) if (url.includes('/ort-wasm') && !later.some((f) => url.endsWith(f))) await cache.delete(url);
     })(),
   );
 });

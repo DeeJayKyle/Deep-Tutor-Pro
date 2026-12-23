@@ -78,7 +78,7 @@ export interface EngineMethods {
   jobsList: { args: null; result: QueuedJob[] };
   jobPut: { args: { job: QueuedJob }; result: null };
   jobDelete: { args: { id: string }; result: null };
-  extract: { args: { file: File; baseUrl: string; nativeOcr: boolean }; result: Extracted };
+  extract: { args: { file: File; baseUrl: string; nativeOcr: boolean; nativeFirst: boolean }; result: Extracted };
   export: { args: { job: ExportJob }; result: Blob };
   backup: { args: { workspace: Workspace; version: string }; result: Blob };
   readBackup: { args: { file: Blob }; result: unknown };
@@ -89,6 +89,10 @@ export interface EngineRequest<M extends EngineMethod = EngineMethod> {
   id: number;
   method: M;
   args: EngineMethods[M]['args'];
+}
+/** The app no longer wants the answer to request `cancel`. */
+export interface CancelRequest {
+  cancel: number;
 }
 /** The app's answer to an `ocr` question from the engine. */
 export interface HostReply {

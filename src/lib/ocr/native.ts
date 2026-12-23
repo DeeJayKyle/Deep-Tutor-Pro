@@ -5,6 +5,8 @@ import { isNativeApp } from '../exportFormats';
 
 export interface NativeOcr {
   name: string;
+  /** Quicker than the built-in reader, so it goes first. */
+  first: boolean;
   read: (image: Blob) => Promise<string>;
 }
 
@@ -32,6 +34,7 @@ export function nativeOcr(): NativeOcr | null {
   if (isNativeApp() && cap?.isPluginAvailable?.('Ocr')) {
     return {
       name: 'Android ML Kit',
+      first: true,
       read: async (image) => {
         // Wrapped in an object: a Capacitor plugin answers to any name, "then" included.
         plugin ??= import('@capacitor/core').then((m) => ({ ocr: m.registerPlugin<AndroidOcr>('Ocr') }));
@@ -41,6 +44,6 @@ export function nativeOcr(): NativeOcr | null {
   }
   const desktop = (globalThis as { dtpDesktop?: DesktopBridge }).dtpDesktop;
   const ocr = desktop?.ocr;
-  if (ocr) return { name: 'Windows OCR', read: async (image) => ocr(await image.arrayBuffer()) };
+  if (ocr) return { name: 'Windows OCR', first: false, read: async (image) => ocr(await image.arrayBuffer()) };
   return null;
 }

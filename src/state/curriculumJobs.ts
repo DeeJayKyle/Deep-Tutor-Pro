@@ -1,9 +1,9 @@
-import type { Unit } from '../lib/model';
+import type { Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
-import { applyUnitDetail, findUnitStart, hourRanges } from '../lib/curriculum';
+import { applyUnitDetail, findUnitStart, hourRanges, sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
-import { defineJob, startJob } from './jobs';
+import { defineJob, startJob, type JobContext } from './jobs';
 import { store, update } from './store';
 
 /** The part of the programme's curriculum text that describes one unit. */
@@ -22,7 +22,7 @@ interface AnalysePayload {
   programmeId: string;
 }
 
-defineJob<AnalysePayload>('analyse-units', 2, async ({ programmeId }, unitId, ctx) => {
+defineJob<AnalysePayload>('analyse-units', 4, async ({ programmeId }, unitId, ctx) => {
   const ws = store.get();
   const programme = ws.programmes.find((p) => p.id === programmeId);
   const source = ws.references.find((r) => r.id === programme?.sourceReferenceId);
@@ -53,7 +53,9 @@ interface NotesPayload {
   instructions?: string;
 }
 
-defineJob<NotesPayload>('unit-notes', 2, async ({ unitId, referenceIds, instructions }, topicId, ctx) => {
+defineJob<NotesPayload>('unit-notes', 4, writeNote);
+
+async function writeNote({ unitId, referenceIds, instructions }: NotesPayload, topicId: string, ctx: JobContext): Promise<void> {
   const ws = store.get();
   const unit = ws.units.find((u) => u.id === unitId);
   const topic = unit?.topics.find((t) => t.id === topicId);
@@ -94,7 +96,30 @@ defineJob<NotesPayload>('unit-notes', 2, async ({ unitId, referenceIds, instruct
     return { ...w, notes: existing ? w.notes.map((n) => (n.id === existing.id ? { ...n, ...note } : n)) : [...w.notes, note] };
   });
   ctx.advance(`Finished “${topic.title}”`);
+}
+
+// Items are unit/topic: every topic of a programme that has no note yet.
+defineJob<null>('programme-notes', 4, async (_payload, item, ctx) => {
+  const [unitId, topicId] = item.split('/');
+  if (store.get().notes.some((n) => n.unitId === unitId && n.topicId === topicId)) return;
+  await writeNote({ unitId }, topicId, ctx);
 });
+
+/** Topics of a programme without lecture notes. */
+export const topicsToWrite = (ws: Workspace, programmeId: string): string[] => {
+  const covered = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
+  return sortUnits(ws.units.filter((u) => u.programmeId === programmeId))
+    .flatMap((u) => u.topics.map((t) => `${u.id}/${t.id}`))
+    .filter((x) => !covered.has(x));
+};
+
+/** Draft notes for every topic of a programme that has none. */
+export async function writeProgrammeNotes(programmeId: string) {
+  await requireAi();
+  const ws = store.get();
+  const title = ws.programmes.find((p) => p.id === programmeId)?.title ?? 'the programme';
+  return startJob({ id: `notes-all-${programmeId}`, kind: 'programme-notes', label: `Writing notes for ${title}`, link: `/programmes/${programmeId}`, payload: null, items: topicsToWrite(ws, programmeId) });
+}
 
 /** Write lecture notes for topics of a unit, organised by contact hours. */
 export async function generateUnitNotes(unitId: string, topicIds: string[], opts: { referenceIds?: string[]; instructions?: string } = {}) {

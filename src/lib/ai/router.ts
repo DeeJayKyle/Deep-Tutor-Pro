@@ -94,8 +94,8 @@ export const ai = {
     return { ...parseAi(MarkdownSchema, { markdown: unfence(text) }, 'the slides'), model };
   },
 
-  examFormat: async (text: string) => {
-    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.examFormatPrompt(text) });
+  examFormat: async (text: string, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.EXAMINER_SYSTEM, text: prompts.examFormatPrompt(text), signal });
     const format = normaliseFormat(data);
     if (!format.sections.length) throw new Error('No question sections were recognised in this paper.');
     return { ...parseAi(ExamFormatSchema, format, 'the exam format'), model };

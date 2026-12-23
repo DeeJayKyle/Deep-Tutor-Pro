@@ -4,7 +4,7 @@ import type { Reference, ReferenceCategory } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
 import { Snippet } from '../ui/previews';
-import { ACCEPT } from '../lib/extract';
+import { ACCEPT, eachOf } from '../lib/extract';
 import { sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { patch, remove, useWorkspace } from '../state/store';
@@ -18,6 +18,7 @@ interface Job {
   message: string;
   fraction: number;
   error?: string;
+  note?: string;
   done?: boolean;
 }
 
@@ -27,16 +28,16 @@ export function useUploader(defaults: { category?: ReferenceCategory; unitIds?: 
   const upload = async (files: File[]): Promise<Reference[]> => {
     const added: Reference[] = [];
     setJobs(files.map((f) => ({ name: f.name, message: 'Waiting…', fraction: 0 })));
-    for (const [i, file] of files.entries()) {
+    await eachOf(files, 3, async (file, i) => {
       const set = (j: Partial<Job>) => setJobs((all) => all.map((x, k) => (k === i ? { ...x, ...j } : x)));
       try {
-        const ref = await addReference(file, { ...defaults, onProgress: (message, fraction) => set({ message, fraction: fraction ?? 0 }) });
+        const ref = await addReference(file, { ...defaults, onProgress: (message, fraction) => set({ message, fraction: fraction ?? 0 }), onNote: (note) => set({ note }) });
         added.push(ref);
         set({ message: `Added — ${ref.text.length.toLocaleString()} characters${ref.ocrPages ? `, ${ref.ocrPages} page(s) read by OCR` : ''}`, fraction: 1, done: true });
       } catch (err) {
         set({ error: (err as Error).message, done: true });
       }
-    }
+    });
     if (added.length) toast(`${added.length} document${added.length === 1 ? '' : 's'} added to the library`);
     return added;
   };
@@ -50,6 +51,7 @@ export function useUploader(defaults: { category?: ReferenceCategory; unitIds?: 
             {j.done && !j.error && <span className="text-good">Done</span>}
           </div>
           {j.error ? <div className="text-xs text-bad">{j.error}</div> : <Progress value={j.fraction} label={j.message} />}
+          {j.note && <div className="text-xs text-warn">{j.note}</div>}
         </div>
       ))}
       {!busy && (

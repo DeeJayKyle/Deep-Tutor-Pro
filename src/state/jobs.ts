@@ -44,8 +44,10 @@ export function useJobs(): Job[] {
 }
 
 export const allJobs = () => jobs;
-/** True while any background AI task is still working (do not reload then). */
-export const anyRunning = () => jobs.some((j) => j.status === 'running');
+/** Work outside the job queue that a reload would lose, such as documents being read. */
+export const otherWork = new Set<string>();
+/** True while any background task is still working (do not reload then). */
+export const anyRunning = () => otherWork.size > 0 || jobs.some((j) => j.status === 'running');
 export const isRunning = (id: string) => jobs.some((j) => j.id === id && j.status === 'running');
 
 export interface JobContext {
@@ -62,6 +64,26 @@ export function defineJob<P>(kind: string, concurrency: number, work: (payload: 
 }
 
 const queued = new Map<string, QueuedJob>();
+/** Puts more hands on a running job when items join it. */
+const hire = new Map<string, () => void>();
+
+// All jobs together do at most this many items at once: the free AI requests
+// are also limited per minute.
+const AT_ONCE = 6;
+let busy = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(work: () => Promise<T>): Promise<T> {
+  if (busy >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  else busy += 1;
+  try {
+    return await work();
+  } finally {
+    // The next in line takes over this place.
+    const next = waiting.shift();
+    if (next) next();
+    else busy -= 1;
+  }
+}
 
 /** Start a job over `items`; resolves when it finishes, is stopped, or pauses (see waitFor). */
 export async function startJob<P>(opts: { id: string; kind: string; label: string; link?: string; payload: P; items: string[] }): Promise<Job> {
@@ -75,6 +97,7 @@ export async function startJob<P>(opts: { id: string; kind: string; label: strin
       q.items.push(...extra);
       q.pending.push(...extra);
       existing.total += extra.length;
+      hire.get(opts.id)?.();
       await store(q);
       emit();
     }
@@ -88,7 +111,7 @@ export async function startJob<P>(opts: { id: string; kind: string; label: strin
 }
 
 /** Why the whole job has to wait, rather than this one item having failed; null when it is the item. */
-function waitFor(err: unknown): { message: string; retry: boolean; slow?: boolean } | null {
+export function waitFor(err: unknown): { message: string; retry: boolean; slow?: boolean } | null {
   if (isConnectionLoss(err)) return { message: 'Waiting for the connection; continues by itself', retry: true };
   if (isDailyLimit(err)) return { message: 'Today’s free AI requests are used up; continues by itself', retry: true, slow: true };
   if (err instanceof ApiError && err.status === 503) return { message: 'Gemini is busy; continues by itself', retry: true };
@@ -134,7 +157,10 @@ function run(q: QueuedJob): Promise<Job> {
         },
       };
       try {
-        await kind.work(q.payload as never, item, ctx);
+        await slot(async () => {
+          if (!signal.aborted && !lost) await kind.work(q.payload as never, item, ctx);
+        });
+        if (signal.aborted || lost) return;
       } catch (err) {
         if (signal.aborted) return;
         const wait = waitFor(err);
@@ -152,7 +178,16 @@ function run(q: QueuedJob): Promise<Job> {
     }
   };
   return (async () => {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(kind.concurrency, q.pending.length)) }, worker));
+    const team = new Set<Promise<void>>();
+    const fill = () => {
+      while (team.size < kind.concurrency && !signal.aborted && !lost && q.pending.some((i) => !taken.has(i))) {
+        const one: Promise<void> = worker().finally(() => team.delete(one));
+        team.add(one);
+      }
+    };
+    hire.set(q.id, fill);
+    for (fill(); team.size; fill()) await Promise.race(team);
+    hire.delete(q.id);
     if (signal.aborted) {
       job.status = 'cancelled';
       job.message = 'Stopped';

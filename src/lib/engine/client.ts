@@ -1,4 +1,4 @@
-import type { EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply } from './protocol';
+import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply } from './protocol';
 
 // The app's side of the engine worker. Two copies of the worker run: "data"
 // owns the SQLite database; "tasks" reads PDFs, runs OCR and builds exports, so
@@ -8,6 +8,11 @@ type ProgressListener = (p: EngineProgress) => void;
 type OcrHandler = (image: Blob) => Promise<string>;
 type Lane = 'data' | 'tasks';
 
+interface TaskOptions {
+  onProgress?: ProgressListener;
+  ocr?: OcrHandler;
+  signal?: AbortSignal;
+}
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
@@ -36,7 +41,7 @@ class Engine {
 
   private receive(msg: EngineReply): void {
     if ('ocr' in msg) {
-      // Only one task that uses the device's OCR runs at a time (see runTask).
+      // Every task hands over the same device OCR.
       const handler = [...this.pending.values()].find((p) => p.ocr)?.ocr;
       const answer = (reply: HostReply) => this.worker.postMessage(reply);
       if (!handler) return answer({ hostId: msg.hostId, error: 'Device OCR is not available.' });
@@ -54,11 +59,17 @@ class Engine {
     else p.reject(new Error(msg.error));
   }
 
-  call<M extends EngineMethod>(method: M, args: EngineMethods[M]['args'], opts: { onProgress?: ProgressListener; ocr?: OcrHandler } = {}): Promise<EngineMethods[M]['result']> {
+  call<M extends EngineMethod>(method: M, args: EngineMethods[M]['args'], opts: TaskOptions = {}): Promise<EngineMethods[M]['result']> {
     if (this.dead) return Promise.reject(new EngineError(this.dead));
+    if (opts.signal?.aborted) return Promise.reject(opts.signal.reason);
     const id = this.next++;
     return new Promise<EngineMethods[M]['result']>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, ...opts });
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onProgress: opts.onProgress, ocr: opts.ocr });
+      opts.signal?.addEventListener('abort', () => {
+        if (!this.pending.delete(id)) return;
+        this.worker.postMessage({ cancel: id } satisfies CancelRequest);
+        reject(opts.signal!.reason as Error);
+      });
       const request: EngineRequest<M> = { id, method, args };
       try {
         this.worker.postMessage(request);
@@ -84,8 +95,6 @@ export function callData<M extends EngineMethod>(method: M, args: EngineMethods[
   return engine('data').call(method, args, { onProgress });
 }
 
-let ocrTask: Promise<unknown> = Promise.resolve();
-
 /**
  * Run heavy work off the main thread, or with `here` when workers are missing
  * (tests) or the worker cannot start.
@@ -94,14 +103,11 @@ export async function runTask<M extends EngineMethod>(
   method: M,
   args: EngineMethods[M]['args'],
   here: () => Promise<EngineMethods[M]['result']>,
-  opts: { onProgress?: ProgressListener; ocr?: OcrHandler } = {},
+  opts: TaskOptions = {},
 ): Promise<EngineMethods[M]['result']> {
   if (!workersAvailable()) return here();
-  if (opts.ocr) await ocrTask.catch(() => undefined);
-  const work = engine('tasks').call(method, args, opts);
-  if (opts.ocr) ocrTask = work;
   try {
-    return await work;
+    return await engine('tasks').call(method, args, opts);
   } catch (err) {
     if (err instanceof EngineError) return here();
     throw err;

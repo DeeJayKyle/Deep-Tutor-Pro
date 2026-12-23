@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import type { Database, SAHPoolUtil, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import type { EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OpenResult } from '../lib/engine/protocol';
+import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OpenResult } from '../lib/engine/protocol';
 import { deleteJob, kvDelete, kvGet, kvSet, listJobs, loadStored, prepareDatabase, putJob, saveDelta, searchChunks } from '../lib/engine/database';
 import { migrateEntries } from '../lib/engine/migrate';
 import { idbDelete, idbEntries, idbGet, idbSet, MIGRATED_KEY } from '../lib/idb';
@@ -12,7 +12,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 const LOCK = 'dtp-engine';
 
 type Report = (p: EngineProgress) => void;
-type Handlers = { [M in EngineMethod]: (args: EngineMethods[M]['args'], report: Report) => Promise<EngineMethods[M]['result']> | EngineMethods[M]['result'] };
+type Handlers = { [M in EngineMethod]: (args: EngineMethods[M]['args'], report: Report, signal: AbortSignal) => Promise<EngineMethods[M]['result']> | EngineMethods[M]['result'] };
 
 let db: Database | null = null;
 let pool: SAHPoolUtil | null = null;
@@ -125,10 +125,10 @@ const handlers: Handlers = {
   jobsList: () => listJobs(database()),
   jobPut: ({ job }) => (putJob(database(), job), null),
   jobDelete: ({ id }) => (deleteJob(database(), id), null),
-  extract: async ({ file, baseUrl, nativeOcr }, report) => {
+  extract: async ({ file, baseUrl, nativeOcr, nativeFirst }, report, signal) => {
     const { extractFile, setExtractEnvironment } = await import('../lib/extract');
-    setExtractEnvironment({ baseUrl, nativeOcr: nativeOcr ? hostOcr : undefined });
-    return extractFile(file, (message, fraction) => report({ phase: /recognis|Reading text/.test(message) ? 'ocr' : 'read', message, fraction }));
+    setExtractEnvironment({ baseUrl, nativeOcr: nativeOcr ? hostOcr : undefined, nativeFirst });
+    return extractFile(file, (message, fraction) => report({ phase: /recognis|Reading text/i.test(message) ? 'ocr' : 'read', message, fraction }), signal);
   },
   export: async ({ job }, report) => {
     report({ phase: 'export', message: `Building the ${job.format.toUpperCase()} file…` });
@@ -146,17 +146,24 @@ const handlers: Handlers = {
   },
 };
 
+const stops = new Map<number, AbortController>();
+
 async function answer<M extends EngineMethod>({ id, method, args }: EngineRequest<M>): Promise<void> {
+  const stop = new AbortController();
+  stops.set(id, stop);
   try {
-    const result = await handlers[method](args, (progress) => scope.postMessage({ id, progress } satisfies EngineReply));
+    const result = await handlers[method](args, (progress) => scope.postMessage({ id, progress } satisfies EngineReply), stop.signal);
     scope.postMessage({ id, ok: true, result } satisfies EngineReply);
   } catch (err) {
     scope.postMessage({ id, ok: false, error: text(err) } satisfies EngineReply);
+  } finally {
+    stops.delete(id);
   }
 }
 
-scope.onmessage = (e: MessageEvent<EngineRequest | HostReply>) => {
+scope.onmessage = (e: MessageEvent<EngineRequest | HostReply | CancelRequest>) => {
   const msg = e.data;
+  if ('cancel' in msg) return stops.get(msg.cancel)?.abort();
   if ('hostId' in msg) {
     const w = waiting.get(msg.hostId);
     waiting.delete(msg.hostId);

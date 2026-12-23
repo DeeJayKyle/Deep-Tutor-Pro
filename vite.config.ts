@@ -12,9 +12,12 @@ function precacheManifest(): Plugin {
     name: 'dtp-precache-manifest',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
+      const all = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
+      // Large and only needed to read scans: fetched after the app is up.
+      const later = all.filter((f) => /ort-wasm.*\.wasm$/.test(f));
+      const files = all.filter((f) => !later.includes(f));
       const version = createHash('sha256').update(files.sort().join('\n')).digest('hex').slice(0, 12);
-      this.emitFile({ type: 'asset', fileName: 'precache.json', source: JSON.stringify({ version, files: ['./', ...files] }) });
+      this.emitFile({ type: 'asset', fileName: 'precache.json', source: JSON.stringify({ version, files: ['./', ...files], later }) });
     },
   };
 }
@@ -25,7 +28,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), precacheManifest()],
   build: { chunkSizeWarningLimit: 1200 },
   worker: { format: 'es' }, // the engine worker loads its parts (SQLite, pdf.js, docx…) on demand
-  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
+  // Both find their .wasm file beside them.
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm', 'onnxruntime-web'] },
   server: {
     host: '0.0.0.0',
     port: 3000,

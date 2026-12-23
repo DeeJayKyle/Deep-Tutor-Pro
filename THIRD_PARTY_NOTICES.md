@@ -1,5 +1,11 @@
 # Third-party notices
 
+## On-device text recognition
+
+- **PP-OCRv6 models** (tiny and small) from [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), Apache-2.0, in the ONNX form published as `@arcships/light-ocr-model-ppocrv6-tiny` and `-small`. The licence and the model revisions ship with the app in `vendor/paddle-v6/`.
+- **[ONNX Runtime Web](https://github.com/microsoft/onnxruntime)**, MIT, Copyright (c) Microsoft Corporation.
+- **[Tesseract.js](https://github.com/naptha/tesseract.js)** and the Tesseract English model, Apache-2.0.
+
 ## CSSwitch
 
 - Project: [SuperJJ007/CSSwitch](https://github.com/SuperJJ007/CSSwitch)

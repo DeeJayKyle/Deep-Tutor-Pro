@@ -39,6 +39,24 @@ describe('job queue', () => {
     expect(await listQueuedJobs()).toEqual([]);
   });
 
+  it('puts more hands on a running job when items join it', async () => {
+    let now = 0;
+    let most = 0;
+    const open: (() => void)[] = [];
+    defineJob<null>('slow', 3, async () => {
+      most = Math.max(most, ++now);
+      await new Promise<void>((r) => open.push(r));
+      now -= 1;
+    });
+    const first = startJob({ id: 'join', kind: 'slow', label: 'join', payload: null, items: ['a'] });
+    await vi.waitFor(() => expect(open).toHaveLength(1));
+    void startJob({ id: 'join', kind: 'slow', label: 'join', payload: null, items: ['b', 'c', 'd'] });
+    await vi.waitFor(() => expect(open).toHaveLength(3));
+    for (let i = 0; i < 4; i += 1) await vi.waitFor(() => open[i]());
+    expect(await first).toMatchObject({ status: 'done', done: 4, total: 4 });
+    expect(most).toBe(3);
+  });
+
   it('continues after the app was closed', async () => {
     await saveQueuedJob({ id: 'a3', kind: 'test', label: 'a3', payload: { tag: 'a3' }, items: ['x', 'y'], pending: ['y'], status: 'running', errors: [], createdAt: '1', updatedAt: '1' });
     await restoreJobs();

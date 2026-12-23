@@ -8,6 +8,7 @@ import { sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
 import { A, Card, Empty, LinkButton, Page } from '../ui/kit';
+import { AutopilotCard } from '../ui/Autopilot';
 import { MeterList } from '../ui/Charts';
 import { formatDate, plural } from '../state/helpers';
 
@@ -81,6 +82,7 @@ export default function Home() {
 
   return (
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
+      <AutopilotCard />
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="lg:col-span-2" aria-labelledby="next-steps">
           <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">

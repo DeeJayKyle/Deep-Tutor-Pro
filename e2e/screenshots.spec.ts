@@ -28,6 +28,7 @@ const SCREENS: [string, string][] = [
   ['solve', '/solve/ch1'],
   ['research', '/research'],
   ['settings', '/settings?tab=grading'],
+  ['settings-ai', '/settings?tab=ai'],
 ];
 
 for (const theme of ['dark', 'light'] as const) {
@@ -38,7 +39,8 @@ for (const theme of ['dark', 'light'] as const) {
     for (const [name, path] of SCREENS) {
       await page.goto(`/#${path}`);
       await page.reload();
-      await page.waitForTimeout(700);
+      await page.getByRole('main').getByRole('heading', { level: 1 }).first().waitFor();
+      await page.waitForTimeout(500);
       await page.screenshot({ path: `${OUT}/${info.project.name}-${theme}-${name}.png`, fullPage: info.project.name === 'desktop' });
       const overflow = await page.evaluate(() => {
         const w = document.documentElement.clientWidth;

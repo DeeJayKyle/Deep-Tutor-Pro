@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { keySource, onKey } from '../lib/ai/key';
-import { usePrefs, type DevicePrefs } from '../lib/prefs';
+import { setPrefs, usePrefs, type DevicePrefs } from '../lib/prefs';
 import { hold, progress, setAutoAi, SHARED_DAILY, useHeld } from '../state/steward';
 import { useWorkspace } from '../state/store';
 import { A, Button, Card, Field, Progress, Select } from './kit';
@@ -13,6 +13,18 @@ export function AutoAiSelect() {
       <option value="all">Outlines, notes and questions</option>
       <option value="outlines">Course outlines only</option>
       <option value="off">Nothing until I ask</option>
+    </Select>
+  );
+}
+
+/** Where notes are kept up to date from. */
+export function FreshNotesSelect() {
+  const { freshNotes, autoAi } = usePrefs();
+  return (
+    <Select aria-label="Keep notes up to date" value={freshNotes} disabled={autoAi !== 'all'} onChange={(e) => setPrefs({ freshNotes: e.target.value as DevicePrefs['freshNotes'] })}>
+      <option value="web">From new references and new advances online</option>
+      <option value="library">From new references only</option>
+      <option value="off">Only when I ask</option>
     </Select>
   );
 }
@@ -40,7 +52,7 @@ export function StewardCard() {
           </Field>
         </div>
         <p className="min-w-0 flex-1 basis-64 text-xs text-muted">
-          Everything it writes is a draft for you to check. It never changes your own work.
+          Everything it writes is a draft for you to check. It never changes your own work: for notes you approved or edited, it proposes updates.
           {source === 'built-in' && autoAi === 'all' && !finished && (
             <>
               {' '}With the built-in key it writes up to {SHARED_DAILY} notes or question sets a day, because its free requests are shared. <A to="/settings" query={{ tab: 'ai' }}>Use your own free key</A> to go faster.

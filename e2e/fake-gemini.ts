@@ -4,13 +4,15 @@ import type { Page, Route } from '@playwright/test';
 // prompt and answers the way Gemini does. Document reading, OCR, grading,
 // storage and exports all run for real in the browser.
 
-type Task = 'outline' | 'unit' | 'suggest' | 'match' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve';
+type Task = 'outline' | 'unit' | 'suggest' | 'match' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve' | 'command' | 'revisePaper' | 'update' | 'advances' | 'books' | 'readPage';
 export interface FakeGemini {
   calls: { task: Task; model: string; key: string; prompt: string; web: boolean }[];
   /** Models that answer "used up for today". */
   usedUp: string[];
   /** Models that never reply. */
   silent: string[];
+  /** What the assistant decides to do for a request. */
+  actions?: object[];
   /** The curriculum describes the units but lists no topics. */
   noTopics?: boolean;
 }
@@ -70,6 +72,12 @@ const TASKS: [RegExp, Task][] = [
   [/^Required sections:/m, 'assessment'],
   [/question-bank questions of these types/, 'questions'],
   [/^Transcribe this voice note/, 'transcribe'],
+  [/^ACTIONS YOU CAN USE/, 'command'],
+  [/Change the assessment paper below as instructed/, 'revisePaper'],
+  [/^Bring the lecture notes/m, 'update'],
+  [/Search the web for advances/, 'advances'],
+  [/^These are the books a curriculum recommends/, 'books'],
+  [/^Copy every word on this page/, 'readPage'],
 ];
 
 function reply(task: Task, prompt: string): unknown {
@@ -108,6 +116,22 @@ function reply(task: Task, prompt: string): unknown {
       return { questions: Array.from({ length: Number(find(/^Write (\d+)/m)) }, (_, i) => q('short', `Bank question ${i + 1} on ${find(/^Topic: (.+)$/m)}`, 5)) };
     case 'transcribe':
       return 'What is pharmacodynamics?';
+    case 'command':
+      return { actions: [], reply: '' };
+    case 'revisePaper': {
+      const paper = JSON.parse(prompt.slice(prompt.indexOf('PAPER:') + 6)) as { sections: { questions: { prompt: string }[] }[] };
+      return { ...paper, sections: paper.sections.map((s) => ({ ...s, questions: s.questions.map((x) => ({ ...x, prompt: `Harder: ${x.prompt}` })) })) };
+    }
+    case 'update': {
+      const notes = prompt.slice(prompt.indexOf('NOTES:\n') + 7).split(/\n\n(?:FOUND ONLINE:|SOURCES|REFERENCE)/)[0];
+      return `CHANGES: Added what is new.\n\n${notes}\n\n## Recent advances\n- New dose advice, 2026.`;
+    }
+    case 'advances':
+      return 'NOTHING';
+    case 'books':
+      return { books: [{ entry: 1, title: 'Pharmaceutics', authors: ['Aulton'], year: 2018 }] };
+    case 'readPage':
+      return 'Handwritten: give 250 mg twice a day';
     case 'solve':
       return '**Final answer:** 116.7 mg per dose.';
   }
@@ -129,6 +153,7 @@ export async function installFakeGemini(page: Page): Promise<FakeGemini> {
     state.calls.push({ task, model, key, prompt, web: !!body.tools });
     if (state.silent.includes(model)) return;
     let answer = reply(task, prompt);
+    if (task === 'command' && state.actions) answer = { actions: state.actions, reply: 'Here is my plan.' };
     if (task === 'unit' && state.noTopics) answer = { ...(answer as object), topics: [] };
     const said = {
       candidates: [

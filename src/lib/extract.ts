@@ -28,6 +28,8 @@ interface Environment {
   nativeOcr?: ImageReader;
   /** Phones: the device's own OCR is far quicker there than the built-in reader. */
   nativeFirst?: boolean;
+  /** AI, for pages the device cannot read with certainty, or for all of them. */
+  expert?: { read: ImageReader; pages: 'hard' | 'all' };
 }
 let environment: Environment = { baseUrl: typeof document === 'undefined' ? '' : document.baseURI };
 /** Where the app's files are, and the device's OCR if it has one. Set by the engine worker, which cannot see the page. */
@@ -51,6 +53,7 @@ interface PageResult {
   text: string;
   /** 0 to 1; undefined when the engine does not say. */
   score?: number;
+  byAi?: boolean;
 }
 interface OcrEngine {
   /** Pages worth reading at the same time. */
@@ -125,18 +128,56 @@ function createOcrEngine(onProgress?: (p: number) => void): OcrEngine {
     tesseract ??= createTesseract(onProgress);
     return { text: await (await tesseract).read(await toImage(image)) };
   };
+  const byThisDevice = async (image: AnyCanvas | Blob): Promise<PageResult> => {
+    const [first, second] = environment.nativeFirst ? [byDevice, byPaddle] : [byPaddle, byDevice];
+    return (await first(image)) ?? (await second(image)) ?? byTesseract(image);
+  };
+  let expert = environment.expert;
   return {
     parallel: paddle ? readerPool().size + 1 : 1, // one page being drawn while the others are read
     read: async (image) => {
-      const [first, second] = environment.nativeFirst ? [byDevice, byPaddle] : [byPaddle, byDevice];
-      return (await first(image)) ?? (await second(image)) ?? byTesseract(image);
+      let own: PageResult | undefined;
+      let problem: unknown;
+      if (expert?.pages !== 'all') {
+        try {
+          own = await byThisDevice(image);
+        } catch (err) {
+          problem = err;
+        }
+        if (own && !isHard(own)) return own;
+      }
+      if (expert) {
+        const picture = await toImage(image);
+        // A drawn page with nothing on it is a very small picture.
+        if (!own?.text && !(image instanceof Blob) && picture.size < BLANK) return { text: '' };
+        try {
+          const text = (await expert.read(picture)).trim();
+          if (text) return { text, byAi: true, score: /\[illegible\]|\(\?\)/i.test(text) ? 0 : 1 };
+        } catch {
+          expert = undefined; // no key, no connection or no requests left: the device goes on alone
+        }
+      }
+      if (own) return own;
+      if (problem) throw problem;
+      return byThisDevice(image);
     },
     close: async () => (await tesseract?.catch(() => undefined))?.close(),
   };
 }
 
+const BLANK = 12_000;
+
+/** Read without certainty, or so that hardly any of it is words. */
+export function isHard({ text, score }: PageResult): boolean {
+  if (!text.trim()) return true;
+  if (score !== undefined) return score < UNSURE;
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const words = tokens.filter((t) => /^["'(]?[a-z]{2,20}[.,;:!?)"']*$/i.test(t) && /[aeiouy]/i.test(t) && !/[^aeiouy\W]{6}/i.test(t));
+  return tokens.length >= 8 && words.length < tokens.length * 0.45 && tokens.filter((t) => /^[\d.,%/()-]+$/.test(t)).length < tokens.length * 0.4; // a table of figures is no puzzle
+}
+
 /** OCR a photo or rendered page. */
-export async function ocrImage(image: Blob, onProgress?: Progress): Promise<{ text: string; score?: number }> {
+export async function ocrImage(image: Blob, onProgress?: Progress): Promise<PageResult> {
   onProgress?.('Reading text from the image…', 0);
   const engine = createOcrEngine((p) => onProgress?.('Reading text from the image…', p));
   try {
@@ -243,6 +284,7 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, sig
     const toOcr = ocr ? scanned.slice(0, MAX_OCR_PAGES) : [];
     const unsure: number[] = [];
     const failed: number[] = [];
+    const byAiPages: number[] = [];
     if (toOcr.length) {
       const engine = createOcrEngine();
       let done = 0;
@@ -259,12 +301,13 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, sig
             const canvas = makeCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
             // pdf.js accepts an OffscreenCanvas; its types only name the page's canvas.
             await page.render({ canvasContext: canvas.getContext('2d') as CanvasRenderingContext2D, viewport, canvas: canvas as HTMLCanvasElement }).promise;
-            const { text, score } = await engine.read(canvas);
+            const { text, score, byAi } = await engine.read(canvas);
             canvas.width = canvas.height = 0;
             page.cleanup();
             if (text) {
               pages[n - 1] = text;
               ocrPages += 1;
+              if (byAi) byAiPages.push(n);
               if (score !== undefined && score < UNSURE) unsure.push(n);
             }
           } catch (err) {
@@ -287,6 +330,7 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, sig
     const skipped = Math.max(0, scanned.length - toOcr.length);
     const byNumber = (list: number[]) => pageList(list.sort((a, b) => a - b));
     const note = [
+      byAiPages.length && `${byNumber(byAiPages)}: read by AI.`,
       unsure.length && `${byNumber(unsure)}: hard to read, check the text.`,
       failed.length && `${byNumber(failed)}: could not be read.`,
       skipped && `${skipped} scanned page(s) beyond the first ${MAX_OCR_PAGES} were skipped.`,
@@ -483,8 +527,8 @@ export async function extractFile(file: File, onProgress?: Progress, signal?: Ab
   onProgress?.(`Opening ${file.name}…`, 0);
   if (ext === 'pdf' || file.type === 'application/pdf') return readPdf(file, onProgress, true, signal);
   if (isImage(file)) {
-    const { text, score } = await ocrImage(file, onProgress);
-    const note = !text ? 'No readable text was found in the image.' : score !== undefined && score < UNSURE ? 'Hard to read, check the text.' : undefined;
+    const { text, score, byAi } = await ocrImage(file, onProgress);
+    const note = !text ? 'No readable text was found in the image.' : score !== undefined && score < UNSURE ? `${byAi ? 'Read by AI. ' : ''}Hard to read, check the text.` : byAi ? 'Read by AI.' : undefined;
     return { text, pages: 1, ocrPages: 1, kind: 'image', note };
   }
   if (ext === 'docx' || ext === 'docm' || ext === 'dotx') return readDocx(file);

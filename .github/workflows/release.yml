@@ -141,6 +141,8 @@ jobs:
       - name: Build, with the built-in Gemini key
         env:
           VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Optional: lists shared Google Drive folders. Without it the Gemini key is tried.
+          VITE_GOOGLE_DRIVE_API_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
         run: |
           npm run build
           if grep -rqF -- "$(printf '%s' "$VITE_GEMINI_API_KEY" | tr -d '[:space:]')" dist/assets; then

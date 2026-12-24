@@ -51,11 +51,15 @@ export interface Ask {
   /** How much to reason before answering. Left out: the model's own default, which is next to nothing on Flash-Lite. */
   think?: 'medium' | 'high';
   web?: boolean;
+  /** Without a web search the answer is of no use: fail instead. */
+  mustSearch?: boolean;
   signal?: AbortSignal;
 }
 
 /** The day's free requests are used up on every model: jobs wait instead of failing. */
 export const isDailyLimit = (err: unknown): boolean => err instanceof ApiError && err.detail === 'daily-limit';
+/** The day's free web searches are used up. */
+export const isWebUsedUp = (err: unknown): boolean => err instanceof ApiError && err.detail === 'no-web';
 /** Google does not accept the key. */
 export const isKeyRefused = (err: unknown): boolean => err instanceof ApiError && err.detail === 'key-refused';
 
@@ -334,6 +338,7 @@ export async function askGemini(ask: Ask): Promise<Answer> {
       await pause(Math.max(1000, soonest), ask.signal);
       continue;
     }
+    if (ask.web && ask.mustSearch) throw new ApiError('The web could not be searched just now: the free searches are used up. Try again tomorrow.', 422, 'no-web');
     if (ask.web) return { ...(await askGemini({ ...ask, web: false })), web: null };
     if (waits.some((b) => b.daily))
       throw new ApiError(

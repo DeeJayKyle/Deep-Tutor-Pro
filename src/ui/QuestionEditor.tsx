@@ -15,7 +15,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
   const hasOptions = q.type === 'mcq' || q.type === 'true_false';
   return (
     <div className="rounded-lg border border-line bg-panel">
-      <div className="flex items-start gap-2 p-3">
+      <div className="flex flex-wrap items-start gap-2 p-3 sm:flex-nowrap">
         {handle}
         {number !== undefined && <span className="mt-1 w-7 shrink-0 text-sm font-bold text-accent">{number}.</span>}
         <div className="min-w-0 flex-1">
@@ -41,7 +41,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
             <span>· {q.difficulty}</span>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
           <fieldset disabled={locked} className="w-16">
             <EditableText type="number" ariaLabel="Marks" value={String(q.marks)} onCommit={(v) => set({ marks: Math.max(0, Number(v) || 0) })} />
           </fieldset>

@@ -5,7 +5,10 @@ import { ACCEPT } from '../lib/extract';
 import { ai, requireAi } from '../lib/ai/router';
 import { applyOutline, needsOutline, removeProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
 import { navigate, useRoute } from '../state/router';
-import { patch, update, useWorkspace } from '../state/store';
+import { patch, update, upsert, useWorkspace } from '../state/store';
+import { now, uid } from '../lib/workspace';
+import { CompletionCard } from '../ui/Completion';
+import { semesterLabel } from '../lib/scope';
 import { plural } from '../state/helpers';
 import { analyseUnits, suggestOutlines } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
@@ -359,6 +362,13 @@ function ProgrammePage({ id }: { id: string }) {
   const source = ws.references.find((r) => r.id === p.sourceReferenceId);
   const set = (changes: Partial<Programme>) => patch('programmes', p.id, changes);
 
+  const addClass = () => {
+    const year = (classes[classes.length - 1]?.year ?? 0) + 1;
+    const id = uid('cl-');
+    upsert('classes', { id, programmeId: p.id, name: `${p.title} — Year ${year}`, year, intake: '', academicYear: ws.settings.academicYear, notes: '', createdAt: now() });
+    navigate(`/students/class/${id}`);
+  };
+
   const del = async () => {
     if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup.` })))
       return;
@@ -398,6 +408,9 @@ function ProgrammePage({ id }: { id: string }) {
               Suggest outlines
             </Button>
           )}
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/units', { add: '1', programme: p.id })}>
+            Add unit
+          </Button>
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()}>
             Delete
           </Button>
@@ -419,6 +432,8 @@ function ProgrammePage({ id }: { id: string }) {
           </div>
         </Card>
       ))}
+
+      <CompletionCard units={units} scope={{ programmeId: p.id }} title="How complete this course is" />
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="About this programme" className="lg:col-span-1">
@@ -447,7 +462,14 @@ function ProgrammePage({ id }: { id: string }) {
         </Card>
 
         <div className="space-y-5 lg:col-span-2">
-          <Card title="Classes (one per year of study)" actions={<LinkButton size="sm" to="/students">Students & marks</LinkButton>}>
+          <Card title="Classes (one per year of study)" actions={
+            <>
+              <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={addClass}>
+                Add class
+              </Button>
+              <LinkButton size="sm" to="/students">Students & marks</LinkButton>
+            </>
+          }>
             {classes.length === 0 ? (
               <p className="text-sm text-muted">No classes.</p>
             ) : (
@@ -469,14 +491,16 @@ function ProgrammePage({ id }: { id: string }) {
               <div className="divide-y divide-line">
                 {units
                   .filter((u) => u.year === y)
-                  .map((u) => {
+                  .map((u, i, list) => {
+                    const first = u.semester !== list[i - 1]?.semester;
                     const notes = ws.notes.filter((n) => n.unitId === u.id).length;
                     const papers = ws.papers.filter((x) => x.unitId === u.id).length;
                     return (
-                      <a key={u.id} href={`#/units/${u.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-panel2">
+                      <div key={u.id}>
+                      {first && <h3 className="bg-panel2/60 px-4 py-1.5 text-xs font-semibold text-muted">{semesterLabel(u.semester)}</h3>}
+                      <a href={`#/units/${u.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-panel2">
                         <span className="w-24 shrink-0 font-mono text-xs text-muted">{u.code || '—'}</span>
                         <span className="min-w-0 flex-1 font-medium">{u.title}</span>
-                        <span className="text-xs text-muted">Sem {u.semester || '—'}</span>
                         <span className="text-xs text-muted">{unitTotalHours(u)} h</span>
                         <span className="text-xs text-muted">{plural(u.topics.length, 'topic')}</span>
                         {notes > 0 && <Badge tone="good">{notes} notes</Badge>}
@@ -484,6 +508,7 @@ function ProgrammePage({ id }: { id: string }) {
                         {needsOutline(u) && <Badge tone="warn">outline pending</Badge>}
                         {u.outlineSuggested && <Badge tone="warn">suggested by AI</Badge>}
                       </a>
+                      </div>
                     );
                   })}
               </div>

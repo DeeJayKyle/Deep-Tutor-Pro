@@ -13,6 +13,13 @@ import { cancelJob, useJobs } from '../state/jobs';
 import { plural, unitReferences } from '../state/helpers';
 import { CATEGORY_LABEL } from '../state/library';
 import { useUploader } from './Library';
+import { classify, semesterLabel, type Scope } from '../lib/scope';
+import { lookUpBooks, heldBook } from '../state/books';
+import { completionOf } from '../state/completion';
+import { CompletionBars, overallLabel } from '../ui/Completion';
+import { CreateAllButton } from '../ui/CreateAll';
+import { ScopeFilter } from '../ui/ScopeFilter';
+import { useSourceQuestion } from '../ui/SourceQuestion';
 import { useContextMenu, type MenuItems } from '../ui/ContextMenu';
 import { landing, startDrag } from '../ui/drag';
 import { topicMenu, unitMenu } from '../ui/menus';
@@ -61,7 +68,9 @@ function UnitList() {
   const [q, setQ] = useState('');
   const programme = route.query.get('programme') ?? '';
   const year = route.query.get('year') ?? '';
-  const setFilter = (k: string, v: string) => navigate('/units', { programme: k === 'programme' ? v || undefined : programme || undefined, year: k === 'year' ? v || undefined : year || undefined }, true);
+  const semester = route.query.get('semester') ?? '';
+  const scope: Scope = { programmeId: programme || undefined, year: year ? Number(year) : undefined, semester: semester ? Number(semester) : undefined };
+  const setScope = (s: Scope) => navigate('/units', { programme: s.programmeId, year: s.year?.toString(), semester: s.semester?.toString() }, true);
   const added = useRef(false);
   useEffect(() => {
     if (route.query.get('add') === '1' && !added.current) {
@@ -73,16 +82,18 @@ function UnitList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const units = useMemo(
-    () => sortUnits(ws.units.filter((u) => (!programme || u.programmeId === programme) && (!year || String(u.year) === year) && (!q || unitLabel(u).toLowerCase().includes(q.toLowerCase())))),
-    [ws.units, programme, year, q],
+    () => sortUnits(ws.units.filter((u) => (!programme || u.programmeId === programme) && (!year || String(u.year) === year) && (!semester || String(u.semester) === semester) && (!q || unitLabel(u).toLowerCase().includes(q.toLowerCase())))),
+    [ws.units, programme, year, semester, q],
   );
-  const years = [...new Set(ws.units.map((u) => u.year))].sort((a, b) => a - b);
-  const byYear = [...new Set(units.map((u) => u.year))].sort((a, b) => a - b);
+  const completion = useMemo(() => completionOf(ws), [ws]);
+  const groups = useMemo(() => classify(ws, units), [ws, units]);
   return (
     <Page
       title="Classes & course units"
       subtitle="Every course unit with its outline, contact hours, notes, assessments and question bank."
       actions={
+        <>
+        {ws.units.length > 0 && <CreateAllButton scope={scope} variant="secondary" />}
         <Button
           variant="primary"
           icon={<Plus className="h-4 w-4" />}
@@ -94,80 +105,76 @@ function UnitList() {
         >
           Add course unit
         </Button>
+        </>
       }
     >
-      <div className="mb-4 grid gap-2 sm:grid-cols-3">
-        <div className="relative">
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="relative col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input className="pl-9" placeholder="Search units" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search units" />
         </div>
-        <Select aria-label="Programme" value={programme} onChange={(e) => setFilter('programme', e.target.value)}>
-          <option value="">All programmes</option>
-          {ws.programmes.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Year" value={year} onChange={(e) => setFilter('year', e.target.value)}>
-          <option value="">All years</option>
-          {years.map((y) => (
-            <option key={y} value={y}>
-              Year {y}
-            </option>
-          ))}
-        </Select>
+        <ScopeFilter value={scope} onChange={setScope} units={false} />
       </div>
       {units.length === 0 ? (
         <Empty icon={<BookOpen className="h-8 w-8" />} title={ws.units.length ? 'No units match' : 'No course units yet'} action={<LinkButton to="/curriculum" query={{ import: '1' }} variant="primary">Import a curriculum</LinkButton>}>
           Import a curriculum to create them automatically, or add units by hand.
         </Empty>
       ) : (
-        byYear.map((y) => {
-          const classes = ws.classes.filter((c) => c.year === y && (!programme || c.programmeId === programme));
-          return (
-            <section key={y} className="mb-6">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold">Year {y}</h2>
-                {classes.map((c) => (
-                  <a key={c.id} href={`#/students/class/${c.id}`} className="rounded-full bg-panel2 px-2.5 py-0.5 text-xs hover:text-accent">
-                    {c.name} · {plural(ws.students.filter((s) => s.classId === c.id).length, 'student')}
-                  </a>
-                ))}
-              </div>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {units
-                  .filter((u) => u.year === y)
-                  .map((u) => {
-                    const notes = ws.notes.filter((n) => n.unitId === u.id);
-                    const covered = u.topics.filter((t) => notes.some((n) => n.topicId === t.id)).length;
-                    return (
-                      <a key={u.id} href={`#/units/${u.id}`} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-mono text-xs text-muted">{u.code || 'No code'} · Semester {u.semester || '—'}</div>
-                            <div className="font-semibold">{u.title}</div>
-                          </div>
-                          {needsOutline(u) && <Badge tone="warn">pending</Badge>}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-                          <span>{unitTotalHours(u)} contact hours</span>
-                          <span>{plural(u.topics.length, 'topic')}</span>
-                          <span>{plural(ws.papers.filter((p) => p.unitId === u.id).length, 'paper')}</span>
-                          <span>{plural(ws.bank.filter((b) => b.unitId === u.id).length, 'bank question')}</span>
-                        </div>
-                        {u.topics.length > 0 && (
-                          <div className="mt-2">
-                            <Progress value={covered / u.topics.length} label={`Notes for ${covered} of ${u.topics.length} topics`} />
-                          </div>
-                        )}
+        groups.map((g) => (
+          <section key={g.id} className="mb-8" aria-label={g.title}>
+            {(groups.length > 1 || !g.id) && <h2 className="mb-2 text-lg font-bold">{g.title}</h2>}
+            {g.years.map((y) => {
+              const classes = ws.classes.filter((c) => c.year === y.year && (!g.id || !c.programmeId || c.programmeId === g.id));
+              return (
+                <div key={y.year} className="mb-5">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-semibold">Year {y.year}</h3>
+                    {classes.map((c) => (
+                      <a key={c.id} href={`#/students/class/${c.id}`} className="rounded-full bg-panel2 px-2.5 py-0.5 text-xs hover:text-accent">
+                        {c.name} · {plural(ws.students.filter((s) => s.classId === c.id).length, 'student')}
                       </a>
-                    );
-                  })}
-              </div>
-            </section>
-          );
-        })
+                    ))}
+                  </div>
+                  {y.semesters.map((sem) => (
+                    <div key={sem.semester} className="mb-4">
+                      <h4 className="mb-2 text-sm font-semibold text-muted">
+                        {semesterLabel(sem.semester)} · {overallLabel(completion(sem.units))}
+                      </h4>
+                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        {sem.units.map((u) => {
+                          const notes = ws.notes.filter((n) => n.unitId === u.id);
+                          const covered = u.topics.filter((t) => notes.some((n) => n.topicId === t.id)).length;
+                          return (
+                            <a key={u.id} href={`#/units/${u.id}`} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-mono text-xs text-muted">{u.code || 'No code'}</div>
+                                  <div className="font-semibold">{u.title}</div>
+                                </div>
+                                {needsOutline(u) ? <Badge tone="warn">pending</Badge> : <Badge>{overallLabel(completion([u]))}</Badge>}
+                              </div>
+                              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+                                <span>{unitTotalHours(u)} contact hours</span>
+                                <span>{plural(u.topics.length, 'topic')}</span>
+                                <span>{plural(ws.papers.filter((p) => p.unitId === u.id).length, 'paper')}</span>
+                                <span>{plural(ws.bank.filter((b) => b.unitId === u.id).length, 'bank question')}</span>
+                              </div>
+                              {u.topics.length > 0 && (
+                                <div className="mt-2">
+                                  <Progress value={covered / u.topics.length} label={`Notes for ${covered} of ${u.topics.length} topics`} />
+                                </div>
+                              )}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </section>
+        ))
       )}
     </Page>
   );
@@ -243,10 +250,17 @@ function UnitPage({ id }: { id: string }) {
               {needsOutline(unit) ? 'Extract outline' : 'Re-read outline'}
             </Button>
           )}
+          <CreateAllButton scope={{ unitId: unit.id }} variant="secondary" />
           <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()} aria-label="Delete unit" />
         </>
       }
     >
+      <details className="mb-4 rounded-xl border border-line bg-panel px-4 py-2.5">
+        <summary className="cursor-pointer text-sm font-semibold">{overallLabel(completionOf(ws)([unit]))}</summary>
+        <div className="py-3">
+          <CompletionBars units={[unit]} />
+        </div>
+      </details>
       <Tabs<Tab>
         value={tab}
         onChange={(t) => navigate(`/units/${unit.id}`, { tab: t }, true)}
@@ -474,6 +488,7 @@ function NotesTab({ unit }: { unit: Unit }) {
   const ranges = hourRanges(unit.topics);
   const notes = ws.notes.filter((n) => n.unitId === unit.id);
   const missing = unit.topics.filter((t) => !notes.some((n) => n.topicId === t.id)).map((t) => t.id);
+  const { ask, question } = useSourceQuestion();
   const other = notes.filter((n) => !n.topicId || !unit.topics.some((t) => t.id === n.topicId));
 
   const write = (topic?: Unit['topics'][number]) => {
@@ -591,11 +606,17 @@ function NotesTab({ unit }: { unit: Unit }) {
             <Button
               variant="primary"
               icon={<Wand2 className="h-4 w-4" />}
-              onClick={() => {
-                setOpen(false);
-                void run('notes', () => generateUnitNotes(unit.id, selected, { referenceIds: refIds, instructions }));
-                setSelected([]);
-              }}
+              onClick={() =>
+                void run('notes', async () => {
+                  // With none chosen, the library is searched for suitable ones first.
+                  const topics = unit.topics.filter((t) => selected.includes(t.id));
+                  const offered = refIds.length ? [] : await ask([unit], topics);
+                  if (!offered) return;
+                  setOpen(false);
+                  setSelected([]);
+                  await generateUnitNotes(unit.id, selected, { referenceIds: refIds.length || !offered.length ? refIds : offered, instructions });
+                })
+              }
             >
               Generate
             </Button>
@@ -607,7 +628,7 @@ function NotesTab({ unit }: { unit: Unit }) {
             <div className="mb-1 text-xs font-medium text-muted">Write from these references</div>
             {refs.length === 0 ? (
               <p className="text-sm text-warn">
-                No references are linked to this unit, so notes will use general textbook knowledge. <A to={`/units/${unit.id}`} query={{ tab: 'references' }}>Add references</A>.
+                No references are linked to this unit. Suitable ones in your library are offered next; without any, notes use general textbook knowledge. <A to={`/units/${unit.id}`} query={{ tab: 'references' }}>Add references</A>.
               </p>
             ) : (
               <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
@@ -621,10 +642,11 @@ function NotesTab({ unit }: { unit: Unit }) {
             <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. Use Ugandan clinical guidelines; include a drug table; simple English for certificate students" />
           </Field>
           <p className="text-xs text-muted">
-            Detail level: <strong>{ws.settings.noteDetail}</strong> (<A to="/settings">change</A>). Notes run in the background; you can keep working. Existing notes for these topics are replaced.
+            Detail level: <strong>{ws.settings.noteDetail}</strong> (<A to="/settings">change</A>). Notes run in the background; you can keep working. Existing drafts for these topics are replaced.
           </p>
         </div>
       </Modal>
+      {question}
     </div>
   );
 }
@@ -684,7 +706,9 @@ function ReferencesTab({ unit }: { unit: Unit }) {
   const ws = useWorkspace();
   const refs = unitReferences(ws, unit);
   const { upload, busy, view } = useUploader({ unitIds: [unit.id] });
-  const others = ws.references.filter((r) => !refs.includes(r));
+  const others = ws.references.filter((r) => !refs.includes(r) && !r.recordOnly);
+  const { run } = useAction();
+  const looking = useJobs().some((j) => j.id === 'find-books' && j.status === 'running');
   const link = (rid: string, on: boolean) => {
     const r = ws.references.find((x) => x.id === rid);
     if (!r) return;
@@ -713,7 +737,7 @@ function ReferencesTab({ unit }: { unit: Unit }) {
                   {r.name}
                 </A>
                 <Badge>{CATEGORY_LABEL[r.category].split(' /')[0]}</Badge>
-                <span className="text-xs text-muted">{r.text.length.toLocaleString()} chars</span>
+                <span className="text-xs text-muted">{r.recordOnly ? 'details only' : `${r.text.length.toLocaleString()} chars`}</span>
                 <Button size="sm" variant="ghost" onClick={() => link(r.id, false)}>
                   Unlink
                 </Button>
@@ -722,6 +746,34 @@ function ReferencesTab({ unit }: { unit: Unit }) {
           </ul>
         )}
       </Card>
+      <div className="space-y-4">
+      {unit.references.length > 0 && (
+        <Card title="Books named in the curriculum">
+          <ul className="mb-3 space-y-2 text-xs">
+            {unit.references.map((c, i) => {
+              const held = heldBook(ws.references, c);
+              return (
+                <li key={i}>
+                  {c}
+                  <span className={`block ${held && !held.recordOnly ? 'text-good' : 'text-muted'}`}>
+                    {held ? (
+                      <>
+                        <A to={`/library/${held.id}`}>{held.recordOnly ? 'Details found, no free copy added' : 'In your library'}</A>
+                      </>
+                    ) : (
+                      'Not looked up yet'
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <Button size="sm" icon={<Search className="h-3.5 w-3.5" />} busy={looking} onClick={() => void run('books', () => lookUpBooks([unit.id]))}>
+            Look them up online
+          </Button>
+          <p className="mt-2 text-xs text-muted">Only copies that are free to use are downloaded: open-licence books (OpenAlex) and books out of copyright (Internet Archive). Of the others the catalogue details are kept.</p>
+        </Card>
+      )}
       <Card title="Link from the library">
         {others.length === 0 ? (
           <p className="text-sm text-muted">
@@ -737,6 +789,7 @@ function ReferencesTab({ unit }: { unit: Unit }) {
           </ul>
         )}
       </Card>
+      </div>
     </div>
   );
 }

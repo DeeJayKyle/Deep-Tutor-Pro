@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Loader2, MessageSquarePlus, Search, Send, Telescope, Trash2, Video } from 'lucide-react';
-import type { Chat, ChatMessage } from '../lib/model';
+import type { Chat, ChatMessage, Plan } from '../lib/model';
 import { findMedia, youtubeSearch, type ResearchItem } from '../lib/research';
 import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
@@ -8,7 +8,9 @@ import { navigate, useRoute } from '../state/router';
 import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate } from '../state/helpers';
 import { ai, requireAi } from '../lib/ai/router';
+import { soundsLikeCommand, understand } from '../state/assistant';
 import { Markdown } from '../ui/Markdown';
+import { PlanCard } from '../ui/PlanCard';
 import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 type Tab = 'chat' | 'research' | 'find';
@@ -43,6 +45,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   const [busy, setBusy] = useState(false);
   const [web, setWeb] = useState(true);
   const [library, setLibrary] = useState(true);
+  const [works, setWorks] = useState(true);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const base = `/research/${kind === 'research' ? 'research' : 'chat'}`;
@@ -72,8 +75,10 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
     abort.current = new AbortController();
     let reply: ChatMessage;
     try {
-      const res = await ai.chat({ kind, text: body, history, web, library }, abort.current.signal);
-      reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], sources: res.sources, model: res.model, createdAt: now() };
+      // A request to do something in the app becomes a plan; anything else is answered.
+      const wish = kind === 'tutor' && works && soundsLikeCommand(body) ? await understand(body, history, abort.current.signal) : null;
+      const res = wish && (wish.plan || wish.reply) ? { answer: wish.reply || 'This is what I would do:', model: wish.model, sources: undefined } : await ai.chat({ kind, text: body, history, web, library }, abort.current.signal);
+      reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], sources: res.sources, model: res.model, ...(wish?.plan ? { plan: wish.plan } : {}), createdAt: now() };
     } catch (err) {
       reply = { id: uid('msg-'), role: 'assistant', content: (err as Error).message, attachments: [], error: true, createdAt: now() };
     }
@@ -102,8 +107,11 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
           ))}
         </ul>
         <Card title="Use these sources">
+          <div className="space-y-2">
           <Checkbox checked={web} onChange={setWeb} label={<span className="text-xs">Web search</span>} />
           <Checkbox checked={library} onChange={setLibrary} label={<span className="text-xs">My reference library</span>} />
+          {kind === 'tutor' && <Checkbox checked={works} onChange={setWorks} label={<span className="text-xs">Work in the app when I ask</span>} />}
+          </div>
         </Card>
       </aside>
       <div className="flex min-h-[60vh] flex-col rounded-xl border border-line bg-panel">
@@ -112,10 +120,10 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
             <Empty icon={kind === 'research' ? <Telescope className="h-8 w-8" /> : <BookMarked className="h-8 w-8" />} title={kind === 'research' ? 'Research a topic in depth' : 'Talk to your AI teaching assistant'}>
               {kind === 'research'
                 ? 'Deep Research searches the web and your library, compares the sources, and writes a referenced report you can save as lecture notes. It can take a few minutes.'
-                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library.'}
+                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library, and work in the app for you: “Write notes and a test for all Year 1 units”, “Move Autonomic drugs to semester 2”, “Make the last exam harder”.'}
             </Empty>
           ) : (
-            chat?.messages.map((m) => <Bubble key={m.id} m={m} />)
+            chat?.messages.map((m) => <Bubble key={m.id} m={m} onPlan={(plan) => setPlan(chat.id, m.id, plan)} />)
           )}
           {busy && (
             <div role="status" className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 text-xs text-muted">
@@ -149,7 +157,9 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   );
 }
 
-function Bubble({ m }: { m: ChatMessage }) {
+const setPlan = (chatId: string, messageId: string, plan: Plan) => update((w) => ({ ...w, chats: w.chats.map((c) => (c.id === chatId ? { ...c, messages: c.messages.map((x) => (x.id === messageId ? { ...x, plan } : x)) } : c)) }));
+
+function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void }) {
   const ws = useWorkspace();
   const { toast } = useUi();
   const [unitId, setUnitId] = useState('');
@@ -188,7 +198,8 @@ function Bubble({ m }: { m: ChatMessage }) {
           </ul>
         </details>
       )}
-      {!m.error && (
+      {m.plan && <PlanCard plan={m.plan} onChange={onPlan} />}
+      {!m.error && !m.plan && (
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
           <Select aria-label="Save to course unit" className="w-auto py-1 text-xs" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
             <option value="">No course unit</option>

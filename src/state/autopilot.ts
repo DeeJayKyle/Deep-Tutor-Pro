@@ -6,7 +6,8 @@ import { now, uid } from '../lib/workspace';
 import { analyseUnits } from './curriculumJobs';
 import { plural } from './helpers';
 import { cancelJob, defineJob, otherWork, startJob, waitFor } from './jobs';
-import { addReference, CATEGORY_LABEL, matchUnits } from './library';
+import { incoming, type Incoming } from '../lib/folders';
+import { addReference, CATEGORY_LABEL, placeReference } from './library';
 import { isUntouched } from './steward';
 import { store, update, upsert } from './store';
 
@@ -20,6 +21,8 @@ import { store, update, upsert } from './store';
 export interface AutoItem {
   id: string;
   name: string;
+  /** The folders it came from. */
+  folder?: string;
   stage: 'waiting' | 'reading' | 'organising' | 'done' | 'check' | 'error';
   message: string;
   fraction?: number;
@@ -42,7 +45,7 @@ const READ_AT_ONCE = 3;
 const JOB = 'autopilot';
 
 let run = EMPTY;
-let files = new Map<string, File>();
+let files = new Map<string, Incoming>();
 let stopper = new AbortController();
 let reading = 0;
 const listeners = new Set<() => void>();
@@ -64,7 +67,7 @@ const ACTIVE = new Set<AutoItem['stage']>(['waiting', 'reading', 'organising']);
 export const isActive = (r: AutoRun): boolean => r.items.some((i) => ACTIVE.has(i.stage));
 
 /** Hand documents to the autopilot. More can be added while it works. */
-export function autopilotAdd(added: File[]): void {
+export function autopilotAdd(added: (File | Incoming)[]): void {
   if (!added.length) return;
   if (!isActive(run)) {
     run = EMPTY; // a new run; the last one is finished
@@ -73,8 +76,8 @@ export function autopilotAdd(added: File[]): void {
   if (stopper.signal.aborted) stopper = new AbortController();
   const items = added.map((f): AutoItem => {
     const id = uid('a-');
-    files.set(id, f);
-    return { id, name: f.name, stage: 'waiting', message: 'Waiting…', notes: [] };
+    files.set(id, f instanceof File ? incoming(f) : f);
+    return { id, name: f.name, ...(f instanceof File || !f.folder ? {} : { folder: f.folder }), stage: 'waiting', message: 'Waiting…', notes: [] };
   });
   set({ items: [...run.items, ...items] });
   pump();
@@ -98,11 +101,14 @@ function pump(): void {
 /** Kinds of document that Gemini turns into something more than a library entry. */
 const ORGANISED: ReferenceCategory[] = ['curriculum', 'past_paper'];
 
-async function readOne(id: string, file: File, signal: AbortSignal): Promise<void> {
+async function readOne(id: string, source: Incoming, signal: AbortSignal): Promise<void> {
   try {
+    const file = await source.open(signal);
+    signal.throwIfAborted();
     const before = store.get().references;
     const ref = await addReference(file, {
       signal,
+      folder: source.folder || undefined,
       onProgress: (message, fraction) => change(id, { message, fraction }),
       onNote: (note) => change(id, { notes: [note] }),
     });
@@ -126,11 +132,10 @@ const filed = (ref: Reference) => `${CATEGORY_LABEL[ref.category]}${ref.unitIds.
 /** Documents of this run that had no unit to go to yet, now that there are more units and topics. */
 function linkDocuments(): void {
   const mine = new Set(run.references);
-  const { units } = store.get();
   const found = new Map<string, string[]>();
   for (const r of store.get().references) {
     if (!mine.has(r.id) || r.unitIds.length || r.category === 'curriculum') continue;
-    const unitIds = matchUnits(units, r.name, r.text);
+    const unitIds = placeReference(store.get(), r.name, r.folder, r.text);
     if (unitIds.length) found.set(r.id, unitIds);
   }
   if (!found.size) return;
@@ -142,7 +147,7 @@ function linkDocuments(): void {
 }
 
 /** The format of a past paper, ready to reuse for new exams. */
-export function toExamFormat(res: Awaited<ReturnType<typeof ai.examFormat>>, documentName: string): ExamFormat {
+export function toExamFormat(res: Awaited<ReturnType<typeof ai.examFormat>>, documentName: string, referenceId?: string): ExamFormat {
   return {
     id: uid('fmt-'),
     name: res.name && res.name !== 'Reference exam format' ? res.name : `Format of ${documentName}`,
@@ -150,6 +155,7 @@ export function toExamFormat(res: Awaited<ReturnType<typeof ai.examFormat>>, doc
     instructions: res.instructions,
     styleNotes: res.style_notes,
     sections: res.sections.map((s) => ({ title: s.title, type: s.type as QuestionType, count: s.count, marksEach: s.marks_each, choose: s.choose, instructions: s.instructions })),
+    ...(referenceId ? { referenceId } : {}),
     createdAt: now(),
   };
 }
@@ -170,7 +176,7 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
   try {
     if (ref.category === 'past_paper') {
       say('Learning the format of this paper…');
-      const format = toExamFormat(await ai.examFormat(ref.text, ctx.signal), ref.name);
+      const format = toExamFormat(await ai.examFormat(ref.text, ctx.signal), ref.name, ref.id);
       ctx.signal.throwIfAborted();
       upsert('formats', format);
       set({ formats: [...run.formats, format.id] });

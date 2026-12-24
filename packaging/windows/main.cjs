@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { recognise } = require('./ocr.cjs');
+const { fetchDocument } = require('./download.cjs');
 
 const APP_ID = 'com.deejaykyle.deeptutorpro';
 const APP_TITLE = 'Deep Tutor Pro';
@@ -254,6 +255,11 @@ function start() {
     ipcMain.handle('dtp:ocr', (event, image) => {
       if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
       return recognise(image);
+    });
+    // Open books and shared documents, for the app's own page only.
+    ipcMain.handle('dtp:download', (event, url) => {
+      if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
+      return fetchDocument(url, (address, options) => net.fetch(address, options));
     });
     createWindow();
     startAutoUpdates();

@@ -16,7 +16,7 @@ import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { SHARED_DAILY } from '../state/steward';
-import { AutoAiSelect } from '../ui/StewardCard';
+import { AutoAiSelect, FreshNotesSelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
 import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
@@ -94,10 +94,32 @@ function Ai() {
       </Card>
       <Card title="AI by itself">
         <AutoAiSelect />
+        <div className="mt-3">
+          <Field label="Keep notes up to date" hint="Drafts are updated directly. For notes you approved or edited, an update is proposed and you decide.">
+            <FreshNotesSelect />
+          </Field>
+        </div>
         <p className="mt-3 text-xs text-muted">
-          For programmes made from a curriculum, AI completes the outlines and then drafts notes and questions for every topic, with your linked references. It only fills gaps, and never changes your own work. Exam papers are written when you ask, and approving stays with you.
+          AI completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Exam papers are written when you ask, and approving stays with you.
           {source === 'built-in' && ` With the built-in key it writes up to ${SHARED_DAILY} notes or question sets a day.`}
         </p>
+      </Card>
+      <Card title="Your instructions to the AI">
+        <div className="space-y-3">
+          {(
+            [
+              ['all', 'For everything', 'e.g. We teach in Uganda: use the national clinical guidelines, local drug names and simple English'],
+              ['notes', 'For lecture notes', 'e.g. Start with a case, put doses in a table, end with five revision questions'],
+              ['papers', 'For exams and coursework', 'e.g. Half of the marks for application; no “all of the above”'],
+              ['questions', 'For question bank questions', 'e.g. Four options per multiple-choice question'],
+            ] as const
+          ).map(([k, label, example]) => (
+            <Field key={k} label={label}>
+              <EditableText multiline value={ws.settings.guidance[k]} placeholder={example} ariaLabel={`Instructions: ${label}`} onCommit={(v) => setSettings({ guidance: { ...ws.settings.guidance, [k]: v.trim().slice(0, 4000) } })} />
+            </Field>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-muted">The AI follows these in every task. It also learns from the notes and papers you approved or wrote yourself, and from past papers in the library.</p>
       </Card>
       <Card title="Lecture notes">
         <Field label="Default detail level">

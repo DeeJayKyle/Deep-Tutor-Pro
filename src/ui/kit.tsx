@@ -396,7 +396,7 @@ export function Spinner({ label }: { label?: string }) {
 }
 
 /** Small "pick a file" button. */
-export function FileButton({ accept, multiple, onFiles, children, icon, variant = 'secondary', capture, disabled }: { accept?: string; multiple?: boolean; onFiles: (files: File[]) => void; children: React.ReactNode; icon?: React.ReactNode; variant?: Variant; capture?: 'environment' | 'user'; disabled?: boolean }) {
+export function FileButton({ accept, multiple, folder, onFiles, children, icon, variant = 'secondary', capture, disabled }: { accept?: string; multiple?: boolean; /** Pick a folder with everything in it. */ folder?: boolean; onFiles: (files: File[]) => void; children: React.ReactNode; icon?: React.ReactNode; variant?: Variant; capture?: 'environment' | 'user'; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -410,6 +410,7 @@ export function FileButton({ accept, multiple, onFiles, children, icon, variant 
         accept={accept}
         multiple={multiple}
         capture={capture}
+        {...(folder ? { webkitdirectory: '' } : {})}
         onChange={(e) => {
           const files = [...(e.target.files ?? [])];
           e.target.value = '';

@@ -78,7 +78,7 @@ export interface EngineMethods {
   jobsList: { args: null; result: QueuedJob[] };
   jobPut: { args: { job: QueuedJob }; result: null };
   jobDelete: { args: { id: string }; result: null };
-  extract: { args: { file: File; baseUrl: string; nativeOcr: boolean; nativeFirst: boolean }; result: Extracted };
+  extract: { args: { file: File; baseUrl: string; nativeOcr: boolean; nativeFirst: boolean; expert?: 'hard' | 'all' }; result: Extracted };
   export: { args: { job: ExportJob }; result: Blob };
   backup: { args: { workspace: Workspace; version: string }; result: Blob };
   readBackup: { args: { file: Blob }; result: unknown };
@@ -94,6 +94,7 @@ export interface EngineRequest<M extends EngineMethod = EngineMethod> {
 export interface CancelRequest {
   cancel: number;
 }
+export type OcrBy = 'device' | 'ai';
 /** The app's answer to an `ocr` question from the engine. */
 export interface HostReply {
   hostId: number;
@@ -104,5 +105,5 @@ export type EngineReply =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string }
   | { id: number; progress: EngineProgress }
-  /** The engine asks the app to read an image with the device's own OCR. */
-  | { hostId: number; ocr: Blob };
+  /** The engine asks the app to read an image: with the device's own OCR, or with AI. */
+  | { hostId: number; ocr: Blob; by: OcrBy };

@@ -3,13 +3,14 @@ import { ChevronRight } from 'lucide-react';
 import type { Unit } from '../lib/model';
 import { shortProgrammeName, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
+import { semesterLabel } from '../lib/scope';
 import { useWorkspace } from '../state/store';
 import { usePlace } from '../state/place';
 import { useContextMenu } from './ContextMenu';
 import { topicMenu, unitMenu } from './menus';
 import { cx } from './kit';
 
-/** Programmes → years → course units → topics, with the notes of each topic one click away. */
+/** Programmes → years → semesters → course units → topics, with the notes of each topic one click away. */
 export function UnitTree() {
   const ws = useWorkspace();
   const place = usePlace();
@@ -43,11 +44,12 @@ export function UnitTree() {
             </button>
             {open && (
               <ul>
-                {g.units.map((u) => {
+                {g.units.map((u, i) => {
                   const here = place.unit?.id === u.id;
                   const unitOpen = u.topics.length > 0 && isOpen(u.id, here);
                   return (
                     <li key={u.id}>
+                      {u.semester !== g.units[i - 1]?.semester && <div className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted">{semesterLabel(u.semester)}</div>}
                       <div className={cx('flex items-center rounded-md', here && !place.note ? 'bg-accent/15 text-accent' : 'hover:bg-panel2')} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))}>
                         <button type="button" aria-label={`Topics of ${unitLabel(u)}`} aria-expanded={unitOpen} disabled={!u.topics.length} onClick={() => toggle(u.id, unitOpen)} className="shrink-0 p-1.5 text-muted disabled:opacity-0">
                           <ChevronRight className={cx('h-3.5 w-3.5 transition', unitOpen && 'rotate-90')} />

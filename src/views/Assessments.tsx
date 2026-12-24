@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Upload, Wand2 } from 'lucide-react';
+import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
@@ -11,6 +11,11 @@ import { navigate, useRoute } from '../state/router';
 import { patch, store, remove, update, upsert, useWorkspace } from '../state/store';
 import { docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
 import { toExamFormat } from '../state/autopilot';
+import { formatFor, KIND_DEFAULT_FORMAT, revisePaper, savePaper, writePaper } from '../state/papers';
+import { inScope, type Scope } from '../lib/scope';
+import { ScopeFilter } from '../ui/ScopeFilter';
+import { CreateAllButton } from '../ui/CreateAll';
+import { useSourceQuestion } from '../ui/SourceQuestion';
 import { addReference } from '../state/library';
 import { useContextMenu } from '../ui/ContextMenu';
 import { landing, startDrag, type DropTarget } from '../ui/drag';
@@ -30,29 +35,27 @@ export default function AssessmentsView() {
 
 function PaperList() {
   const ws = useWorkspace();
-  const [unitId, setUnitId] = useState('');
+  const [scope, setScope] = useState<Scope>({});
   const [kind, setKind] = useState<'' | PaperKind>('');
-  const papers = ws.papers.filter((p) => (!unitId || p.unitId === unitId) && (!kind || p.kind === kind)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const inside = new Set(ws.units.filter((u) => inScope(u, scope)).map((u) => u.id));
+  const everything = Object.values(scope).every((v) => v === undefined);
+  const papers = ws.papers.filter((p) => (everything || inside.has(p.unitId)) && (!kind || p.kind === kind)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const units = new Map(ws.units.map((u) => [u.id, u]));
   return (
     <Page
       title="Exams, coursework & assignments"
       subtitle="Set papers from the curriculum: choose topics and the format (standard MCQ / short answer / long essay, or your own), or copy the format of a reference exam. Every paper comes with a marking scheme."
       actions={
-        <LinkButton to="/assessments/new" variant="primary" icon={<Plus className="h-4 w-4" />}>
-          New assessment
-        </LinkButton>
+        <>
+          {ws.units.length > 0 && <CreateAllButton scope={scope} variant="secondary" />}
+          <LinkButton to="/assessments/new" variant="primary" icon={<Plus className="h-4 w-4" />}>
+            New assessment
+          </LinkButton>
+        </>
       }
     >
-      <div className="mb-4 grid gap-2 sm:grid-cols-3">
-        <Select aria-label="Course unit" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-          <option value="">All course units</option>
-          {sortUnits(ws.units).map((u) => (
-            <option key={u.id} value={u.id}>
-              {unitLabel(u)}
-            </option>
-          ))}
-        </Select>
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
+        <ScopeFilter value={scope} onChange={setScope} />
         <Select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as PaperKind | '')}>
           <option value="">All types</option>
           {Object.entries(KIND_LABEL).map(([k, v]) => (
@@ -109,15 +112,6 @@ function PaperList() {
 
 // ------------------------------------------------------------------ Builder --
 
-const KIND_DEFAULT_FORMAT: Record<PaperKind, string> = {
-  exam: 'fmt-standard',
-  coursework: 'fmt-cat',
-  test: 'fmt-cat',
-  quiz: 'fmt-cat',
-  assignment: 'fmt-assignment',
-  practical: 'fmt-cat',
-};
-
 function Builder() {
   const ws = useWorkspace();
   const route = useRoute();
@@ -156,10 +150,10 @@ function Builder() {
   }, [formatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Analysing a reference exam's format (from ?formatFrom=<library id> or an upload).
-  const analyseFormat = (text: string, name: string) =>
+  const analyseFormat = (text: string, name: string, refId: string) =>
     run('format', async () => {
       const res = await ai.examFormat(text);
-      const f = toExamFormat(res, name);
+      const f = toExamFormat(res, name, refId);
       upsert('formats', f);
       setFormatId(f.id);
       toast(`Format saved: ${f.sections.length} sections, ${formatTotal(f)} marks`);
@@ -167,10 +161,11 @@ function Builder() {
   useEffect(() => {
     const rid = route.query.get('formatFrom');
     const r = rid && ws.references.find((x) => x.id === rid);
-    if (r) void analyseFormat(r.text, r.name);
+    if (r) void analyseFormat(r.text, r.name, r.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const { ask, question } = useSourceQuestion();
   const total = formatTotal({ sections });
   const ranges = unit ? hourRanges(unit.topics) : {};
   const chosenTopics = unit?.topics.filter((t) => topicIds.includes(t.id)) ?? [];
@@ -180,62 +175,21 @@ function Builder() {
       if (!unit) throw new Error('Choose a course unit.');
       if (!chosenTopics.length) throw new Error('Choose at least one topic.');
       if (!sections.length) throw new Error('Add at least one section to the format.');
-      const title = `${unit.code ? unit.code + ' ' : ''}${unit.title} — ${KIND_LABEL[kind]}`;
-      let paperSections: PaperSection[];
-      let model = '';
-      let paperInstructions = instructions;
+      let paper: Paper;
       if (source === 'ai') {
         await requireAi();
-        const refsUsed = ws.references.filter((r) => refIds.includes(r.id));
-        const res = await ai.assessment(
-          {
-            kind,
-            programme: programmeTitle(ws, unit),
-            unit: unitCtx(unit),
-            topics: chosenTopics.map(topicCtx),
-            sections: sections.map((s) => ({ title: s.title, type: s.type, count: s.count, marks_each: s.marksEach, choose: s.choose, instructions: s.instructions })),
-            duration,
-            difficulty,
-            style_notes: format?.styleNotes ?? '',
-            instructions: extra,
-            sources: sourcesFor(refsUsed, chosenTopics.map((t) => `${t.title} ${t.subtopics.join(' ')}`).join(' '), 36_000),
-          },
-        );
-        paperSections = fromServerSections(res.sections);
-        model = res.model;
-        paperInstructions = instructions || res.instructions;
+        const offered = refIds.length ? [] : await ask([unit], chosenTopics);
+        if (!offered) return;
+        const use = refIds.length ? refIds : offered;
+        paper = await writePaper({ unitId: unit.id, kind, topicIds, format, sections, duration, difficulty, instructions, extra, references: store.get().references.filter((r) => use.includes(r.id)), toBank: saveToBank });
       } else {
-        paperSections = sections.map((s) => {
+        const paperSections = sections.map((s): PaperSection => {
           const picked = source === 'bank' ? pickFromBank(ws.bank, unit.id, s.type, s.count, chosenTopics.map((t) => t.title)) : [];
           const qs = [...picked, ...Array.from({ length: Math.max(0, s.count - picked.length) }, () => blankQuestion(s.type))].map((q) => ({ ...q, marks: s.marksEach || q.marks }));
           return { id: uid('s-'), title: s.title, type: s.type, instructions: s.instructions, choose: s.choose, questions: qs };
         });
+        paper = savePaper({ kind, instructions, duration }, unit, chosenTopics, paperSections, total, '', formatId);
       }
-      const t = now();
-      const paper: Paper = {
-        id: uid('pp-'),
-        unitId: unit.id,
-        kind,
-        title,
-        instructions: paperInstructions,
-        duration,
-        academicYear: ws.settings.academicYear,
-        sections: paperSections,
-        totalMarks: total,
-        topicIds: chosenTopics.map((x) => x.id),
-        formatId,
-        status: 'draft',
-        model,
-        createdAt: t,
-        updatedAt: t,
-      };
-      update((w) => {
-        const bankAdds =
-          source === 'ai' && saveToBank
-            ? paperSections.flatMap((s) => s.questions.map((q) => toBank(q, unit.id, 'paper', unit.topics.find((tp) => tp.title.toLowerCase() === q.topic.toLowerCase())?.id)))
-            : [];
-        return { ...w, papers: [...w.papers, paper], bank: [...w.bank, ...bankAdds] };
-      });
       toast(source === 'ai' ? `Paper written: ${plural(questionCount(paper), 'question')}, ${paperMarks(paper)} marks. Review it before use.` : 'Paper created');
       navigate(`/assessments/${paper.id}`);
     });
@@ -251,6 +205,7 @@ function Builder() {
 
   return (
     <Page back={{ to: '/assessments', label: 'Assessments' }} title="New exam, coursework or assignment">
+      {question}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           <Card title="1. What and for which unit">
@@ -270,7 +225,7 @@ function Builder() {
                   onChange={(e) => {
                     const k = e.target.value as PaperKind;
                     setKind(k);
-                    setFormatId(KIND_DEFAULT_FORMAT[k]);
+                    setFormatId((unit && formatFor(ws, unit, k)?.id) ?? KIND_DEFAULT_FORMAT[k]);
                   }}
                 >
                   {Object.entries(KIND_LABEL).map(([k, v]) => (
@@ -342,7 +297,7 @@ function Builder() {
                     onFiles={(files) =>
                       void run('format-upload', async () => {
                         const r = await addReference(files[0], { category: 'past_paper', unitIds: unitId ? [unitId] : [] });
-                        await analyseFormat(r.text, r.name);
+                        await analyseFormat(r.text, r.name, r.id);
                       })
                     }
                   >
@@ -353,7 +308,7 @@ function Builder() {
                     value=""
                     onChange={(e) => {
                       const r = ws.references.find((x) => x.id === e.target.value);
-                      if (r) void analyseFormat(r.text, r.name);
+                      if (r) void analyseFormat(r.text, r.name, r.id);
                     }}
                     className="w-auto min-w-0 flex-1"
                   >
@@ -413,7 +368,7 @@ function Builder() {
                   <div className="mb-1 text-xs font-medium text-muted">Ground questions in these references</div>
                   {refs.length === 0 ? (
                     <p className="text-xs text-muted">
-                      None linked to this unit. <A to={`/units/${unitId}`} query={{ tab: 'references' }}>Add references</A>
+                      None linked to this unit; suitable ones in your library are offered when you go on. <A to={`/units/${unitId}`} query={{ tab: 'references' }}>Add references</A>
                     </p>
                   ) : (
                     <div className="max-h-40 space-y-1 overflow-y-auto">
@@ -510,6 +465,8 @@ function PaperEditor({ id }: { id: string }) {
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const [bankFor, setBankFor] = useState<string | null>(null);
+  const [wish, setWish] = useState('');
+  const [before, setBefore] = useState<Paper | null>(null);
   const openMenu = useContextMenu();
   const paper = ws.papers.find((p) => p.id === id);
   const unit = ws.units.find((u) => u.id === paper?.unitId);
@@ -577,6 +534,15 @@ function PaperEditor({ id }: { id: string }) {
       const fresh = fromServerQuestion(res.questions[0]);
       setQuestion(sid, { ...fresh, id: q.id, marks: q.marks });
       toast('Question replaced');
+    });
+
+  const change = () =>
+    run('change', async () => {
+      const was = structuredClone(paper);
+      await revisePaper(paper.id, wish.trim());
+      setBefore(was);
+      setWish('');
+      toast('Paper changed: check it (Undo is available)');
     });
 
   const duplicate = () => {
@@ -770,6 +736,28 @@ function PaperEditor({ id }: { id: string }) {
               <p className="text-xs text-good">Marks, answers and marking schemes agree.</p>
             )}
           </Card>
+          {!locked && unit && (
+            <Card title="Change with AI">
+              <Textarea rows={3} aria-label="What to change in this paper" value={wish} onChange={(e) => setWish(e.target.value)} placeholder="e.g. Make section B harder and add a case on malaria in pregnancy" />
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" variant="primary" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'change'} disabled={wish.trim().length < 3} onClick={() => void change()}>
+                  Change the paper
+                </Button>
+                {before && (
+                  <Button
+                    size="sm"
+                    icon={<Undo2 className="h-3.5 w-3.5" />}
+                    onClick={() => {
+                      set({ title: before.title, instructions: before.instructions, duration: before.duration, sections: before.sections, totalMarks: before.totalMarks, model: before.model });
+                      setBefore(null);
+                    }}
+                  >
+                    Undo
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
           <Card title="Export">
             <div className="space-y-2">
               <div className="text-xs font-medium text-muted">Question paper</div>

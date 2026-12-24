@@ -1,11 +1,11 @@
-import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply } from './protocol';
+import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OcrBy } from './protocol';
 
 // The app's side of the engine worker. Two copies of the worker run: "data"
 // owns the SQLite database; "tasks" reads PDFs, runs OCR and builds exports, so
 // a 300-page scan never holds up saving or searching.
 
 type ProgressListener = (p: EngineProgress) => void;
-type OcrHandler = (image: Blob) => Promise<string>;
+type OcrHandler = (image: Blob, by: OcrBy) => Promise<string>;
 type Lane = 'data' | 'tasks';
 
 interface TaskOptions {
@@ -41,11 +41,11 @@ class Engine {
 
   private receive(msg: EngineReply): void {
     if ('ocr' in msg) {
-      // Every task hands over the same device OCR.
+      // Every task hands over the same readers.
       const handler = [...this.pending.values()].find((p) => p.ocr)?.ocr;
       const answer = (reply: HostReply) => this.worker.postMessage(reply);
       if (!handler) return answer({ hostId: msg.hostId, error: 'Device OCR is not available.' });
-      handler(msg.ocr).then(
+      handler(msg.ocr, msg.by).then(
         (text) => answer({ hostId: msg.hostId, text }),
         (err: Error) => answer({ hostId: msg.hostId, error: err.message || String(err) }),
       );

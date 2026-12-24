@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Download, ListChecks, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import type { BankQuestion, QuestionType } from '../lib/model';
-import { ai } from '../lib/ai/router';
 import { exportDocument } from '../lib/exporters';
-import { sortUnits } from '../lib/curriculum';
-import { blankQuestion, fromBank, fromServerQuestion, toBank, TYPE_LABEL } from '../lib/papers';
+import { blankQuestion, fromBank, toBank, TYPE_LABEL } from '../lib/papers';
 import { unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, useWorkspace } from '../state/store';
-import { docMeta, plural, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
+import { docMeta, plural } from '../state/helpers';
+import { writeQuestions } from '../state/papers';
+import { useSourceQuestion } from '../ui/SourceQuestion';
+import { ScopeFilter } from '../ui/ScopeFilter';
+import { inScope, type Scope } from '../lib/scope';
 import { useContextMenu } from '../ui/ContextMenu';
 import { questionMenu } from '../ui/questionMenu';
 import { QuestionEditor } from '../ui/QuestionEditor';
@@ -47,7 +49,6 @@ export default function BankView() {
   const deleteItem = async (id: string) => {
     if (await confirm('Delete this question from the bank?', { danger: true, ok: 'Delete' })) remove('bank', id);
   };
-  const units = sortUnits(ws.units);
   const unitId = route.query.get('unit') ?? '';
   const topicId = route.query.get('topic') ?? '';
   const wanted = route.query.get('question');
@@ -59,13 +60,20 @@ export default function BankView() {
   const [difficulty, setDifficulty] = useState<'easy' | 'moderate' | 'hard' | 'mixed'>('mixed');
   const setFilter = (k: 'unit' | 'topic', v: string) => navigate('/bank', { unit: k === 'unit' ? v || undefined : unitId || undefined, topic: k === 'topic' ? v || undefined : k === 'unit' ? undefined : topicId || undefined }, true);
   const topic = unit?.topics.find((t) => t.id === topicId);
+  const { ask, question } = useSourceQuestion();
+  const [area, setArea] = useState<Scope>({});
+  const scope: Scope = { ...area, unitId: unitId || undefined };
+  const setScope = ({ unitId: next, ...rest }: Scope) => {
+    setArea(rest);
+    if ((next ?? '') !== unitId) setFilter('unit', next ?? '');
+  };
 
   const items = useMemo(
     () =>
       ws.bank
-        .filter((b) => (!unitId || b.unitId === unitId) && (!topicId || b.topicId === topicId) && (!type || b.type === type) && (!q || `${b.prompt} ${b.topic}`.toLowerCase().includes(q.toLowerCase())))
+        .filter((b) => (!unitId || b.unitId === unitId) && (!Object.values(area).some((v) => v !== undefined) || ws.units.some((u) => u.id === b.unitId && inScope(u, area))) && (!topicId || b.topicId === topicId) && (!type || b.type === type) && (!q || `${b.prompt} ${b.topic}`.toLowerCase().includes(q.toLowerCase())))
         .sort((a, b) => a.topic.localeCompare(b.topic) || a.createdAt.localeCompare(b.createdAt)),
-    [ws.bank, unitId, topicId, type, q],
+    [ws.bank, ws.units, area, unitId, topicId, type, q],
   );
 
   const setItem = (nq: BankQuestion) => update((w) => ({ ...w, bank: w.bank.map((b) => (b.id === nq.id ? nq : b)) }));
@@ -73,11 +81,9 @@ export default function BankView() {
   const generate = () =>
     run('gen', async () => {
       if (!unit || !topic) throw new Error('Choose a course unit and topic first.');
-      const res = await ai.questions(
-        { unit: unitCtx(unit), topic: topicCtx(topic), count, types, difficulty, sources: sourcesFor(unitReferences(ws, unit), `${topic.title} ${topic.subtopics.join(' ')}`, 30_000) },
-      );
-      const adds = res.questions.map((sq) => toBank({ ...fromServerQuestion(sq), topic: topic.title }, unit.id, 'ai', topic.id));
-      update((w) => ({ ...w, bank: [...w.bank, ...adds] }));
+      // Documents the tutor agrees to use are linked to the unit, and so used.
+      if (!(await ask([unit], [topic]))) return;
+      const adds = await writeQuestions({ unitId: unit.id, topicId: topic.id, count, types, difficulty });
       toast(`${plural(adds.length, 'question')} with solutions added`);
     });
 
@@ -105,15 +111,8 @@ export default function BankView() {
         )
       }
     >
-      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <Select aria-label="Course unit" value={unitId} onChange={(e) => setFilter('unit', e.target.value)}>
-          <option value="">All course units</option>
-          {units.map((u) => (
-            <option key={u.id} value={u.id}>
-              {unitLabel(u)}
-            </option>
-          ))}
-        </Select>
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <ScopeFilter value={scope} onChange={setScope} />
         <Select aria-label="Topic" value={topicId} onChange={(e) => setFilter('topic', e.target.value)} disabled={!unit}>
           <option value="">All topics</option>
           {unit?.topics.map((t) => (
@@ -130,7 +129,7 @@ export default function BankView() {
             </option>
           ))}
         </Select>
-        <div className="relative">
+        <div className="relative col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input className="pl-9" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
         </div>
@@ -234,6 +233,7 @@ export default function BankView() {
           )}
         </aside>
       </div>
+      {question}
     </Page>
   );
 }

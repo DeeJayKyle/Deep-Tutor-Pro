@@ -82,6 +82,17 @@ export interface Unit extends Tracked {
   updatedAt: string;
 }
 
+/** A newer text for a note the tutor approved or edited, waiting for their yes. */
+export interface NoteProposal {
+  markdown: string;
+  reason: 'references' | 'online';
+  summary: string; // what changed, in a few words
+  base: string; // fingerprint of the text it was made from
+  sourceIds: ID[];
+  model: string;
+  createdAt: string;
+}
+
 export interface Note extends Tracked {
   id: ID;
   unitId: ID;
@@ -92,6 +103,11 @@ export interface Note extends Tracked {
   hourEnd: number;
   status: 'draft' | 'final';
   sourceIds: ID[];
+  written?: string; // fingerprint of the text as AI wrote it: the same means nobody edited it
+  weighed?: ID[]; // library documents already considered for this note
+  checkedAt?: string; // when new advances were last looked for online
+  proposal?: NoteProposal;
+  refreshed?: { reason: 'references' | 'online'; summary: string; at: string }; // the last update
   model: string;
   createdAt: string;
   updatedAt: string;
@@ -116,6 +132,11 @@ export interface Reference extends Tracked {
   pages: number;
   ocrPages: number;
   unitIds: ID[];
+  folder?: string; // where it was in the folder it came from, e.g. "Year 1/Semester 2/PHA 112"
+  url?: string; // where it was downloaded from, or can be found
+  license?: string;
+  citation?: string; // the book named in a curriculum that this is
+  recordOnly?: boolean; // only what is known about a book; its text is not here
   addedAt: string;
   updatedAt?: string;
 }
@@ -199,6 +220,7 @@ export interface ExamFormat extends Tracked {
   styleNotes: string;
   sections: FormatSection[];
   builtIn?: boolean;
+  referenceId?: ID; // the past paper it was learned from
   createdAt: string;
   updatedAt?: string;
 }
@@ -265,6 +287,19 @@ export interface MarkEntry extends Tracked {
   updatedAt: string;
 }
 
+/** One thing the assistant can do; checked again (state/assistant.ts) before it is done. */
+export interface PlanStep {
+  action: Record<string, unknown>;
+  text: string;
+  result?: string;
+  link?: string;
+  failed?: boolean;
+}
+export interface Plan {
+  state: 'waiting' | 'asked' | 'done' | 'dismissed';
+  steps: PlanStep[];
+}
+
 export interface ChatMessage {
   id: ID;
   role: 'user' | 'assistant';
@@ -273,6 +308,7 @@ export interface ChatMessage {
   model?: string;
   sources?: { title: string; url: string; provider?: string }[];
   error?: boolean;
+  plan?: Plan; // what the assistant offers to do in the app
   createdAt: string;
 }
 
@@ -286,6 +322,14 @@ export interface Chat extends Tracked {
   updatedAt: string;
 }
 
+/** The tutor's standing instructions to the AI, for everything and per kind of work. */
+export interface Guidance {
+  all: string;
+  notes: string;
+  papers: string;
+  questions: string;
+}
+
 export interface Settings extends Tracked {
   institution: string;
   tutorName: string;
@@ -293,6 +337,7 @@ export interface Settings extends Tracked {
   academicYear: string;
   provider: 'gemini'; // the only AI; kept because version 2.2 devices sharing this workspace read it
   noteDetail: 'brief' | 'standard' | 'comprehensive';
+  guidance: Guidance;
   components: GradeComponent[];
   bands: GradeBand[];
   passMark: number;

@@ -1,17 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileSearch, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2, Upload } from 'lucide-react';
+import { BookOpenText, FileSearch, FolderOpen, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2, Wand2 } from 'lucide-react';
 import type { Reference, ReferenceCategory } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
 import { Snippet } from '../ui/previews';
-import { ACCEPT, eachOf } from '../lib/extract';
+import { eachOf } from '../lib/extract';
+import { fromDrop, incoming, type Incoming } from '../lib/folders';
+import { extractTextFromMedia } from '../lib/ocr';
 import { sortUnits } from '../lib/curriculum';
+import { inScope, type Scope } from '../lib/scope';
+import { AddDocuments, useTakeFolder } from '../ui/AddDocuments';
+import { FindBooks } from '../ui/FindBooks';
+import { ScopeFilter } from '../ui/ScopeFilter';
 import { unitLabel } from '../lib/workspace';
 import { patch, remove, useWorkspace } from '../state/store';
-import { useRoute } from '../state/router';
+import { navigate, useRoute } from '../state/router';
+import { requireAi } from '../lib/ai/router';
 import { addReference, CATEGORY_LABEL, formatBytes } from '../state/library';
 import { formatDate } from '../state/helpers';
-import { A, Badge, Button, Card, Checkbox, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Progress, Select, Textarea, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Checkbox, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Progress, Select, Textarea, useAction, useUi } from '../ui/kit';
 
 interface Job {
   name: string;
@@ -25,13 +32,14 @@ interface Job {
 export function useUploader(defaults: { category?: ReferenceCategory; unitIds?: string[] } = {}) {
   const { toast } = useUi();
   const [jobs, setJobs] = useState<Job[]>([]);
-  const upload = async (files: File[]): Promise<Reference[]> => {
+  const upload = async (picked: (File | Incoming)[]): Promise<Reference[]> => {
+    const files = picked.map((f) => (f instanceof File ? incoming(f) : f));
     const added: Reference[] = [];
     setJobs(files.map((f) => ({ name: f.name, message: 'Waiting…', fraction: 0 })));
     await eachOf(files, 3, async (file, i) => {
       const set = (j: Partial<Job>) => setJobs((all) => all.map((x, k) => (k === i ? { ...x, ...j } : x)));
       try {
-        const ref = await addReference(file, { ...defaults, onProgress: (message, fraction) => set({ message, fraction: fraction ?? 0 }), onNote: (note) => set({ note }) });
+        const ref = await addReference(await file.open(), { ...defaults, folder: file.folder || undefined, onProgress: (message, fraction) => set({ message, fraction: fraction ?? 0 }), onNote: (note) => set({ note }) });
         added.push(ref);
         set({ message: `Added — ${ref.text.length.toLocaleString()} characters${ref.ocrPages ? `, ${ref.ocrPages} page(s) read by OCR` : ''}`, fraction: 1, done: true });
       } catch (err) {
@@ -70,20 +78,23 @@ export default function LibraryView() {
   const { confirm, toast } = useUi();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<'' | ReferenceCategory>('');
-  const [unitFilter, setUnitFilter] = useState(route.query.get('unit') ?? '');
+  const [scope, setScope] = useState<Scope>(() => ({ unitId: route.query.get('unit') ?? undefined }));
+  const unitFilter = scope.unitId ?? '';
+  const [finding, setFinding] = useState(false);
+  const take = useTakeFolder(() => navigate('/'));
   const { upload, busy, view } = useUploader({ unitIds: unitFilter ? [unitFilter] : [] });
   const [dragging, setDragging] = useState(false);
   const openId = route.parts[1];
   const open = ws.references.find((r) => r.id === openId);
-  const units = sortUnits(ws.units);
 
-  const pool = useMemo(
-    () =>
-      ws.references
-        .filter((r) => (!cat || r.category === cat) && (!unitFilter || r.unitIds.includes(unitFilter)))
-        .sort((a, b) => b.addedAt.localeCompare(a.addedAt)),
-    [ws.references, cat, unitFilter],
-  );
+  const pool = useMemo(() => {
+    const chosen = Object.values(scope).some((v) => v !== undefined) ? ws.units.filter((u) => inScope(u, scope)) : null;
+    const ids = new Set(chosen?.map((u) => u.id));
+    const direct = new Set(chosen?.flatMap((u) => u.referenceIds));
+    return ws.references
+      .filter((r) => (!cat || r.category === cat) && (!chosen || direct.has(r.id) || r.unitIds.some((id) => ids.has(id))))
+      .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  }, [ws.references, ws.units, cat, scope]);
   // Names match at once; the contents come from the full-text index in the engine.
   const query = q.trim();
   const [found, setFound] = useState<{ q: string; hits: SearchHit[] } | null>(null);
@@ -110,9 +121,14 @@ export default function LibraryView() {
       title="Reference library"
       subtitle="Textbooks, guidelines, past papers, slides and photos. Text is read on this device (with OCR for scans and images) and used to ground notes and exams."
       actions={
-        <FileButton multiple accept={ACCEPT} variant="primary" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void upload(f)} disabled={busy}>
-          Upload documents
-        </FileButton>
+        <>
+          <AddDocuments onFiles={(f) => void upload(f)} then={() => navigate('/')} disabled={busy}>
+            Upload documents
+          </AddDocuments>
+          <Button icon={<BookOpenText className="h-4 w-4" />} onClick={() => setFinding(true)}>
+            Free books
+          </Button>
+        </>
       }
     >
       <div
@@ -124,17 +140,19 @@ export default function LibraryView() {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          const files = [...e.dataTransfer.files];
-          if (files.length) void upload(files);
+          fromDrop(e.dataTransfer).then(
+            ({ found, skipped }) => (skipped || found.some((f) => f.folder) ? take({ found, skipped }) : found.length ? void upload(found) : undefined),
+            () => toast('This folder could not be opened.', 'bad'),
+          );
         }}
         className={`mb-4 rounded-xl border-2 border-dashed p-5 text-center text-sm transition ${dragging ? 'border-accent bg-accent/10' : 'border-line text-muted'}`}
       >
-        Drop files here — PDF (including scanned), Word, PowerPoint, Excel, OpenDocument, text, HTML or photos of pages.
+        Drop files or folders here — PDF (including scanned), Word, PowerPoint, Excel, OpenDocument, text, HTML, photos of pages or handwriting. Pages that are hard to read are read by AI.
       </div>
       {view && <div className="mb-4">{view}</div>}
 
-      <div className="mb-4 grid gap-2 sm:grid-cols-3">
-        <div className="relative">
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-3">
+        <div className="relative col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input className="pl-9" placeholder="Search names and contents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search library" />
         </div>
@@ -146,14 +164,7 @@ export default function LibraryView() {
             </option>
           ))}
         </Select>
-        <Select value={unitFilter} onChange={(e) => setUnitFilter(e.target.value)} aria-label="Course unit">
-          <option value="">All course units</option>
-          {units.map((u) => (
-            <option key={u.id} value={u.id}>
-              {unitLabel(u)}
-            </option>
-          ))}
-        </Select>
+        <ScopeFilter value={scope} onChange={setScope} />
       </div>
 
       {hits.length > 0 && (
@@ -189,10 +200,17 @@ export default function LibraryView() {
                 <Badge tone={r.category === 'curriculum' ? 'accent' : 'muted'}>{CATEGORY_LABEL[r.category].split(' /')[0]}</Badge>
               </div>
               <div className="mb-2 text-xs text-muted">
-                {formatBytes(r.size)}
+                {r.recordOnly ? 'Book details only' : formatBytes(r.size)}
+                {r.license ? ` · ${r.license}` : ''}
                 {r.pages ? ` · ${r.pages} page${r.pages === 1 ? '' : 's'}` : ''}
                 {r.ocrPages ? ` · ${r.ocrPages} by OCR` : ''} · {formatDate(r.addedAt)}
               </div>
+              {r.folder && (
+                <div className="mb-2 truncate text-xs text-muted" title={r.folder}>
+                  <FolderOpen className="mr-1 inline h-3.5 w-3.5" />
+                  {r.folder}
+                </div>
+              )}
               <p className="mb-3 line-clamp-3 text-xs text-muted">{r.text.slice(0, 400)}</p>
               <div className="mb-3 flex flex-wrap gap-1">
                 {r.unitIds.map((id) => {
@@ -236,7 +254,8 @@ export default function LibraryView() {
         </div>
       )}
 
-      {open && <ReferenceDialog reference={open} />}
+      {open && <ReferenceDialog key={open.id} reference={open} />}
+      {finding && <FindBooks onClose={() => setFinding(false)} />}
     </Page>
   );
 }
@@ -246,6 +265,22 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
   const close = () => (window.location.hash = '#/library');
   const [text, setText] = useState(r.text);
   const units = sortUnits(ws.units);
+  const { busy, run } = useAction();
+  const [step, setStep] = useState('');
+  /** The file itself is not kept, only its text, so it is picked again. */
+  const readAgain = (file: File) =>
+    run('read', async () => {
+      await requireAi();
+      try {
+        const ex = await extractTextFromMedia(file, (m) => setStep(m), undefined, 'all');
+        if (!ex.text.trim()) throw new Error('AI found no text in this file either.');
+        setText(ex.text);
+        setStep(`${ex.note ?? 'Read.'} Compare it, then save.`);
+      } catch (err) {
+        setStep('');
+        throw err;
+      }
+    });
   return (
     <Modal
       open
@@ -313,6 +348,25 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
           )}
         </div>
         <div className="md:col-span-2">
+          {(r.url || r.citation) && (
+            <p className="mb-2 text-xs text-muted">
+              {r.citation && <>Named in the curriculum as: {r.citation} </>}
+              {r.url && (
+                <a className="text-accent underline underline-offset-2" href={r.url} target="_blank" rel="noopener noreferrer">
+                  Where it is from
+                </a>
+              )}
+              {r.license && <> · {r.license}</>}
+            </p>
+          )}
+          {(r.ocrPages > 0 || r.category === 'image') && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+              <FileButton accept=".pdf,image/*" icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onFiles={(f) => void readAgain(f[0])}>
+                Read again with AI
+              </FileButton>
+              <span className="min-w-0 flex-1">{step || 'For handwriting or poor scans: choose the same file again, and AI reads its scanned pages.'}</span>
+            </div>
+          )}
           <Field label={`Extracted text (${text.length.toLocaleString()} characters) — correct OCR mistakes here`}>
             <Textarea className="h-[55vh] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
           </Field>

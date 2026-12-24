@@ -1,8 +1,9 @@
 import type { Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { applyUnitDetail, hourRanges, needsOutline, sortUnits, unitSection, unitSurroundings } from '../lib/curriculum';
-import { now, uid, unitLabel } from '../lib/workspace';
+import { fingerprint, now, uid, unitLabel } from '../lib/workspace';
 import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
+import { noteExamples } from './papers';
 import { defineJob, startJob, type JobContext } from './jobs';
 import { store, update } from './store';
 
@@ -113,6 +114,7 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
   ctx.step(`Writing “${topic.title}”…`);
   const range = hourRanges(unit.topics)[topic.id];
   const at = unit.topics.indexOf(topic);
+  const examples = noteExamples(ws, unit, topicId);
   const res = await ai.notes(
     {
       programme: programmeTitle(ws, unit),
@@ -124,6 +126,8 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
       sources: sourcesFor(refs, `${topic.title} ${topic.subtopics.join(' ')} ${topic.objectives.join(' ')}`),
       detail: ws.settings.noteDetail,
       instructions,
+      ...(unit.references.length ? { books: unit.references } : {}),
+      ...(examples.length ? { examples } : {}),
     },
     ctx.signal,
   );
@@ -143,7 +147,12 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
       hourStart: range.start,
       hourEnd: range.end,
       status: 'draft' as const,
-      sourceIds: refs.filter((r) => r.text.trim()).slice(0, 10).map((r) => r.id),
+      sourceIds: refs.filter((r) => r.text.trim() && !r.recordOnly).slice(0, 10).map((r) => r.id),
+      written: fingerprint(res.markdown),
+      weighed: [...new Set([...refs, ...unitReferences(ws, unit)].map((r) => r.id))],
+      checkedAt: undefined,
+      proposal: undefined,
+      refreshed: undefined,
       model: res.model,
       createdAt: existing?.createdAt ?? t,
       updatedAt: t,

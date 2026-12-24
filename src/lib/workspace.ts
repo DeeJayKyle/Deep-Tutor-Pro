@@ -1,5 +1,6 @@
 import type {
   BankQuestion,
+  Plan,
   Chat,
   ClassGroup,
   ExamFormat,
@@ -7,6 +8,7 @@ import type {
   GradeComponent,
   MarkEntry,
   Note,
+  NoteProposal,
   Paper,
   Programme,
   Question,
@@ -22,6 +24,13 @@ import { fromScaled, toScaled } from './grading';
 
 export const uid = (prefix = ''): string =>
   prefix + (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+
+/** A short mark of a text: when it is the same, the text was not changed. */
+export function fingerprint(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}.${h.toString(36)}`;
+}
 
 export const now = (): string => new Date().toISOString();
 
@@ -99,6 +108,7 @@ export function defaultSettings(): Settings {
     academicYear: currentAcademicYear(),
     provider: 'gemini',
     noteDetail: 'standard',
+    guidance: { all: '', notes: '', papers: '', questions: '' },
     components: DEFAULT_COMPONENTS.map((c) => ({ ...c })),
     bands: DEFAULT_BANDS.map((b) => ({ ...b })),
     passMark: 50,
@@ -223,6 +233,21 @@ function normUnit(r: Raw): Unit {
   };
 }
 
+/** Links come from outside: only web addresses are kept. */
+const webLink = (v: unknown): string | undefined => (/^https?:\/\//i.test(str(v)) ? str(v) : undefined);
+
+const normGuidance = (v: unknown): Settings['guidance'] => {
+  const g = isObj(v) ? v : {};
+  return { all: str(g.all), notes: str(g.notes), papers: str(g.papers), questions: str(g.questions) };
+};
+const normProposal = (v: unknown): NoteProposal | undefined =>
+  isObj(v) && str(v.markdown) ? { markdown: str(v.markdown), reason: oneOf(v.reason, ['references', 'online'] as const, 'references'), summary: str(v.summary), base: str(v.base), sourceIds: strs(v.sourceIds), model: str(v.model), createdAt: str(v.createdAt) } : undefined;
+
+const normPlan = (p: Raw): Plan => ({
+  state: oneOf(p.state, ['waiting', 'asked', 'done', 'dismissed'] as const, 'dismissed'),
+  steps: arr(p.steps).map((s) => ({ action: isObj(s.action) ? s.action : {}, text: str(s.text), result: str(s.result) || undefined, link: /^\/[^/]/.test(str(s.link)) ? str(s.link) : undefined, failed: Boolean(s.failed) || undefined })),
+});
+
 export function normalizeWorkspace(input: unknown): Workspace {
   const ws = normalizeFields(input);
   if (!isObj(input)) return ws;
@@ -267,6 +292,7 @@ function normalizeFields(input: unknown): Workspace {
     academicYear: str(s.academicYear, base.settings.academicYear),
     provider: 'gemini',
     noteDetail: oneOf(s.noteDetail, ['brief', 'standard', 'comprehensive'] as const, 'standard'),
+    guidance: normGuidance(s.guidance),
     components: components.length ? components : base.settings.components,
     bands: bands.length ? bands.sort((a, b) => b.min - a.min) : base.settings.bands,
     passMark: num(s.passMark, 50),
@@ -281,6 +307,7 @@ function normalizeFields(input: unknown): Workspace {
       instructions: str(f.instructions),
       styleNotes: str(f.styleNotes),
       builtIn: Boolean(f.builtIn),
+      referenceId: str(f.referenceId) || undefined,
       createdAt: str(f.createdAt, t),
       updatedAt: str(f.updatedAt) || undefined,
       sections: arr(f.sections).map((x) => ({
@@ -337,6 +364,11 @@ function normalizeFields(input: unknown): Workspace {
         hourEnd: num(n.hourEnd, num(n.hourStart, 1)),
         status: oneOf(n.status, ['draft', 'final'] as const, 'draft'),
         sourceIds: strs(n.sourceIds),
+        written: str(n.written) || undefined,
+        weighed: Array.isArray(n.weighed) ? strs(n.weighed) : undefined,
+        checkedAt: str(n.checkedAt) || undefined,
+        proposal: normProposal(n.proposal),
+        refreshed: isObj(n.refreshed) ? { reason: oneOf(n.refreshed.reason, ['references', 'online'] as const, 'references'), summary: str(n.refreshed.summary), at: str(n.refreshed.at) } : undefined,
         model: str(n.model),
         createdAt: str(n.createdAt, t),
         updatedAt: str(n.updatedAt, t),
@@ -353,6 +385,11 @@ function normalizeFields(input: unknown): Workspace {
         pages: num(x.pages),
         ocrPages: num(x.ocrPages),
         unitIds: strs(x.unitIds),
+        folder: str(x.folder) || undefined,
+        url: webLink(x.url),
+        license: str(x.license) || undefined,
+        citation: str(x.citation) || undefined,
+        recordOnly: Boolean(x.recordOnly) || undefined,
         addedAt: str(x.addedAt, t),
         updatedAt: str(x.updatedAt) || undefined,
       }),
@@ -427,6 +464,7 @@ function normalizeFields(input: unknown): Workspace {
           model: str(m.model) || undefined,
           sources: arr(m.sources).map((x) => ({ title: str(x.title), url: str(x.url), provider: str(x.provider) || undefined })),
           error: Boolean(m.error) || undefined,
+          plan: isObj(m.plan) ? normPlan(m.plan) : undefined,
           createdAt: str(m.createdAt, t),
         })),
         createdAt: str(c.createdAt, t),

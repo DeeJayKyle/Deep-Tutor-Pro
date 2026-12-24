@@ -40,6 +40,9 @@ export interface NotesBody {
   /** Titles of the topics taught before and after this one, in order. */
   before?: string[];
   after?: string[];
+  /** Books the curriculum recommends for the unit. */
+  books?: string[];
+  examples?: SourceText[];
   audience?: string;
   instructions?: string;
 }
@@ -62,6 +65,8 @@ export interface AssessmentBody {
   style_notes: string;
   instructions: string;
   sources: Sources;
+  /** Existing work of this lecturer or college, to follow in style. */
+  examples?: SourceText[];
 }
 export interface QuestionsBody {
   unit: UnitCtx;
@@ -70,6 +75,8 @@ export interface QuestionsBody {
   types: string[];
   difficulty: string;
   sources: Sources;
+  examples?: SourceText[];
+  instructions?: string;
 }
 export interface Turn {
   role: 'user' | 'assistant';
@@ -95,7 +102,27 @@ export interface SuggestBody {
 export interface MatchBody {
   name: string;
   category: string;
+  /** The folders it came from. */
+  folder?: string;
   /** The opening of the document, and what it says further in. */
   text: string;
   units: { label: string; topics: string[] }[];
+}
+
+export interface UpdateBody {
+  title: string;
+  unit: UnitCtx;
+  markdown: string;
+  /** New library documents, numbered on from the ones the notes already cite. */
+  sources: SourceText[];
+  /** What was found on the web, with its links. */
+  findings?: string;
+}
+
+/** What the assistant may do, described to it, and what it may do it to. */
+export interface CommandBody {
+  text: string;
+  history: Turn[];
+  actions: string;
+  workspace: string;
 }

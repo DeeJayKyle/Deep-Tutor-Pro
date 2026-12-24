@@ -7,11 +7,11 @@ import { oldAccount, onOldAccount } from '../lib/oldCloud';
 import { needsOutline, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
-import { A, Card, Empty, LinkButton, Page } from '../ui/kit';
+import { A, Card, LinkButton, Page } from '../ui/kit';
 import { AutopilotCard } from '../ui/Autopilot';
 import { StewardCard } from '../ui/StewardCard';
 import { usePrefs, type DevicePrefs } from '../lib/prefs';
-import { MeterList } from '../ui/Charts';
+import { CompletionCard } from '../ui/Completion';
 import { formatDate, plural } from '../state/helpers';
 
 interface Step {
@@ -45,6 +45,8 @@ export function nextSteps(ws: Workspace, { hasKey, oldCopy, autoAi = 'off' }: { 
     const g = gaps[0];
     steps.push({ icon: FileText, title: `Write notes for ${g.u.code || g.u.title}`, detail: `${plural(g.missing, 'topic')} in this unit ${g.missing === 1 ? 'has' : 'have'} no lecture notes${gaps.length > 1 ? `; ${plural(gaps.length - 1, 'other unit')} too` : ''}.`, to: `/units/${g.u.id}?tab=notes`, action: 'Generate' });
   }
+  const updates = ws.notes.filter((n) => n.proposal);
+  if (updates.length) steps.push({ icon: Sparkles, title: `Look at ${plural(updates.length, 'proposed update')}`, detail: 'New references or advances online add to notes you approved or edited.', to: `/notes/${updates[0].id}`, action: 'Review' });
   const draftPapers = ws.papers.filter((p) => p.status === 'draft');
   if (draftPapers.length) steps.push({ icon: ClipboardList, title: `Review ${plural(draftPapers.length, 'draft paper')}`, detail: 'Check the questions and marking scheme, then approve as final.', to: `/assessments/${draftPapers[0].id}`, action: 'Review' });
   const draftNotes = ws.notes.filter((n) => n.status === 'draft');
@@ -72,10 +74,6 @@ export default function Home() {
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 6);
-  const covered = coveredTopics(ws);
-  const coverage = sortUnits(ws.units)
-    .filter((u) => u.topics.length)
-    .map((u) => ({ id: u.id, label: u.code || u.title, value: (u.topics.filter((t) => covered.has(t.id)).length / u.topics.length) * 100, href: href(`/units/${u.id}`, { tab: 'notes' }), detail: unitLabel(u) }));
   const stats: [string, number, string][] = [
     ['Course units', ws.units.length, '/units'],
     ['Lecture notes', ws.notes.length, '/notes'],
@@ -90,6 +88,7 @@ export default function Home() {
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
       <AutopilotCard />
       <StewardCard />
+      <CompletionCard units={ws.units} />
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="lg:col-span-2" aria-labelledby="next-steps">
           <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">
@@ -156,17 +155,7 @@ export default function Home() {
           </p>
         </Card>
 
-        <Card title="Lecture notes coverage" actions={<A to="/notes">All notes</A>} className="lg:col-span-2">
-          {coverage.length === 0 ? (
-            <Empty icon={<GraduationCap className="h-8 w-8" />} title="No course outlines yet" action={<LinkButton to="/curriculum" query={{ import: '1' }} variant="primary">Import a curriculum</LinkButton>}>
-              Once units have topics, this shows how much of each unit already has lecture notes.
-            </Empty>
-          ) : (
-            <MeterList ariaLabel="Share of topics with lecture notes, per course unit" rows={coverage} />
-          )}
-        </Card>
-
-        <Card title="Recent work">
+        <Card title="Recent work" className="lg:col-span-3">
           {recent.length === 0 ? (
             <p className="text-sm text-muted">Notes, papers and Deep Solve conversations appear here.</p>
           ) : (

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import type { Database, SAHPoolUtil, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OpenResult } from '../lib/engine/protocol';
+import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OcrBy, OpenResult } from '../lib/engine/protocol';
 import { deleteJob, kvDelete, kvGet, kvSet, listJobs, loadStored, prepareDatabase, putJob, saveDelta, searchChunks } from '../lib/engine/database';
 import { migrateEntries } from '../lib/engine/migrate';
 import { idbDelete, idbEntries, idbGet, idbSet, MIGRATED_KEY } from '../lib/idb';
@@ -97,12 +97,12 @@ async function migrate(target: Database, report: Report): Promise<boolean> {
 
 let hostCalls = 0;
 const waiting = new Map<number, { resolve: (t: string) => void; reject: (e: Error) => void }>();
-/** Read an image with the device's own OCR, which only the page can reach. */
-const hostOcr = (image: Blob): Promise<string> =>
+/** Read an image with the device's own OCR or with AI, which only the page can reach. */
+const hostOcr = (by: OcrBy) => (image: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const hostId = ++hostCalls;
     waiting.set(hostId, { resolve, reject });
-    scope.postMessage({ hostId, ocr: image } satisfies EngineReply);
+    scope.postMessage({ hostId, ocr: image, by } satisfies EngineReply);
   });
 
 const handlers: Handlers = {
@@ -125,9 +125,9 @@ const handlers: Handlers = {
   jobsList: () => listJobs(database()),
   jobPut: ({ job }) => (putJob(database(), job), null),
   jobDelete: ({ id }) => (deleteJob(database(), id), null),
-  extract: async ({ file, baseUrl, nativeOcr, nativeFirst }, report, signal) => {
+  extract: async ({ file, baseUrl, nativeOcr, nativeFirst, expert }, report, signal) => {
     const { extractFile, setExtractEnvironment } = await import('../lib/extract');
-    setExtractEnvironment({ baseUrl, nativeOcr: nativeOcr ? hostOcr : undefined, nativeFirst });
+    setExtractEnvironment({ baseUrl, nativeOcr: nativeOcr ? hostOcr('device') : undefined, nativeFirst, expert: expert && { read: hostOcr('ai'), pages: expert } });
     return extractFile(file, (message, fraction) => report({ phase: /recognis|Reading text/i.test(message) ? 'ocr' : 'read', message, fraction }), signal);
   },
   export: async ({ job }, report) => {

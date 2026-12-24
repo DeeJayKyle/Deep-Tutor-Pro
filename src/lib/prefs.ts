@@ -9,9 +9,11 @@ export interface DevicePrefs {
   inspectorOpen: boolean | null;
   /** What AI does for programmes without being asked (state/steward.ts). */
   autoAi: 'all' | 'outlines' | 'off';
+  /** Where notes are kept up to date from (state/freshness.ts). */
+  freshNotes: 'web' | 'library' | 'off';
 }
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all' };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', freshNotes: 'web' };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -38,6 +40,7 @@ function load(): DevicePrefs {
       treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
       inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
       autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' ? raw.autoAi : 'all',
+      freshNotes: raw.freshNotes === 'off' || raw.freshNotes === 'library' ? raw.freshNotes : 'web',
     };
   } catch {
     return DEFAULTS;

@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Lock, LockOpen, ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, Search, Trash2, Wand2 } from 'lucide-react';
+import { CheckCircle2, Lock, LockOpen, ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, RefreshCw, Search, Trash2, Wand2 } from 'lucide-react';
 import type { Note } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
 import { ai } from '../lib/ai/router';
 import { exportDocument, buildDocument, fileName, saveBlob, type DocFormat } from '../lib/exporters';
 import { formatHours, sortUnits } from '../lib/curriculum';
 import { provenance } from '../lib/markdown';
-import { unitLabel } from '../lib/workspace';
+import { fingerprint, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, remove, useWorkspace } from '../state/store';
 import { docMeta, formatDate, plural, programmeTitle } from '../state/helpers';
 import { Markdown, Toc } from '../ui/Markdown';
 import { formattingShortcut, MarkdownToolbar } from '../ui/MarkdownToolbar';
 import { ApprovalBadge } from '../ui/previews';
+import { ScopeFilter } from '../ui/ScopeFilter';
+import { inScope, type Scope } from '../lib/scope';
+import { acceptProposal, dismissProposal, refreshNotes } from '../state/freshness';
+import { isRunning, useJobs } from '../state/jobs';
 import { A,  Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function NotesView() {
@@ -24,15 +28,19 @@ export default function NotesView() {
 function NotesList() {
   const ws = useWorkspace();
   const [q, setQ] = useState('');
-  const units = sortUnits(ws.units);
+  const [scope, setScope] = useState<Scope>({});
+  const units = sortUnits(ws.units.filter((u) => inScope(u, scope)));
   const filtered = ws.notes.filter((n) => !q || `${n.title} ${n.markdown.slice(0, 5000)}`.toLowerCase().includes(q.toLowerCase()));
   const groups = units.map((u) => ({ unit: u, notes: filtered.filter((n) => n.unitId === u.id).sort((a, b) => a.hourStart - b.hourStart) })).filter((g) => g.notes.length);
-  const orphans = filtered.filter((n) => !ws.units.some((u) => u.id === n.unitId));
+  const orphans = Object.values(scope).some((v) => v !== undefined) ? [] : filtered.filter((n) => !ws.units.some((u) => u.id === n.unitId));
   return (
     <Page title="Lecture notes" subtitle="Organised by course unit and sorted by the contact hours in the curriculum. Open a unit to generate notes for its topics.">
-      <div className="relative mb-4 max-w-md">
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
+      <div className="relative col-span-2 lg:col-span-1">
         <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
         <Input className="pl-9" placeholder="Search notes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" />
+      </div>
+        <ScopeFilter value={scope} onChange={setScope} />
       </div>
       {groups.length === 0 && orphans.length === 0 ? (
         <Empty icon={<FileText className="h-8 w-8" />} title="No lecture notes yet" action={<LinkButton to="/units" variant="primary">Choose a course unit</LinkButton>}>
@@ -41,13 +49,14 @@ function NotesList() {
       ) : (
         <div className="space-y-4">
           {groups.map(({ unit, notes }) => (
-            <Card key={unit.id} title={<A to={`/units/${unit.id}`} query={{ tab: 'notes' }}>{unitLabel(unit)}</A>} actions={<span className="text-xs text-muted">Year {unit.year} · {plural(notes.length, 'note')}</span>} padded={false}>
+            <Card key={unit.id} title={<A to={`/units/${unit.id}`} query={{ tab: 'notes' }}>{unitLabel(unit)}</A>} actions={<span className="text-xs text-muted">Year {unit.year}{unit.semester ? ` · Semester ${unit.semester}` : ''} · {plural(notes.length, 'note')}</span>} padded={false}>
               <ul className="divide-y divide-line">
                 {notes.map((n) => (
                   <li key={n.id}>
                     <a href={`#/notes/${n.id}`} className="flex flex-wrap items-center gap-3 px-4 py-2.5 hover:bg-panel2">
                       <span className="w-28 shrink-0 text-xs font-semibold text-accent">{formatHours(n.hourStart, n.hourEnd)}</span>
                       <span className="min-w-0 flex-1 text-sm">{n.title}</span>
+                      {n.proposal && <span className="text-xs font-medium text-accent">Update proposed</span>}
                       <ApprovalBadge item={n} />
                       <span className="text-xs text-muted">{formatDate(n.updatedAt)}</span>
                     </a>
@@ -114,6 +123,8 @@ function NoteEditor({ id }: { id: string }) {
   const [mode, setMode] = useState<'preview' | 'edit' | 'split'>(() => (window.innerWidth >= 1280 ? 'split' : 'preview'));
   const [instruction, setInstruction] = useState('');
   const [undo, setUndo] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
+  useJobs(); // the update button follows its job
   const editor = useRef<HTMLTextAreaElement>(null);
 
   // The saved text this draft started from: when the saved copy changes elsewhere
@@ -172,6 +183,19 @@ function NoteEditor({ id }: { id: string }) {
       const saved = await saveBlob(blob, fileName(`${note.title} slides`, 'pptx'));
       if (saved.saved) toast(`Slide deck saved as ${saved.name}`);
     });
+
+  const accept = async () => {
+    const p = note.proposal;
+    if (!p) return;
+    if (p.base !== fingerprint(draft) && !(await confirm('Replace your latest changes?', { danger: true, ok: 'Use the update', detail: 'These notes were changed after the update was made, and the update does not have those changes.' }))) return;
+    const before = draft;
+    acceptProposal(note.id);
+    setDraft(p.markdown);
+    setUndo(before);
+    setComparing(false);
+    toast('Notes updated (Undo is available)');
+  };
+  const refreshing = isRunning('refresh-library') || isRunning('refresh-web');
 
   const revise = (text: string) =>
     run('revise', async () => {
@@ -277,6 +301,29 @@ function NoteEditor({ id }: { id: string }) {
         )}
       </div>
 
+      {note.proposal && (
+        <Card className="no-print mb-4" title={note.proposal.reason === 'online' ? 'New advances were found online for these notes' : 'New references add to these notes'}>
+          <p className="text-sm">{note.proposal.summary || 'An updated version is ready.'}</p>
+          <p className="mt-1 text-xs text-muted">Your text stays as it is until you accept. Prepared {formatDate(note.proposal.createdAt)} by {note.proposal.model}.</p>
+          {comparing && (
+            <div className="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-line p-4">
+              <Markdown source={note.proposal.markdown} citations={citationMap(note.proposal.sourceIds, ws.references)} />
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="primary" onClick={() => void accept()}>
+              Accept the update
+            </Button>
+            <Button size="sm" onClick={() => setComparing(!comparing)}>
+              {comparing ? 'Hide it' : 'Read it first'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => dismissProposal(note.id)}>
+              Dismiss
+            </Button>
+          </div>
+        </Card>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-[1fr_260px]">
         <div className={cx('grid gap-4', view === 'split' && 'lg:grid-cols-2')}>
           {view !== 'preview' && (
@@ -311,6 +358,17 @@ function NoteEditor({ id }: { id: string }) {
                 </button>
               ))}
             </div>
+          </Card>
+          <Card title="Keep up to date">
+            {note.refreshed && (
+              <p className="mb-2 text-xs text-muted">
+                Updated {formatDate(note.refreshed.at)} {note.refreshed.reason === 'online' ? 'with advances found online' : 'from new references'}: {note.refreshed.summary}
+              </p>
+            )}
+            <p className="mb-2 text-xs text-muted">{note.checkedAt ? `Last checked for new advances ${formatDate(note.checkedAt)}.` : 'Not checked for new advances yet.'}</p>
+            <Button className="w-full" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} busy={refreshing} disabled={!!note.proposal || !unit} onClick={() => void refreshNotes([note.id]).catch((err: Error) => toast(err.message, 'bad'))}>
+              Look for updates
+            </Button>
           </Card>
           <Card title="Contents">
             <Toc source={draft} onJump={() => mode === 'edit' && setMode('preview')} />

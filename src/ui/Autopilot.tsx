@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, Loader2, Square, Undo2, Upload, Wand2, X } from 'lucide-react';
-import { ACCEPT } from '../lib/extract';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, FileText, Loader2, Square, Undo2, Wand2, X } from 'lucide-react';
+import { fromDrop } from '../lib/folders';
 import { autopilotAdd, autopilotClear, autopilotStop, autopilotUndo, isActive, useAutopilot, type AutoItem } from '../state/autopilot';
 import { topicsToWrite, writeProgrammeNotes } from '../state/curriculumJobs';
 import { plural } from '../state/helpers';
 import { isRunning, useJobs } from '../state/jobs';
 import { navigate, useRoute } from '../state/router';
 import { useWorkspace } from '../state/store';
-import { Button, Card, cx, FileButton, LinkButton, Progress, useAction, useUi } from './kit';
+import { AddDocuments, useTakeFolder } from './AddDocuments';
+import { Button, Card, cx, LinkButton, Progress, useAction, useUi } from './kit';
 
 const ICON: Record<AutoItem['stage'], React.ReactNode> = {
   waiting: <FileText className="h-4 w-4 text-muted" />,
@@ -31,9 +32,7 @@ export function AutopilotCard() {
   const settled = items.filter((i) => i.stage === 'done' || i.stage === 'check' || i.stage === 'error').length;
   const attention = items.filter((i) => i.stage === 'error' || i.stage === 'check' || i.notes.length).length;
   const add = (
-    <FileButton multiple accept={ACCEPT} variant="primary" icon={<Upload className="h-4 w-4" />} onFiles={autopilotAdd}>
-      Add documents
-    </FileButton>
+    <AddDocuments />
   );
   if (!items.length)
     return (
@@ -44,9 +43,9 @@ export function AutopilotCard() {
           </span>
           <div className="min-w-0 flex-1 basis-64">
             <h2 className="font-semibold">Autopilot</h2>
-            <p className="text-sm text-muted">Add your documents, or drop them anywhere in the app: curricula, past papers, books, slides, scans and photos. They are read, sorted and linked to their units, and a curriculum becomes classes and course units.</p>
+            <p className="text-sm text-muted">Add your documents, whole folders with their subfolders, or a Google Drive link, or drop them anywhere in the app: curricula, past papers, books, slides, scans, photos and handwriting. They are read, sorted and linked to their units, and a curriculum becomes classes and course units.</p>
           </div>
-          {add}
+          <div className="flex flex-wrap gap-2">{add}</div>
         </div>
       </Card>
     );
@@ -91,7 +90,10 @@ export function AutopilotCard() {
             <li key={i.id} className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0">
               <span className="mt-0.5 shrink-0">{ICON[i.stage]}</span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{i.name}</div>
+                <div className="truncate text-sm font-medium" title={i.folder ? `${i.folder}/${i.name}` : i.name}>
+                  {i.folder && <span className="font-normal text-muted">{i.folder}/</span>}
+                  {i.name}
+                </div>
                 {i.stage === 'reading' ? <Progress value={i.fraction ?? 0} label={i.message} /> : <div className={cx('text-xs', i.stage === 'error' ? 'text-bad' : 'text-muted')}>{i.message}</div>}
                 {i.notes.map((n) => (
                   <div key={n} className="text-xs text-warn">
@@ -138,6 +140,10 @@ export function AutopilotCard() {
 export function DropAnywhere() {
   const [over, setOver] = useState(false);
   const { path } = useRoute();
+  const { toast } = useUi();
+  const take = useTakeFolder(() => navigate('/'));
+  const onFolder = useRef(take);
+  onFolder.current = take;
   useEffect(() => {
     let depth = 0;
     const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
@@ -155,17 +161,23 @@ export function DropAnywhere() {
       setOver(false);
       if (!hasFiles(e) || e.defaultPrevented) return;
       e.preventDefault();
-      const files = [...(e.dataTransfer?.files ?? [])];
-      if (!files.length) return;
-      autopilotAdd(files);
-      navigate('/');
+      if (!e.dataTransfer?.items.length && !e.dataTransfer?.files.length) return;
+      fromDrop(e.dataTransfer).then(
+        ({ found, skipped }) => {
+          if (skipped || found.some((f) => f.folder)) return onFolder.current({ found, skipped });
+          if (!found.length) return;
+          autopilotAdd(found);
+          navigate('/');
+        },
+        () => toast('This folder could not be opened.', 'bad'),
+      );
     };
     const on: [keyof WindowEventMap, (e: DragEvent) => void][] = [['dragenter', enter], ['dragleave', leave], ['dragover', move], ['drop', drop]];
     for (const [name, fn] of on) window.addEventListener(name, fn as EventListener);
     return () => {
       for (const [name, fn] of on) window.removeEventListener(name, fn as EventListener);
     };
-  }, []);
+  }, [toast]);
   if (!over || path === '/library') return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">

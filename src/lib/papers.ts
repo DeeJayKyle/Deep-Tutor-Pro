@@ -138,6 +138,26 @@ export function fromServerSections(sections: { title: string; type: string; inst
   }));
 }
 
+/** A paper in the words the AI is given and answers in. */
+export interface PlainPaper {
+  title: string;
+  instructions: string;
+  duration: string;
+  sections: { title: string; type: string; instructions: string; choose: number; questions: ServerQuestion[] }[];
+}
+export const toPlain = (p: Paper): PlainPaper => ({
+  title: p.title,
+  instructions: p.instructions,
+  duration: p.duration,
+  sections: p.sections.map((s) => ({
+    title: s.title,
+    type: s.type,
+    instructions: s.instructions,
+    choose: s.choose,
+    questions: s.questions.map((q) => ({ type: q.type, prompt: q.prompt, options: q.options, answer_index: q.answerIndex, answer: q.answer, solution: q.solution, marking_points: q.markingPoints, marks: q.marks, topic: q.topic, difficulty: q.difficulty, outcome: q.outcome })),
+  })),
+});
+
 export function formatTotal(f: Pick<ExamFormat, 'sections'>): number {
   return f.sections.reduce((a, s) => a + s.marksEach * (s.choose || s.count), 0);
 }

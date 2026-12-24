@@ -93,6 +93,9 @@ export const ExamFormatSchema = z.object({
   sections: z.array(z.object({ title: text, type: QuestionTypeSchema, count, marks_each: amount, choose: count, instructions: text })).min(1),
 });
 
+/** Books read out of a curriculum's reference list; `entry` counts from 1. */
+export const BooksSchema = z.object({ books: z.array(z.object({ entry: z.coerce.number().int().min(1), title: text.min(2), authors: z.array(text).catch([]), year: z.coerce.number().int().catch(0) })) });
+
 export const AnswerSchema = z.object({ answer: text.min(1) });
 export const MarkdownSchema = z.object({ markdown: text.min(1) });
 

@@ -1,4 +1,6 @@
-import type { Reference, ReferenceCategory, Unit } from '../lib/model';
+import type { Reference, ReferenceCategory, Unit, Workspace } from '../lib/model';
+import { categoryOf, placeOf } from '../lib/folders';
+import { inScope } from '../lib/scope';
 import { isImage, type Progress } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';
 import { now, uid } from '../lib/workspace';
@@ -65,11 +67,28 @@ export interface AddOptions {
   /** Something the tutor should check, such as pages that were hard to read. */
   onNote?: (note: string) => void;
   signal?: AbortSignal;
+  /** The folders it was in: they say what it is and where it belongs. */
+  folder?: string;
+  /** Pages for AI to read: those the device cannot read with certainty (the default), or all. */
+  aiPages?: 'hard' | 'all';
+  /** For a document from the web. */
+  origin?: Pick<Reference, 'url' | 'license' | 'citation'>;
+}
+
+/** The units a document belongs to, from the folder it was in, its name and what it says. */
+export function placeReference(ws: Workspace, name: string, folder: string | undefined, text: string): string[] {
+  if (!folder) return matchUnits(ws.units, name, text);
+  const place = placeOf(ws, folder);
+  if (place.unitId) return [place.unitId];
+  const near = ws.units.filter((u) => inScope(u, place));
+  // Its folder names a year or semester: look there first, and everywhere only if nothing fits.
+  const found = matchUnits(near, name, text);
+  return found.length || near.length === ws.units.length ? found : matchUnits(ws.units, name, text);
 }
 
 /** Read a file on the device and add it to the library. */
 export async function addReference(file: File, opts: AddOptions = {}): Promise<Reference> {
-  const ex = await extractTextFromMedia(file, opts.onProgress, opts.signal);
+  const ex = await extractTextFromMedia(file, opts.onProgress, opts.signal, opts.aiPages);
   opts.signal?.throwIfAborted();
   if (!ex.text.trim()) {
     throw new Error(
@@ -79,7 +98,8 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
     );
   }
   if (ex.note) opts.onNote?.(ex.note);
-  const category = opts.category ?? guessCategory(file.name, ex.text);
+  const byContent = guessCategory(file.name, ex.text);
+  const category = opts.category ?? (byContent === 'curriculum' || !opts.folder ? byContent : (categoryOf(opts.folder) ?? byContent));
   const ref: Reference = {
     id: uid('r-'),
     name: file.name,
@@ -90,7 +110,9 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
     pages: ex.pages,
     ocrPages: ex.ocrPages,
     // A curriculum is about all of its units; the programme itself points to it.
-    unitIds: opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : matchUnits(store.get().units, file.name, ex.text),
+    unitIds: opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : placeReference(store.get(), file.name, opts.folder, ex.text),
+    ...(opts.folder ? { folder: opts.folder } : {}),
+    ...opts.origin,
     addedAt: now(),
   };
   upsert('references', ref);

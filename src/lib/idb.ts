@@ -35,7 +35,8 @@ export const idbGet = <T>(key: string): Promise<T | undefined> => request('reado
 export const idbSet = async (key: string, value: unknown): Promise<void> => void (await request('readwrite', (s) => s.put(value, key)));
 export const idbDelete = (key: string): Promise<void> => request('readwrite', (s) => s.delete(key));
 
+export const idbKeys = async (): Promise<string[]> => (await request('readonly', (s) => s.getAllKeys())).map(String);
+
 export async function idbEntries(): Promise<[string, unknown][]> {
-  const keys = await request('readonly', (s) => s.getAllKeys());
-  return Promise.all(keys.map(async (k): Promise<[string, unknown]> => [String(k), await idbGet(String(k))]));
+  return Promise.all((await idbKeys()).map(async (k): Promise<[string, unknown]> => [k, await idbGet(k)]));
 }

@@ -6,12 +6,12 @@ import { aiKey, keySource, onKey } from '../lib/ai/key';
 import { needsOutline, sortUnits } from '../lib/curriculum';
 import { dbGet, dbSet } from '../lib/db';
 import { isOnline } from '../lib/net';
-import { getPrefs, setPrefs, type DevicePrefs } from '../lib/prefs';
+import { getPrefs, setPrefs, writesAlone, type DevicePrefs } from '../lib/prefs';
 import { unitLabel } from '../lib/workspace';
 import { listsNoTopics, readUnit, suggestOutline, writeNote } from './curriculumJobs';
 import { refreshFromLibrary, refreshFromWeb, stale } from './freshness';
 import { unitReferences } from './helpers';
-import { writeQuestions } from './papers';
+import { writePaper, writeQuestions } from './papers';
 import { CATEGORY_LABEL } from './library';
 import { allJobs, anyRunning, cancelJob, defineJob, startJob, waitFor, type JobContext } from './jobs';
 import { store, update } from './store';
@@ -19,7 +19,7 @@ import { store, update } from './store';
 // Does what is still missing in programmes made from a curriculum, without
 // being asked: outlines first, then the library's documents are given to the
 // units they are useful for, then draft notes and practice questions, unit
-// by unit. Units with reference documents are looked after the same way, and
+// by unit, and, when the tutor wants that too, a test and an exam. Units with reference documents are looked after the same way, and
 // notes are kept up to date (freshness.ts). It fills gaps only. What a tutor wrote is never replaced, and each
 // piece is made once, so what a tutor deletes stays deleted.
 
@@ -31,6 +31,7 @@ const OWN_BATCH = 40;
 const WEB_DAILY = { 'built-in': 5, own: 20, none: 0 };
 const TRIES = 3;
 const QUESTIONS = 10;
+const PAPERS = ['test', 'exam'] as const;
 
 interface Memory {
   /** Pieces that are finished. */
@@ -82,13 +83,18 @@ export function missing(ws: Workspace, mode: DevicePrefs['autoAi'], isDone: (ite
   const units = inCare(ws);
   const outlines = units.filter(needsOutline).map((u) => `outline:${u.id}`);
   const known = units.some((u) => !needsOutline(u));
-  const documents = mode === 'all' && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
+  const documents = writesAlone(mode) && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
-  const content = mode === 'all' ? units.filter((u) => !needsOutline(u)).flatMap((u) => {
+  const content = writesAlone(mode) ? units.filter((u) => !needsOutline(u)).flatMap((u) => {
     const topics = u.topics.filter((t) => t.title.trim() && t.title !== 'New topic').map((t) => `${u.id}/${t.id}`);
     return [...topics.filter((t) => !noted.has(t)).map((t) => `note:${t}`), ...topics.filter((t) => !asked.has(t)).map((t) => `bank:${t}`)];
   }) : [];
+  // Papers last: they are then set like the notes and questions before them.
+  if (mode === 'full') {
+    const set = new Set(ws.papers.map((p) => `${p.kind}:${p.unitId}`));
+    for (const u of units) if (!needsOutline(u) && u.topics.some((t) => t.title.trim() && t.title !== 'New topic')) content.push(...PAPERS.map((k) => `${k}:${u.id}`).filter((i) => !set.has(i)));
+  }
   return { outlines: outlines.filter((i) => !isDone(i)), documents: documents.filter((i) => !isDone(i)), content: content.filter((i) => !isDone(i)) };
 }
 
@@ -106,6 +112,12 @@ defineJob<null>(JOB, 3, async (_payload, item, ctx) => {
       if (kind === 'note') {
         const id = await writeNote({ unitId }, topicId, ctx, true);
         if (id) made.add(id);
+      } else if (kind === 'test' || kind === 'exam') {
+        const unit = store.get().units.find((u) => u.id === unitId);
+        if (unit && autoAi === 'full' && !store.get().papers.some((p) => p.unitId === unitId && p.kind === kind)) {
+          ctx.step(`Setting ${kind === 'exam' ? 'an exam' : 'a test'} for ${unitLabel(unit)}…`);
+          made.add((await writePaper({ unitId, kind, toBank: true }, ctx.signal)).id);
+        }
       } else {
         ctx.step(`Writing questions on “${store.get().units.find((u) => u.id === unitId)?.topics.find((t) => t.id === topicId)?.title ?? 'a topic'}”…`);
         for (const id of await writeQuestions({ unitId, topicId, count: QUESTIONS, types: ['mcq', 'short', 'essay'], onlyIfMissing: true }, ctx.signal, true)) made.add(id);
@@ -115,7 +127,7 @@ defineJob<null>(JOB, 3, async (_payload, item, ctx) => {
   } catch (err) {
     if (ctx.signal.aborted) throw err;
     if (waitFor(err)) {
-      if (kind === 'note' || kind === 'bank') count({ used: -1 });
+      if (kind !== 'outline' && kind !== 'match') count({ used: -1 });
     } else miss(item);
     throw err;
   }
@@ -180,7 +192,7 @@ export async function tend(): Promise<boolean> {
   const allowance = keySource() === 'own' ? OWN_BATCH : SHARED_DAILY - usedToday();
   const room = Math.max(0, allowance);
   const { freshNotes } = getPrefs();
-  const old = mode === 'all' && freshNotes !== 'off' ? stale(store.get(), inCare(store.get())) : { library: [], web: [] };
+  const old = writesAlone(mode) && freshNotes !== 'off' ? stale(store.get(), inCare(store.get())) : { library: [], web: [] };
   const fresh = old.library.map((id) => `fresh:${id}`).filter((i) => !settled(i)).slice(0, room);
   const web = freshNotes === 'web' ? old.web.map((id) => `web:${id}`).filter((i) => !settled(i)).slice(0, Math.max(0, WEB_DAILY[keySource()] - lookedToday())) : [];
   const [label, items] = (
@@ -188,7 +200,7 @@ export async function tend(): Promise<boolean> {
       ['Completing course outlines', waiting.outlines],
       ['Matching references to units', waiting.documents],
       ['Updating notes from new references', fresh],
-      ['Drafting notes and questions', waiting.content.slice(0, room)],
+      [mode === 'full' ? 'Drafting notes, questions and exams' : 'Drafting notes and questions', waiting.content.slice(0, room)],
       ['Looking for new advances online', web],
     ] as const
   ).find(([, list]) => list.length) ?? ['', []];
@@ -247,11 +259,11 @@ export const useHeld = (): boolean =>
   );
 
 /** How far the programmes in its care are; null when there are none. */
-export function progress(ws: Workspace): { units: number; outlines: number; topics: number; notes: number; questions: number } | null {
+export function progress(ws: Workspace): { units: number; outlines: number; topics: number; notes: number; questions: number; papers: number } | null {
   const units = inCare(ws);
   if (!units.length) return null;
   const topics = units.filter((u) => !needsOutline(u)).flatMap((u) => u.topics.map((t) => `${u.id}/${t.id}`));
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
-  return { units: units.length, outlines: units.filter((u) => !needsOutline(u)).length, topics: topics.length, notes: topics.filter((t) => noted.has(t)).length, questions: topics.filter((t) => asked.has(t)).length };
+  return { units: units.length, outlines: units.filter((u) => !needsOutline(u)).length, topics: topics.length, notes: topics.filter((t) => noted.has(t)).length, questions: topics.filter((t) => asked.has(t)).length, papers: units.filter((u) => PAPERS.every((k) => ws.papers.some((p) => p.unitId === u.id && p.kind === k))).length };
 }

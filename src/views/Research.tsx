@@ -120,7 +120,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
             <Empty icon={kind === 'research' ? <Telescope className="h-8 w-8" /> : <BookMarked className="h-8 w-8" />} title={kind === 'research' ? 'Research a topic in depth' : 'Talk to your AI teaching assistant'}>
               {kind === 'research'
                 ? 'Deep Research searches the web and your library, compares the sources, and writes a referenced report you can save as lecture notes. It can take a few minutes.'
-                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library, and work in the app for you: “Write notes and a test for all Year 1 units”, “Move Autonomic drugs to semester 2”, “Make the last exam harder”.'}
+                : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library, and work in the app for you: “Look for the Diploma in Pharmacy curriculum”, “Write lecture notes for Year 1 Semester 1”, “Set an exam for Pharmacology”, “Pause everything”. It shows what it will do and waits for your yes.'}
             </Empty>
           ) : (
             chat?.messages.map((m) => <Bubble key={m.id} m={m} onPlan={(plan) => setPlan(chat.id, m.id, plan)} />)

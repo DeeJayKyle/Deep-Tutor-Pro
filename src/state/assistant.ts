@@ -2,20 +2,26 @@ import { z } from 'zod';
 import type { PaperKind, Plan, PlanStep, Topic, Unit, Workspace } from '../lib/model';
 import { ai } from '../lib/ai/router';
 import type { Turn } from '../lib/ai/types';
+import { findLinks, fromLink, readLink } from '../lib/links';
+import { driveKey } from '../lib/ai/key';
+import { listDrive } from '../lib/drive';
 import { exportDocument } from '../lib/exporters';
 import { needsOutline, removeProgramme, sortUnits, withTopics } from '../lib/curriculum';
 import { KIND_LABEL, paperToMarkdown } from '../lib/papers';
 import { scopeLabel, unitsIn, type Scope } from '../lib/scope';
 import { now, uid, unitLabel } from '../lib/workspace';
+import { autopilot, autopilotAdd, autopilotPause, autopilotResume, canPause, canResume, organise } from './autopilot';
 import { lookUpBooks } from './books';
 import { createAll, TASK_LABEL, TASKS, toCreate, type Task } from './create';
 import { analyseUnits, generateUnitNotes, suggestOutline } from './curriculumJobs';
 import { refreshNotes } from './freshness';
 import { docMeta, plural, programmeTitle } from './helpers';
-import { defineJob, startJob } from './jobs';
+import { allJobs, anyHeld, anyRunning, defineJob, pauseJob, resumeJob, startJob } from './jobs';
+import { CATEGORY_LABEL } from './library';
 import { revisePaper, writePaper, writeQuestions } from './papers';
 import { navigate } from './router';
 import { patch, setSettings, store, update, upsert } from './store';
+import { tidyLibrary } from './tidy';
 
 // The assistant works the app: the AI turns the tutor's words into steps from
 // the list below, each is checked against the workspace, the tutor sees them
@@ -38,6 +44,11 @@ const Action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('revise_paper'), paper: text, instruction: text.min(3) }),
   z.object({ do: z.literal('update_notes'), online: z.boolean().catch(true), note: text.optional(), ...scope }),
   z.object({ do: z.literal('find_books'), ...scope }),
+  z.object({ do: z.literal('find_curriculum'), query: text.min(3) }),
+  z.object({ do: z.literal('import_curriculum'), reference: text }),
+  z.object({ do: z.literal('add_link'), url: text.min(5) }),
+  z.object({ do: z.literal('tidy_library') }),
+  z.object({ do: z.literal('tasks'), state: z.enum(['pause', 'resume']) }),
   z.object({ do: z.literal('outline'), unit: text, from: z.enum(['curriculum', 'suggestion']).catch('suggestion') }),
   z.object({ do: z.literal('add_unit'), programme: text.optional(), title: text.min(2), code: text.catch(''), year: n.int().min(1).max(10).catch(1), semester: n.int().min(0).max(4).catch(1), hours: n.min(0).max(2000).catch(0) }),
   z.object({ do: z.literal('edit_unit'), unit: text, title: text.min(2).optional(), code: text.optional(), year: n.int().min(1).max(10).optional(), semester: n.int().min(0).max(4).optional(), credits: n.min(0).max(100).optional(), hours: n.min(0).max(2000).optional(), description: text.optional(), books: few.optional(), programme: text.optional() }),
@@ -63,6 +74,11 @@ export const ACTIONS = `{"do":"create","what":["notes","questions","quiz","test"
 {"do":"revise_paper","paper":"X1","instruction":""}: change a paper as told
 {"do":"update_notes","note":"N1","online":true,"programme":"P1","year":1,"semester":1,"unit":"U1"}: bring notes up to date from new library documents and, with online, from new advances on the web
 {"do":"find_books","programme":"P1","year":1,"semester":1,"unit":"U1"}: look up the books the curriculum recommends online
+{"do":"find_curriculum","query":"Diploma in Pharmacy curriculum Uganda"}: search the web for a curriculum or syllabus that is not in the library; query says which course, level, country or institution
+{"do":"import_curriculum","reference":"R1"}: make a programme with its years, semesters, classes and course units from a curriculum in the library
+{"do":"add_link","url":"https://..."}: read a document or shared folder into the library, only from a link the lecturer gave
+{"do":"tidy_library"}: remove copies of the same document and sort documents by kind and course unit
+{"do":"tasks","state":"pause|resume"}: pause or continue all work that is going on in the background
 {"do":"outline","unit":"U1","from":"curriculum|suggestion"}: read the unit's outline from the curriculum again, or suggest one for a unit without topics
 {"do":"add_unit","programme":"P1","title":"","code":"","year":1,"semester":1,"hours":45}
 {"do":"edit_unit","unit":"U1","title":"","code":"","year":1,"semester":1,"credits":3,"hours":45,"description":"","books":[""],"programme":"P1"}: only the fields that change
@@ -118,7 +134,7 @@ export function describe(ws: Workspace, budget = 60_000): { listing: string; tar
   });
   ws.references.forEach((r, i) => {
     targets.set(`R${i + 1}`, { kind: 'reference', id: r.id });
-    say(`R${i + 1} library document: ${r.name}${r.unitIds.length ? ` (${r.unitIds.map((x) => uOf.get(x)).filter(Boolean).slice(0, 6).join(', ')})` : ''}`);
+    say(`R${i + 1} library document: ${r.name} [${CATEGORY_LABEL[r.category]}]${r.unitIds.length ? ` (${r.unitIds.map((x) => uOf.get(x)).filter(Boolean).slice(0, 6).join(', ')})` : ''}`);
   });
   ws.notes.forEach((x, i) => {
     targets.set(`N${i + 1}`, { kind: 'note', id: x.id });
@@ -132,14 +148,14 @@ export function describe(ws: Workspace, budget = 60_000): { listing: string; tar
 // ------------------------------------------------------------ from words to steps --
 
 const SCREENS: Record<string, string> = { home: '/', curriculum: '/curriculum', units: '/units', library: '/library', notes: '/notes', assessments: '/assessments', bank: '/bank', students: '/students', settings: '/settings' };
-const COMMAND = /\b(creat|mak|writ|generat|add|delet|remov|renam|mov|chang|edit|updat|set|approv|unlock|open|show|export|download|find|look|link|unlink|attach|prepar|draft|revis|rewrit|shorten|expand|simplif|replac|put|build|suggest|regenerat|refresh|start|run|do|fix|correct|extract|complet|finish|fill|turn|switch|use)(e|es|ed|ing|s|y|ify|te|it)?\b/i;
+const COMMAND = /\b(creat|mak|writ|generat|add|delet|remov|renam|mov|chang|edit|updat|set|approv|unlock|open|show|export|download|find|look|link|unlink|attach|prepar|draft|writ|draw|search|look|import|tidy|sort|organi[sz]|clean|paus|resum|continu|stop|plan|giv|produc|compos|assign|upload|read|revis|rewrit|shorten|expand|simplif|replac|put|build|suggest|regenerat|refresh|start|run|do|fix|correct|extract|complet|finish|fill|turn|switch|use)(e|es|ed|ing|s|y|ify|te|it)?\b/i;
 /** Whether a message may ask for something to be done; the AI makes the decision. */
 export const soundsLikeCommand = (message: string): boolean => COMMAND.test(message) || Object.values(TASK_LABEL).some((l) => message.toLowerCase().includes(l.toLowerCase()));
 
 class Refused extends Error {}
 
 /** The action with real ids, and in words. Throws when it does not fit the workspace. */
-function check(ws: Workspace, raw: unknown, targets: Map<string, Target>): PlanStep {
+function check(ws: Workspace, raw: unknown, targets: Map<string, Target>, given: string[]): PlanStep {
   const action = Action.parse(raw);
   const find = (id: string, ...wanted: Kind[]): Target => {
     const t = targets.get(id.trim().toUpperCase());
@@ -219,6 +235,28 @@ function check(ws: Workspace, raw: unknown, targets: Map<string, Target>): PlanS
     }
     case 'find_books':
       return done(`Look up the recommended books of ${scopeOf(action)} online`);
+    case 'find_curriculum':
+      return done(`Search the web for “${action.query}”`);
+    case 'import_curriculum': {
+      const name = real('reference', action.reference, 'reference');
+      const made = ws.programmes.find((p) => p.sourceReferenceId === out.reference);
+      if (made) throw new Refused(`“${made.title}” was already made from “${name}”.`);
+      if (!ws.references.find((r) => r.id === out.reference)!.text.trim()) throw new Refused(`“${name}” has no text to read.`);
+      return done(`Make a programme with its semesters, classes and course units from “${name}”`);
+    }
+    case 'add_link': {
+      // Only what the tutor gave: never an address the AI came up with.
+      const url = findLinks(action.url)[0];
+      if (!url || !given.includes(url)) throw new Refused('Paste the link to the document in your message.');
+      const link = readLink(url);
+      if (link.kind === 'problem') throw new Refused(link.problem);
+      out.url = url;
+      return done(`Add what is at ${url} to the library`);
+    }
+    case 'tidy_library':
+      return done('Remove copies from the library and sort its documents by kind and course unit');
+    case 'tasks':
+      return done(action.state === 'pause' ? 'Pause all background work' : 'Continue all paused work');
     case 'outline':
       return done(`${action.from === 'curriculum' ? 'Read the outline from the curriculum again' : 'Suggest an outline'} for ${real('unit', action.unit, 'unit')}`);
     case 'add_unit':
@@ -301,9 +339,10 @@ export async function understand(message: string, history: Turn[], signal?: Abor
   const res = await ai.command({ text: message, history: history.slice(-6), actions: ACTIONS, workspace: listing }, signal);
   const steps: PlanStep[] = [];
   const problems: string[] = [];
+  const given = findLinks([...history.filter((t) => t.role === 'user').map((t) => t.content), message].join('\n'));
   for (const raw of res.actions) {
     try {
-      steps.push(check(ws, raw, targets));
+      steps.push(check(ws, raw, targets, given));
     } catch (err) {
       problems.push(err instanceof Refused ? err.message : 'One step was not clear enough to carry out.');
     }
@@ -384,6 +423,45 @@ export async function carryOut(step: PlanStep): Promise<{ result: string; link?:
     }
     case 'find_books':
       return going(lookUpBooks(unitsIn(ws, toScope(a)).map((u) => u.id)), '/library');
+    case 'find_curriculum': {
+      const query = get<string>('query')!;
+      const res = await ai.chat({ kind: 'tutor', history: [], web: true, library: false, text: `Find the official curriculum or syllabus for: ${query}. Search the web, prefer the issuing body (ministry, council, examination board, university), and list up to six documents, best first. For each give its title, who issued it, the year, a direct link, and in one sentence whether it lists course units by year and semester. Say plainly if none was found; never make up a document or link.` });
+      const t = now();
+      const id = uid('ch-');
+      const add = 'To use one, copy its link into **Library › Google Drive or link**, or paste it here and write “add this to the library”. A programme with its semesters is then made from it.';
+      upsert('chats', { id, kind: 'tutor', title: `Curriculum: ${query}`.slice(0, 80), messages: [
+        { id: uid('msg-'), role: 'user', content: `Find the curriculum: ${query}`, attachments: [], createdAt: t },
+        { id: uid('msg-'), role: 'assistant', content: `${res.answer}\n\n${add}`, attachments: [], sources: res.sources, model: res.model, createdAt: now() },
+      ], createdAt: t, updatedAt: now() });
+      return { result: 'Searched. Open what was found; check that it is the edition you teach.', link: `/research/chat?chat=${id}` };
+    }
+    case 'import_curriculum': {
+      const r = ws.references.find((x) => x.id === get('reference'));
+      if (!r) throw new Error('This document is no longer in the library.');
+      if (r.category !== 'curriculum') patch('references', r.id, { category: 'curriculum' });
+      organise(r.id);
+      return { result: 'Started. Follow it in the task list at the top.', link: '/curriculum' };
+    }
+    case 'add_link': {
+      const link = readLink(get<string>('url')!);
+      if (link.kind === 'problem') throw new Error(link.problem);
+      const found = link.kind === 'web' ? [fromLink(link.url)] : (await listDrive(link.drive, driveKey())).found;
+      if (!found.length) throw new Error('There are no documents that can be read at this link.');
+      autopilotAdd(found);
+      return { result: `Reading ${plural(found.length, 'document')}. Follow it in the task list at the top.`, link: '/library' };
+    }
+    case 'tidy_library': {
+      const { removed, sorted } = tidyLibrary();
+      return { result: removed.length || sorted ? `${plural(removed.length, 'copy', 'copies')} removed, ${plural(sorted, 'document')} sorted.` : 'Everything was in order already.', link: '/library' };
+    }
+    case 'tasks': {
+      const pause = get('state') === 'pause';
+      if (pause ? !anyRunning() && !canPause(autopilot()) : !anyHeld() && !canResume(autopilot())) return { result: pause ? 'Nothing was running.' : 'Nothing was paused.' };
+      if (pause) autopilotPause();
+      else autopilotResume();
+      for (const j of allJobs()) if (pause ? j.status === 'running' : j.held) (pause ? pauseJob : resumeJob)(j.id);
+      return { result: pause ? 'Paused. Ask me to continue, or use the task list at the top.' : 'Continuing.' };
+    }
     case 'outline': {
       const u = needUnit();
       if (get('from') === 'curriculum') {

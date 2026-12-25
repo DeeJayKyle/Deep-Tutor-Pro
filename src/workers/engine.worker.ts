@@ -3,6 +3,7 @@ import type { Database, SAHPoolUtil, Sqlite3Static } from '@sqlite.org/sqlite-wa
 import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, EngineReply, EngineRequest, HostReply, OcrBy, OpenResult } from '../lib/engine/protocol';
 import { deleteJob, kvDelete, kvGet, kvSet, listJobs, loadStored, prepareDatabase, putJob, saveDelta, searchChunks } from '../lib/engine/database';
 import { migrateEntries } from '../lib/engine/migrate';
+import { ownKey } from '../lib/profiles';
 import { idbDelete, idbEntries, idbGet, idbSet, MIGRATED_KEY } from '../lib/idb';
 
 // Everything slow happens here, off the main thread: the SQLite database, PDF
@@ -45,11 +46,11 @@ async function openSqlite(): Promise<Sqlite3Static> {
   return init();
 }
 
-async function open(waitMs: number, report: Report): Promise<OpenResult> {
+async function open(waitMs: number, profile: string, report: Report): Promise<OpenResult> {
   if (db) return { status: 'ready', storage: pool ? 'opfs' : 'memory', migrated: false, reason: '', sqlite: '' } as OpenResult;
   report({ phase: 'open', message: 'Opening your workspace…' });
   let sqlite3: Sqlite3Static;
-  const alreadyMoved = async () => Boolean(await idbGet<string>(MIGRATED_KEY).catch(() => undefined));
+  const alreadyMoved = async () => Boolean(await idbGet<string>(ownKey(MIGRATED_KEY, profile)).catch(() => undefined));
   try {
     sqlite3 = await openSqlite();
   } catch (err) {
@@ -61,10 +62,12 @@ async function open(waitMs: number, report: Report): Promise<OpenResult> {
   if (!(await takeLock(waitMs))) return { status: 'busy' };
   try {
     pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'dtp', directory: '/.deep-tutor-pro', initialCapacity: 6 });
-    db = new pool.OpfsSAHPoolDb('/workspace.sqlite3');
+    // Room for this database and its journal, next to those of other accounts.
+    await pool.reserveMinimumCapacity(pool.getFileCount() + 4);
+    db = new pool.OpfsSAHPoolDb(fileOf(profile));
     db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA synchronous = FULL; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;');
     prepareDatabase(db);
-    const migrated = await migrate(database(), report);
+    const migrated = await migrate(database(), profile, report);
     return { status: 'ready', storage: 'opfs', migrated, sqlite };
   } catch (err) {
     reason = text(err);
@@ -81,13 +84,22 @@ async function open(waitMs: number, report: Report): Promise<OpenResult> {
   return { status: 'ready', storage: 'memory', reason, sqlite };
 }
 
-/** One-time move of everything saved by earlier versions (IndexedDB) into SQLite. */
-async function migrate(target: Database, report: Report): Promise<boolean> {
-  if (await idbGet<string>(MIGRATED_KEY)) return false;
-  const entries = await idbEntries();
+/** Each account of this device has a file of its own; the first has the name used before there were accounts. */
+function fileOf(profile: string): string {
+  if (profile && !/^[a-z0-9]{4,20}$/.test(profile)) throw new Error('Unknown account.');
+  return profile ? `/workspace-${profile}.sqlite3` : '/workspace.sqlite3';
+}
+
+/** One-time move of everything saved in IndexedDB (by earlier versions, or without SQLite) into SQLite. */
+async function migrate(target: Database, profile: string, report: Report): Promise<boolean> {
+  const movedKey = ownKey(MIGRATED_KEY, profile);
+  if (await idbGet<string>(movedKey)) return false;
+  // The entries of other accounts are theirs.
+  const prefix = ownKey('', profile);
+  const entries = (await idbEntries()).filter(([k]) => (profile ? k.startsWith(prefix) : !k.startsWith('@'))).map(([k, v]): [string, unknown] => [k.slice(prefix.length), v]);
   if (entries.length) report({ phase: 'migrate', message: 'Moving your work to the new storage…' });
   const moved = migrateEntries(target, entries);
-  await idbSet(MIGRATED_KEY, new Date().toISOString());
+  await idbSet(movedKey, new Date().toISOString());
   // The workspace copy stays as a safety net; the sign-in token must not.
   await idbDelete('session');
   return moved;
@@ -106,7 +118,12 @@ const hostOcr = (by: OcrBy) => (image: Blob): Promise<string> =>
   });
 
 const handlers: Handlers = {
-  open: ({ waitMs }, report) => open(waitMs, report),
+  open: ({ waitMs, profile }, report) => open(waitMs, profile, report),
+  dropProfile: ({ profile }) => {
+    if (!profile) throw new Error('The first account cannot be deleted.');
+    for (const file of [fileOf(profile), `${fileOf(profile)}-journal`]) if (pool?.getFileNames().includes(file)) pool.unlink(file);
+    return null;
+  },
   close: () => {
     db?.close();
     db = null;

@@ -68,7 +68,9 @@ export type ExportJob =
 
 /** Every request the engine answers: arguments → result. */
 export interface EngineMethods {
-  open: { args: { waitMs: number }; result: OpenResult };
+  open: { args: { waitMs: number; profile: string }; result: OpenResult };
+/** Delete the database of an account that is not open. */
+  dropProfile: { args: { profile: string }; result: null };
   close: { args: null; result: null };
   load: { args: null; result: unknown };
   save: { args: { delta: WorkspaceDelta }; result: null };

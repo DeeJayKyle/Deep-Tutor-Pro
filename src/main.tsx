@@ -5,6 +5,7 @@ import '@fontsource-variable/inter';
 import './index.css';
 import { anyRunning } from './state/jobs';
 import { flush } from './state/store';
+import { isNativeApp } from './lib/exportFormats';
 import { requestsInFlight } from './lib/net';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -34,6 +35,14 @@ window.addEventListener('vite:preloadError', (event) => {
   await flush().catch(() => undefined);
   return { busy: anyRunning() || requestsInFlight() > 0 };
 };
+
+// Android: the whole screen, as on Windows. A swipe from the edge shows the
+// system bars; they are hidden again when the app comes back to the front.
+if (isNativeApp()) {
+  const fill = () => void import('@capacitor/core').then(({ SystemBars }) => SystemBars.hide()).catch(() => undefined);
+  fill();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && fill());
+}
 
 // The web build works offline through a service worker. The Windows and
 // Android apps load their files from the device, so they do not need one.

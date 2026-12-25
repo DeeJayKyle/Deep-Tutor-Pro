@@ -205,6 +205,8 @@ function createWindow() {
     minHeight: 600,
     backgroundColor: '#090d16',
     autoHideMenuBar: true,
+    // Covers the taskbar; it is back when the window is minimised or leaves full screen.
+    fullscreen: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -216,6 +218,19 @@ function createWindow() {
   });
   // Keep the window title fixed regardless of document.title changes.
   mainWindow.on('page-title-updated', (event) => event.preventDefault());
+  // Keep the page's button in step, however full screen was changed.
+  const tell = () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('dtp:full-screen', mainWindow.isFullScreen());
+  mainWindow.on('enter-full-screen', tell);
+  mainWindow.on('leave-full-screen', () => {
+    tell();
+    if (mainWindow && !mainWindow.isMinimized()) mainWindow.maximize();
+  });
+  // F11 in every state, also while a dialog of the page has the keyboard.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F11' || input.isAutoRepeat) return;
+    event.preventDefault();
+    mainWindow.setFullScreen(!mainWindow.isFullScreen());
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -260,6 +275,15 @@ function start() {
     ipcMain.handle('dtp:download', (event, url) => {
       if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
       return fetchDocument(url, (address, options) => net.fetch(address, options));
+    });
+    // Without a title bar the page has the window's buttons, for the app's own page only.
+    ipcMain.handle('dtp:window', (event, action) => {
+      if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
+      if (!mainWindow) return false;
+      if (action === 'minimise') mainWindow.minimize();
+      else if (action === 'full-screen') mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      else if (action === 'close') mainWindow.close();
+      return mainWindow ? mainWindow.isFullScreen() : false;
     });
     createWindow();
     startAutoUpdates();

@@ -6,6 +6,7 @@ import { formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, paperT
 import { fingerprint, now, uid } from '../lib/workspace';
 import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
 import { store, update } from './store';
+import { sourcesOf } from './suitable';
 
 export const KIND_DEFAULT_FORMAT: Record<PaperKind, string> = {
   exam: 'fmt-standard',
@@ -85,7 +86,7 @@ export async function writePaper(req: PaperRequest, signal?: AbortSignal): Promi
   const format = req.format ?? formatFor(ws, unit, req.kind);
   const sections = req.sections ?? format?.sections ?? [];
   if (!sections.length) throw new Error('Add at least one section to the format.');
-  const references = req.references ?? unitReferences(ws, unit);
+  const references = req.references ?? (await sourcesOf(ws, unit, topics));
   const examples = paperExamples(ws, unit, topics, req.kind);
   const duration = req.duration ?? format?.duration ?? '';
   const res = await ai.assessment(
@@ -168,7 +169,7 @@ export async function writeQuestions(req: QuestionsRequest, signal?: AbortSignal
   const has = (w: Workspace) => !!req.onlyIfMissing && w.bank.some((q) => q.unitId === req.unitId && q.topicId === req.topicId);
   if (!unit || !topic || has(ws)) return [];
   const examples = paperExamples(ws, unit, [topic]);
-  const sources = sourcesFor((req.references ?? unitReferences(ws, unit)).filter((r) => r.category !== 'past_paper'), wordsOf([topic]), 30_000);
+  const sources = sourcesFor((req.references ?? (await sourcesOf(ws, unit, [topic]))).filter((r) => r.category !== 'past_paper'), wordsOf([topic]), 30_000);
   const res = await ai.questions({ unit: unitCtx(unit), topic: topicCtx(topic), count: req.count, types: req.types, difficulty: req.difficulty ?? 'mixed', sources, ...(examples.length ? { examples } : {}), ...(req.instructions ? { instructions: req.instructions } : {}) }, signal, background);
   signal?.throwIfAborted();
   const items = res.questions.map((q) => toBank({ ...fromServerQuestion(q), topic: topic.title }, unit.id, 'ai', topic.id));

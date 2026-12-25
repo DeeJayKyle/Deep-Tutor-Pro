@@ -4,7 +4,8 @@ import { unitLabel } from '../lib/workspace';
 import { plural, unitReferences } from '../state/helpers';
 import { suitable, type Suitable } from '../state/suitable';
 import { store, update } from '../state/store';
-import { Badge, Button, Checkbox, Modal } from './kit';
+import { getPrefs } from '../lib/prefs';
+import { Badge, Button, Checkbox, Modal, useUi } from './kit';
 import { CATEGORY_LABEL } from '../state/library';
 
 interface Offer extends Suitable {
@@ -12,15 +13,25 @@ interface Offer extends Suitable {
 }
 const keyOf = (o: Offer) => `${o.unit.id}/${o.ref.id}`;
 
+const link = (picked: Offer[]) =>
+  update((w) => ({
+    ...w,
+    references: w.references.map((r) => {
+      const units = picked.filter((o) => o.ref.id === r.id).map((o) => o.unit.id);
+      return units.length ? { ...r, unitIds: [...new Set([...r.unitIds, ...units])] } : r;
+    }),
+  }));
+
 /**
  * Before a task starts: the library is searched for documents that suit units
- * without references of their own, and the tutor is asked whether to use
- * them. ask() gives the chosen documents (none is fine), or null when the
+ * without references of their own. They are used, or the tutor is asked
+ * first, as chosen in the settings. ask() gives the chosen documents (none is fine), or null when the
  * tutor cancels. Documents they choose are linked to the unit.
  */
 export function useSourceQuestion() {
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
+  const { toast } = useUi();
   const answer = useRef<((ids: string[] | null) => void) | null>(null);
 
   const ask = (units: Unit[], topics?: Topic[]): Promise<string[] | null> => {
@@ -29,17 +40,22 @@ export function useSourceQuestion() {
       .filter((u) => !unitReferences(ws, u).some((r) => r.category !== 'curriculum' && !r.recordOnly))
       .flatMap((unit) => suitable(ws.references, unit, topics ?? unit.topics).slice(0, units.length > 1 ? 3 : 6).map((s): Offer => ({ ...s, unit })));
     if (!found.length) return Promise.resolve([]);
+    if (getPrefs().matchLibrary === 'auto') {
+      // Those the tutor sorted by hand stay where the tutor put them.
+      const use = found.filter((o) => !o.ref.handSorted);
+      if (!use.length) return Promise.resolve([]);
+      link(use);
+      const names = [...new Set(use.map((o) => o.ref.name))];
+      toast(`From your library: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`, 'info');
+      return Promise.resolve([...new Set(use.map((o) => o.ref.id))]);
+    }
     setOffers(found);
     setChosen(found.map(keyOf));
     return new Promise((resolve) => (answer.current = resolve));
   };
   const close = (use: 'chosen' | 'none' | 'cancel') => {
     const picked = use === 'chosen' ? (offers ?? []).filter((o) => chosen.includes(keyOf(o))) : [];
-    if (picked.length)
-      update((w) => ({ ...w, references: w.references.map((r) => {
-        const units = picked.filter((o) => o.ref.id === r.id).map((o) => o.unit.id);
-        return units.length ? { ...r, unitIds: [...new Set([...r.unitIds, ...units])] } : r;
-      }) }));
+    if (picked.length) link(picked);
     setOffers(null);
     answer.current?.(use === 'cancel' ? null : [...new Set(picked.map((o) => o.ref.id))]);
     answer.current = null;

@@ -43,7 +43,9 @@ import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
 import { restoreJobs, resumeJobs } from './state/jobs';
 import { startTidying } from './state/tidy';
+import { AccountMenu } from './ui/Accounts';
 import { Activity } from './ui/Activity';
+import { WindowButtons } from './ui/WindowButtons';
 
 const HomeView = lazy(() => import('./views/Home'));
 const CurriculumView = lazy(() => import('./views/Curriculum'));
@@ -229,9 +231,11 @@ function Shell() {
             <Activity />
             <StoragePill />
             <AiPill />
+            <AccountMenu />
             <button type="button" aria-label="Sources and AI copilot" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and AI copilot" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
               <PanelRight className="h-5 w-5" />
             </button>
+            <WindowButtons />
           </div>
         </header>
         <PathBar />

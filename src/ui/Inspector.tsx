@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Search, Send, Sparkles, X } from 'lucide-react';
 import type { SearchHit } from '../lib/engine/protocol';
-import type { Reference } from '../lib/model';
+import type { Plan, Reference } from '../lib/model';
 import { ai } from '../lib/ai/router';
 import { searchLibrary } from '../lib/db';
 import { unitLabel } from '../lib/workspace';
+import { soundsLikeCommand, understand } from '../state/assistant';
 import { programmeTitle, unitReferences } from '../state/helpers';
 import { usePlace } from '../state/place';
 import { useWorkspace } from '../state/store';
 import { Markdown } from './Markdown';
+import { PlanCard } from './PlanCard';
 import { Snippet } from './previews';
 import { A, Button, Input, Textarea, useAction, useUi } from './kit';
 
@@ -17,6 +19,7 @@ interface Answer {
   text: string;
   model: string;
   sources: Record<string, Reference | null>;
+  plan?: Plan;
 }
 
 /** Right-hand pane: the sources behind the open unit, note or paper, and the AI copilot that answers from them. */
@@ -125,13 +128,24 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
       const text = question.trim();
       if (!text) return;
       abort.current = new AbortController();
+      const history = answers.slice(-3).flatMap((a) => [{ role: 'user' as const, content: a.question }, { role: 'assistant' as const, content: a.text }]);
+      // Asked to do something in the app, it offers a plan, as the tutor chat does.
+      if (soundsLikeCommand(text)) {
+        const at = place.unit ? `\n(The lecturer has open: ${[unitLabel(place.unit), place.topic?.title, place.note && `the notes “${place.note.title}”`].filter(Boolean).join(', ')})` : '';
+        const wish = await understand(text + at, history, abort.current.signal);
+        if (wish.plan || wish.reply) {
+          setAnswers((a) => [...a, { question: text, text: wish.reply || 'This is what I would do:', model: wish.model, sources: {}, plan: wish.plan }]);
+          setQuestion('');
+          return;
+        }
+      }
       // The best passages of the unit's documents go with the question, grouped by document as S1, S2…
       const hits = refs.length ? await searchLibrary(`${text} ${place.topic?.title ?? ''}`, refs, { refIds: refs.map((r) => r.id), limit: 10 }).catch(() => []) : [];
       const ids = [...new Set(hits.map((h) => h.refId))];
       const documents = ids.map((id, i) => ({ id: `S${i + 1}`, title: refs.find((r) => r.id === id)?.name ?? 'Document', text: hits.filter((h) => h.refId === id).map((h) => `${h.place ? `[${h.place}]\n` : ''}${h.text}`).join('\n\n') }));
       const open = place.note?.markdown.slice(0, 12_000);
       const context = [place.unit ? `${programmeTitle(ws, place.unit)} — ${unitLabel(place.unit)} (Year ${place.unit.year})` : '', place.topic ? `Topic: ${place.topic.title}` : '', open ? `The lecturer is working on these notes:\n${open}` : '', documents.length ? 'Cite the documents you use as [Source: S1].' : ''].filter(Boolean).join('\n\n');
-      const res = await ai.solve({ mode: 'tutor', text, history: answers.slice(-3).flatMap((a) => [{ role: 'user' as const, content: a.question }, { role: 'assistant' as const, content: a.text }]), images: [], documents, context }, abort.current.signal);
+      const res = await ai.solve({ mode: 'tutor', text, history, images: [], documents, context }, abort.current.signal);
       const cited = res.sources ? {} : Object.fromEntries(ids.map((id, i) => [`S${i + 1}`, refs.find((r) => r.id === id) ?? null]));
       setAnswers((a) => [...a, { question: text, text: res.answer, model: res.model, sources: cited }]);
       setQuestion('');
@@ -147,6 +161,7 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
           <div key={i} className="rounded-lg border border-line p-3">
             <p className="mb-1 text-xs font-medium">{a.question}</p>
             <Markdown source={a.text} citations={a.sources} className="!text-[13px]" />
+            {a.plan && <PlanCard plan={a.plan} onChange={(plan) => setAnswers((list) => list.map((x, k) => (k === i ? { ...x, plan } : x)))} />}
             <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
               <span>{a.model} · check before use</span>
               <button type="button" className="hover:text-accent" onClick={() => void navigator.clipboard.writeText(a.text).then(() => toast('Answer copied', 'info'), () => toast('The answer could not be copied.', 'bad'))}>
@@ -159,7 +174,7 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
           rows={3}
           value={question}
           aria-label="Question for the copilot"
-          placeholder="Explain, find gaps, suggest examples…"
+          placeholder="Ask, or say what to do: “Write notes on this topic”, “Set a test”…"
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void ask();

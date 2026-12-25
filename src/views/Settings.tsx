@@ -16,7 +16,8 @@ import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { SHARED_DAILY } from '../state/steward';
-import { AutoAiSelect, FreshNotesSelect } from '../ui/StewardCard';
+import { AccountSettings } from '../ui/Accounts';
+import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
 import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
@@ -25,6 +26,7 @@ const TABS = [
   { id: 'ai', label: 'AI & notes' },
   { id: 'institution', label: 'Institution' },
   { id: 'grading', label: 'Grading' },
+  { id: 'accounts', label: 'Accounts' },
   { id: 'data', label: 'Backup & data' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -42,6 +44,7 @@ export default function SettingsView() {
       {tab === 'ai' && <Ai />}
       {tab === 'institution' && <Institution />}
       {tab === 'grading' && <Grading />}
+      {tab === 'accounts' && <AccountSettings />}
       {tab === 'data' && <Data />}
     </Page>
   );
@@ -99,8 +102,13 @@ function Ai() {
             <FreshNotesSelect />
           </Field>
         </div>
+        <div className="mt-3">
+          <Field label="Documents from the library that suit a task" hint="For each topic the library is searched, also for documents that are not linked to the unit. Every note names the documents it used.">
+            <MatchLibrarySelect />
+          </Field>
+        </div>
         <p className="mt-3 text-xs text-muted">
-          AI completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Exam papers are written when you ask, and approving stays with you.
+          AI completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Tests and exams are written by themselves only if you choose “Everything” above. All of it is a draft: approving stays with you.
           {source === 'built-in' && ` With the built-in key it writes up to ${SHARED_DAILY} notes or question sets a day.`}
         </p>
       </Card>

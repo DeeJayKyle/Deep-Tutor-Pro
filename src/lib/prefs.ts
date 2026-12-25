@@ -8,12 +8,17 @@ export interface DevicePrefs {
   treeOpen: boolean | null; // null = decide by screen width
   inspectorOpen: boolean | null;
   /** What AI does for programmes without being asked (state/steward.ts). */
-  autoAi: 'all' | 'outlines' | 'off';
+  autoAi: 'full' | 'all' | 'outlines' | 'off';
+  /** Library documents that suit a task but are not linked to its unit: used by themselves, or after asking. */
+  matchLibrary: 'auto' | 'ask';
   /** Where notes are kept up to date from (state/freshness.ts). */
   freshNotes: 'web' | 'library' | 'off';
 }
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', freshNotes: 'web' };
+/** Notes and questions are written without being asked. */
+export const writesAlone = (mode: DevicePrefs['autoAi']): boolean => mode === 'all' || mode === 'full';
+
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', matchLibrary: 'auto', freshNotes: 'web' };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -39,7 +44,8 @@ function load(): DevicePrefs {
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
       inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
-      autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' ? raw.autoAi : 'all',
+      autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' || raw.autoAi === 'full' ? raw.autoAi : 'all',
+      matchLibrary: raw.matchLibrary === 'ask' ? 'ask' : 'auto',
       freshNotes: raw.freshNotes === 'off' || raw.freshNotes === 'library' ? raw.freshNotes : 'web',
     };
   } catch {

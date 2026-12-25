@@ -75,6 +75,7 @@ const SCREENS: [string, string][] = [
   ['Tutor chat & research', '/research'],
   ['Settings', '/settings'],
   ['Grading settings', '/settings?tab=grading'],
+  ['Accounts', '/settings?tab=accounts'],
   ['Backup & data', '/settings?tab=data'],
 ];
 

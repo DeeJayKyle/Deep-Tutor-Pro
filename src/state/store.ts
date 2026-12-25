@@ -5,6 +5,7 @@ import { loadSaved, onHandOver, openDb, requestPersistence, saveChanges } from '
 import { applyDelta, diffWorkspace } from '../lib/engine/diff';
 import type { WorkspaceDelta } from '../lib/engine/protocol';
 import { deviceId } from '../lib/prefs';
+import { isFirst, ownKey } from '../lib/profiles';
 import { stampEdits } from '../lib/merge';
 import { emptyWorkspace, migrateLegacy, normalizeWorkspace, now } from '../lib/workspace';
 
@@ -34,7 +35,7 @@ export const store = {
 export async function loadWorkspace(): Promise<boolean> {
   if ((await openDb()).status !== 'ready') return false;
   let saved = await loadSaved();
-  if (!saved) {
+  if (!saved && isFirst()) {
     // First start of 2.x: carry over data from Deep Tutor Pro 1.x (localStorage).
     try {
       saved = migrateLegacy((k) => localStorage.getItem(k)) ?? undefined;
@@ -65,7 +66,7 @@ export async function loadWorkspace(): Promise<boolean> {
 
 // Edits made in the last moments before the app closed ----------------------
 
-const JOURNAL = 'dtp-unsaved-edits';
+const JOURNAL = ownKey('dtp-unsaved-edits');
 
 function writeJournal(): void {
   if (stored === ws) return;

@@ -301,6 +301,20 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
   }
 });
 
+/** Make a programme, or an exam format, from a document that is in the library already. */
+export function organise(refId: string): void {
+  const ref = store.get().references.find((r) => r.id === refId);
+  if (!ref || !ORGANISED.includes(ref.category)) return;
+  const item: AutoItem = { id: uid('a-'), name: ref.name, stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting for the AI…`, notes: [], refId, link: `/library/${refId}` };
+  if (!isActive(run)) {
+    run = EMPTY;
+    files = new Map();
+    told = 0;
+  }
+  set({ items: [...run.items.filter((i) => i.refId !== refId), item] });
+  void startJob({ id: JOB, kind: JOB, label: 'Organising documents', link: '/', payload: null, items: [refId] });
+}
+
 /** Stop reading and organising; what is finished stays. */
 export function autopilotStop(): void {
   for (const s of stoppers.values()) s.abort(new DOMException('Stopped', 'AbortError'));

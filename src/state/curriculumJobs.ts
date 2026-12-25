@@ -2,10 +2,11 @@ import type { Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { applyUnitDetail, hourRanges, needsOutline, sortUnits, unitSection, unitSurroundings } from '../lib/curriculum';
 import { fingerprint, now, uid, unitLabel } from '../lib/workspace';
-import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
+import { plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
 import { noteExamples } from './papers';
 import { defineJob, startJob, type JobContext } from './jobs';
 import { store, update } from './store';
+import { sourcesOf } from './suitable';
 
 interface AnalysePayload {
   programmeId: string;
@@ -110,8 +111,9 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
   if (!unit || !topic) return; // deleted since the job was started
   const covered = (w: Workspace) => onlyIfMissing && w.notes.some((n) => n.unitId === unitId && n.topicId === topicId);
   if (covered(ws)) return;
-  const refs = referenceIds ? ws.references.filter((r) => referenceIds.includes(r.id)) : unitReferences(ws, unit);
-  ctx.step(`Writing “${topic.title}”…`);
+  const refs = referenceIds ? ws.references.filter((r) => referenceIds.includes(r.id)) : await sourcesOf(ws, unit, [topic]);
+  const using = refs.filter((r) => r.text.trim() && !r.recordOnly).length;
+  ctx.step(`Writing “${topic.title}”${using ? ` from ${plural(using, 'library document')}` : ''}…`);
   const range = hourRanges(unit.topics)[topic.id];
   const at = unit.topics.indexOf(topic);
   const examples = noteExamples(ws, unit, topicId);

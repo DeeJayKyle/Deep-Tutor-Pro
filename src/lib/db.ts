@@ -3,7 +3,8 @@ import type { Reference, Workspace } from './model';
 import { callData, workersAvailable } from './engine/client';
 import { diffWorkspace } from './engine/diff';
 import { chunkText, ftsTerms } from './engine/text';
-import { idbDelete, idbGet, idbSet, openIdb } from './idb';
+import { idbDelete, idbGet, idbKeys, idbSet, openIdb } from './idb';
+import { currentProfile, ownKey } from './profiles';
 
 // Device storage. Everything is kept in one SQLite file (OPFS) that the engine
 // worker owns. Browsers that cannot open it keep using IndexedDB, with SQLite in
@@ -36,7 +37,7 @@ let opening: Promise<StorageState> | null = null;
 async function openStorage(waitMs: number): Promise<StorageState> {
   if (workersAvailable()) {
     try {
-      const r = await callData('open', { waitMs });
+      const r = await callData('open', { waitMs, profile: currentProfile() });
       if (r.status === 'busy') return { status: 'busy' };
       if (r.status === 'failed') return { status: 'failed', reason: r.reason };
       searchable = true;
@@ -95,22 +96,31 @@ export function takeOver(): void {
 export async function dbGet<T>(key: string): Promise<T | undefined> {
   const k = await kind();
   if (k === 'sqlite') return (await callData('kvGet', { key })) as T | undefined;
-  if (k === 'indexeddb') return idbGet<T>(key);
+  if (k === 'indexeddb') return idbGet<T>(ownKey(key));
   return memory.get(key) as T | undefined;
 }
 
 export async function dbSet(key: string, value: unknown): Promise<void> {
   const k = await kind();
   if (k === 'sqlite') await callData('kvSet', { key, value });
-  else if (k === 'indexeddb') await idbSet(key, value);
+  else if (k === 'indexeddb') await idbSet(ownKey(key), value);
   else memory.set(key, value);
 }
 
 export async function dbDelete(key: string): Promise<void> {
   const k = await kind();
   if (k === 'sqlite') await callData('kvDelete', { key });
-  else if (k === 'indexeddb') await idbDelete(key);
+  else if (k === 'indexeddb') await idbDelete(ownKey(key));
   else memory.delete(key);
+}
+
+/** Delete everything kept for another account of this device. */
+export async function deleteProfileData(id: string): Promise<void> {
+  if (!id || id === currentProfile()) throw new Error('Open another account first, then delete this one.');
+  if ((await kind()) === 'sqlite') await callData('dropProfile', { profile: id });
+  const prefix = ownKey('', id);
+  const keys = await idbKeys().catch((): string[] => []);
+  for (const k of keys) if (k.startsWith(prefix)) await idbDelete(k);
 }
 
 // --------------------------------------------------------------- workspace --

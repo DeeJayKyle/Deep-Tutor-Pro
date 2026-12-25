@@ -40,7 +40,7 @@ export function CloudCard() {
           </div>
           <div className="text-sm text-muted">
             <p className="mb-1 font-medium text-ink">Goes to the cloud</p>
-            <p>Programmes, classes, course units, the library, notes, exams, questions and settings.</p>
+            <p>Programmes, classes, course units, the library, notes, exams, questions, the timetable and settings.</p>
             <p className="mb-1 mt-3 font-medium text-ink">Stays on this device</p>
             <p>Students, marks, your remarks about a class, conversations and your Gemini key. So does any document, note or paper that names a student you have entered here, or that looks like a class list. Use a backup file to take these to another device.</p>
             <p className="mt-3">A photo or document about a student who is not in your student list cannot be recognised. Leave those out of the library.</p>
@@ -84,7 +84,7 @@ function SignedIn({ email, status }: { email: string; status: CloudStatus }) {
           icon={<Trash2 className="h-4 w-4" />}
           busy={busy === 'delete'}
           onClick={async () => {
-            if (!(await confirm('Delete your cloud copy?', { danger: true, ok: 'Delete the cloud copy', detail: 'Your work is removed from the cloud and stays on this device and on others that already have it. They are signed out. Your sign-in itself remains.' }))) return;
+            if (!(await confirm('Delete your cloud copy?', { danger: true, ok: 'Delete the cloud copy', detail: 'Your work and the courses you share with a code are removed from the cloud. It stays on this device and on others that already have it. They are signed out. Your sign-in itself remains.' }))) return;
             await run('delete', async () => {
               await removeCloudCopy();
               toast('The cloud copy was deleted');

@@ -5,12 +5,13 @@ interface Item { user_id: string; kind: string; id: string; rev: number; data: s
 interface User { id: string; email: string; password: string }
 export interface Answer { status: number; json: unknown }
 
-const KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'settings'];
+const KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'settings'];
 
 export class FakeSupabase {
   users: User[] = [];
   spaces = new Map<string, { epoch: string; rev: number }>();
   items: Item[] = [];
+  shared: { code: string; user_id: string; title: string; data: string; rev: number; updated_at: string }[] = [];
   tokens = new Map<string, string>();
   refresh = new Map<string, string>();
   /** Every body that was sent, to look for what must never leave the device. */
@@ -79,6 +80,18 @@ export class FakeSupabase {
         return { status: 204, json: null };
       }
       return { status: 200, json: space ? [{ epoch: space.epoch }] : [] };
+    }
+    if (path === '/rest/v1/shared_courses') {
+      const code = url.searchParams.get('code')?.slice(3);
+      if (method === 'DELETE') this.shared = this.shared.filter((s) => s.user_id !== me || (code && s.code !== code));
+      return method === 'DELETE' ? { status: 204, json: null } : { status: 200, json: this.shared.filter((s) => s.user_id === me).map(({ data: _d, user_id: _u, ...s }) => s) };
+    }
+    if (path === '/rest/v1/rpc/open_shared') return { status: 200, json: this.shared.filter((s) => s.code === input.share_code).map((s) => ({ rev: s.rev, data: s.rev === input.known ? null : s.data })) };
+    if (path === '/rest/v1/rpc/put_shared') {
+      const old = this.shared.find((s) => s.code === input.share_code);
+      if (old && old.user_id !== me) return { status: 403, json: { code: '42501', message: 'row-level security' } };
+      this.shared = this.shared.filter((s) => s !== old).concat({ code: input.share_code, user_id: me, title: input.share_title, data: input.share_data, rev: (old?.rev ?? 0) + 1, updated_at: new Date().toISOString() });
+      return { status: 200, json: (old?.rev ?? 0) + 1 };
     }
     const mine = this.items.filter((i) => i.user_id === me).sort((a, b) => a.rev - b.rev);
     if (path === '/rest/v1/workspace_items') {

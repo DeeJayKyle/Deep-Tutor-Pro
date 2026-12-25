@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, Trash2, UserPlus, UserRound } from 'lucide-react';
+import { Check, Lock, Pencil, Trash2, UserPlus, UserRound } from 'lucide-react';
 import { addProfile, currentProfile, renameProfile, useProfiles, type Profile } from '../lib/profiles';
 import { deleteAccount, profileName, switchTo } from '../state/accounts';
 import { otherWork } from '../state/jobs';
 import { href } from '../state/router';
 import { useWorkspace } from '../state/store';
+import { PinCard } from './Lock';
+import { hasPin, lockNow } from '../state/lock';
 import { CloudCard, cloudLine, useCloudSession } from './Cloud';
 import { useCloudStatus } from '../state/cloudSync';
 import { Badge, Button, Card, cx, EditableText, Field, Input, useAction, useUi } from './kit';
@@ -56,11 +58,17 @@ export function AccountMenu() {
               <li key={p.id}>
                 <button type="button" disabled={busy || p === me} onClick={() => void go(p)} className={cx('flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm', p === me ? 'font-medium' : 'hover:bg-panel2')}>
                   <span className="min-w-0 flex-1 truncate">{profileName(p)}</span>
+                  {p.lock && <Lock className="h-3.5 w-3.5 text-muted" aria-label="has a PIN" />}
                   {p === me && <Check className="h-4 w-4 text-good" aria-label="open now" />}
                 </button>
               </li>
             ))}
           </ul>
+          {hasPin() && (
+            <button type="button" onClick={lockNow} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-panel2">
+              <Lock className="h-4 w-4" /> Lock now
+            </button>
+          )}
           {(session || wrong) && <p className={cx('mt-1 border-t border-line px-2.5 pb-1 pt-2.5 text-xs', wrong ? 'text-bad' : 'text-muted')}>Cloud: {cloudLine(cloud)}</p>}
           <a href={href('/settings', { tab: 'accounts' })} onClick={() => setOpen(false)} className="mt-1 flex items-center gap-2 border-t border-line px-2.5 pb-1 pt-2.5 text-sm text-accent">
             <UserPlus className="h-4 w-4" /> Accounts &amp; cloud
@@ -99,7 +107,8 @@ export function AccountSettings() {
                     <Button size="sm" busy={switching} onClick={() => void go(p)}>
                       Open
                     </Button>
-                    {p.id && (
+                    {p.lock && <Badge>PIN</Badge>}
+                    {p.id && !p.lock && (
                       <Button
                         size="sm"
                         variant="danger"
@@ -137,10 +146,11 @@ export function AccountSettings() {
           </Button>
         </form>
       </Card>
+      <PinCard />
       <Card title="Several people on one device">
         <ul className="list-disc space-y-2 pl-4 text-sm text-muted">
           <li>Each person has a library, programmes, notes, exams, students, marks, settings and Gemini key of their own. Nothing is shared between accounts.</li>
-          <li>Accounts keep work apart; they are not a lock. Opening one takes no password, also when it is signed in to the cloud: anyone who can use this device can open any account. Use separate Windows or Android users where student records must be private.</li>
+          <li>Without a PIN, anyone who can use this device can open an account, also when it is signed in to the cloud. Each person sets the PIN of their own account. For the strongest protection of student records, use separate Windows or Android users.</li>
           <li>Each account has a cloud sign-in of its own. Open the account first, then sign in above.</li>
         </ul>
       </Card>

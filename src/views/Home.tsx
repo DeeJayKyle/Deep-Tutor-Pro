@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ArrowRight, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, MessageSquare, Sparkles, Users, Wand2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, MessageSquare, Save, Sparkles, Users, Wand2 } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { classesOf, termsOf } from '../lib/scope';
 import { useWorkspace } from '../state/store';
@@ -8,6 +8,10 @@ import { needsOutline, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
 import { href } from '../state/router';
 import { A, Card, Page, Progress } from '../ui/kit';
+import { NextLessons } from '../ui/NextLessons';
+import { useCloudSession } from '../ui/Cloud';
+import { backupDue, useLastBackup } from '../state/backups';
+import { SHARED_DAILY } from '../state/steward';
 import { AskBar } from '../ui/AskBar';
 import { completionOf } from '../state/completion';
 import { AutopilotCard } from '../ui/Autopilot';
@@ -25,12 +29,13 @@ interface Step {
 }
 
 /** What to do next, worked out from the workspace (most useful first). */
-export function nextSteps(ws: Workspace, { hasKey, autoAi = 'off' }: { hasKey: boolean; autoAi?: DevicePrefs['autoAi'] }): Step[] {
+export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '', autoAi = 'off' }: { hasKey: boolean; /** Only the built-in key. */ sharedKey?: boolean; backup?: '' | 'never' | 'old'; autoAi?: DevicePrefs['autoAi'] }): Step[] {
   const steps: Step[] = [];
   const covered = coveredTopics(ws);
   if (!ws.programmes.length && !ws.units.length)
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
   if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Gemini key', detail: 'This copy of the app has no built-in key. AI features need one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
+  if (backup) steps.push({ icon: Save, title: 'Save a backup', detail: `${backup === 'never' ? 'There is no backup yet.' : 'Something changed since the last one.'} ${ws.students.length ? 'Students and marks are only on this device and would be lost with it.' : 'It keeps your work safe if this device is lost.'}`, to: '/settings?tab=data', action: 'Save' });
   const pending = ws.units.filter(needsOutline);
   const byItself = hasKey && autoAi !== 'off'; // then it needs no reminder
   if (pending.length && !byItself) {
@@ -53,6 +58,8 @@ export function nextSteps(ws: Workspace, { hasKey, autoAi = 'off' }: { hasKey: b
   const draftNotes = ws.notes.filter((n) => n.status === 'draft');
   if (draftNotes.length) steps.push({ icon: CheckCircle2, title: `Approve ${plural(draftNotes.length, 'draft note')}`, detail: 'AI notes stay marked as drafts on exports until you approve them.', to: `/notes/${draftNotes[0].id}`, action: 'Review' });
   if (ws.classes.length && !ws.students.length) steps.push({ icon: Users, title: 'Add your students', detail: 'Import a class list from Excel or CSV, or add students one by one.', to: `/students/class/${ws.classes[0].id}`, action: 'Add' });
+  const toWrite = gaps.reduce((n, g) => n + g.missing, 0);
+  if (sharedKey && toWrite > SHARED_DAILY) steps.push({ icon: KeyRound, title: 'Go faster with your own key', detail: `${toWrite} topics have no notes yet. The built-in key is shared by everybody; your own is free and takes two minutes.`, to: '/settings?tab=ai', action: 'Show me how' });
   return steps.slice(0, 4);
 }
 
@@ -61,9 +68,11 @@ const coveredTopics = (ws: Workspace) => new Set(ws.notes.map((n) => n.topicId))
 
 export default function Home() {
   const ws = useWorkspace();
-  const hasKey = useSyncExternalStore(onKey, keySource, keySource) !== 'none';
-  const { autoAi } = usePrefs();
-  const steps = nextSteps(ws, { hasKey, autoAi });
+  const source = useSyncExternalStore(onKey, keySource, keySource);
+  const { autoAi, backupDays } = usePrefs();
+  const last = useLastBackup();
+  const backup = backupDue(ws, last, backupDays, !!useCloudSession());
+  const steps = nextSteps(ws, { hasKey: source !== 'none', sharedKey: source === 'built-in', backup, autoAi });
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const greeting = ws.settings.tutorName ? `Welcome back, ${ws.settings.tutorName}` : 'Welcome to Deep Tutor Pro';
   const unitsById = new Map(ws.units.map((u) => [u.id, u]));
@@ -115,6 +124,7 @@ export default function Home() {
           </ul>
         )}
       </section>
+      <NextLessons />
       {terms.length > 0 && (
         <section className="mb-6" aria-labelledby="terms">
           <h2 id="terms" className="mb-2 text-sm font-semibold text-muted">

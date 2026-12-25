@@ -58,7 +58,7 @@ Measured on a 4-core computer with a 12-page scanned PDF (three pages each: clea
 
 ## Accounts and full screen
 
-Each person who uses a device can have an account (**Settings › Accounts & cloud**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; opening one takes no password. Use separate Windows or Android users where records must be private. To have an account on several devices, open it and sign in to the cloud copy there.
+Each person who uses a device can have an account (**Settings › Accounts & cloud**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; and each can be locked with a PIN of 4 to 12 digits, asked for at the start and after 15 minutes without use. A recovery code, shown once, opens an account whose PIN was forgotten. The PIN locks the app but does not encrypt its files: for the strongest protection of student records use separate Windows or Android users. To have an account on several devices, open it and sign in to the cloud copy there.
 
 The app opens in full screen on Windows and Android. On Windows, `F11` or the buttons in the top bar minimise it or bring the taskbar back. A browser allows full screen only after a click, or when the app is installed from it.
 
@@ -66,19 +66,25 @@ The app opens in full screen on Windows and Android. On Windows, `F11` or the bu
 
 Signed in under **Settings › Accounts & cloud**, a tutor finds their work on every device. Devices work without a connection and are combined, field by field, when it is back.
 
-- **Goes to the cloud:** programmes, classes, units, the text of library documents, notes, exams, questions and settings.
+- **Goes to the cloud:** programmes, classes, units, the text of library documents, notes, exams, questions, the timetable and settings.
 - **Stays on the device:** students, marks, remarks about a class, conversations and the Gemini key; also any document, note or paper that names a student entered on that device or looks like a class list. Use a backup file for these. A document about somebody who is not in the student list cannot be recognised.
 
 ### Connecting it (once, by the owner)
 
 1. Create a project at [supabase.com](https://supabase.com) in a region near you.
-2. In the **SQL Editor**, paste all of [`supabase/migrations/20261225090000_cloud_copy.sql`](supabase/migrations/20261225090000_cloud_copy.sql) and run it.
+2. In the **SQL Editor**, run the files of [`supabase/migrations`](supabase/migrations) one after the other, oldest first: paste all of `20261225090000_cloud_copy.sql`, run it, then the same with `20261226090000_timetable_and_shared_courses.sql`. If you ran the first one earlier, run only the second.
 3. Copy the project URL, and from **Settings › API Keys** the **publishable** key (`sb_publishable_…`). Never use the secret key.
 4. In this GitHub repository, under **Settings › Secrets and variables › Actions**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The next release has the cloud copy built in. For a build of your own, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
 5. E-mails: Supabase's own sender only reaches members of your Supabase team, 2 messages an hour. For other tutors, set up your own SMTP sender under **Authentication**. That also lets you edit the “Reset password” template on the free plan: put `{{ .Token }}` in it, because the app asks for that code. Until then you can switch off “Confirm email” under **Authentication › Providers**, but addresses are then not checked and forgotten passwords cannot be reset.
 6. Under **Authentication › URL Configuration**, set the Site URL to a page of yours, such as this repository. It opens after somebody follows the link that confirms their address.
 
 On the free plan a project holds 500 MB and is paused after a week without use; the app keeps working on the device meanwhile.
+
+## Timetable, sharing and backups
+
+- **Timetable:** add each weekly lesson once, with the first and last day of the semester. The topics of the unit are spread over the lessons by their contact hours, and move on when a lesson is not given. Each topic shows whether its notes are ready; one button drafts the missing ones for the week. Home shows the next lessons.
+- **Share with colleagues:** course units with their notes and questions (exams only if you tick them), as a file, or with a code when both use the cloud copy. Students, marks, classes and conversations are never included, items that name a student are left out, and of library documents only the titles go along. What arrives is a draft, and never replaces what the receiver changed or approved. Whoever has a code and a cloud account can open the course until you stop sharing it.
+- **Backups:** Home reminds you every week when something changed; change this under **Settings › Backup & data**.
 
 ## Keyboard and mouse
 

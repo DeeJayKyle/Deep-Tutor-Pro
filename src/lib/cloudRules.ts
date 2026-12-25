@@ -6,7 +6,7 @@ import { fingerprint } from './workspace';
 // else in which a student of this device is named: a class list added to the
 // library, for example. The database refuses the first three as well.
 
-export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank'] as const satisfies readonly Collection[];
+export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons'] as const satisfies readonly Collection[];
 export type CloudKind = (typeof CLOUD_KINDS)[number] | 'settings';
 export const isCloudKind = (kind: string): kind is CloudKind => kind === 'settings' || (CLOUD_KINDS as readonly string[]).includes(kind);
 
@@ -85,6 +85,12 @@ export function looksLikeClassList(item: object): boolean {
   // Numbers such as DIP/PHA/2026/014, 2400712345 or U2026-0114, all different.
   const numbers = new Set(text.match(/\b(?:[A-Z\d]+[/-]){1,4}\d{2,6}\b|\b\d{7,12}\b/g));
   return numbers.size >= 5;
+}
+
+/** Whether an item has to stay on the device because of a student in it. */
+export function staysHere(students: Student[]): (item: object) => boolean {
+  const names = studentFinder(students);
+  return (item) => names(item) || ('category' in item && looksLikeClassList(item));
 }
 
 /** What deleting this elsewhere would leave without a home here: a class with students, a unit with marks. */

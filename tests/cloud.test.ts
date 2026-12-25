@@ -33,6 +33,7 @@ async function device(ws?: Workspace, email = 'tutor@example.org') {
   }));
   const cloud = await import('../src/lib/cloud');
   const sync = await import('../src/state/cloudSync');
+  const sharing = await import('../src/state/sharing');
   const { store, update, remove, replaceWorkspace, loadWorkspace } = await import('../src/state/store');
   await loadWorkspace();
   await replaceWorkspace(ws ?? emptyWorkspace());
@@ -43,7 +44,7 @@ async function device(ws?: Workspace, email = 'tutor@example.org') {
     await sync.syncNow();
   };
   await signIn();
-  return { cloud, sync, store, update, remove, replaceWorkspace, stored, signIn };
+  return { cloud, sync, sharing, store, update, remove, replaceWorkspace, stored, signIn };
 }
 
 beforeEach(() => {
@@ -196,6 +197,38 @@ describe('the cloud copy', () => {
     expect(a.cloud.isSecretKey('sb_secret_x')).toBe(true);
     expect(a.cloud.isSecretKey(`x.${btoa(JSON.stringify({ role: 'service_role' }))}.y`)).toBe(true);
     expect(a.cloud.isSecretKey('sb_publishable_x')).toBe(false);
+  });
+
+  it('shares a course with a colleague by code, without students or their work', async () => {
+    const a = await device(base({ papers: [{ id: 'pp', unitId: 'u', title: 'Exam' }], bank: [{ id: 'q1', unitId: 'u', prompt: 'Why did Amina Nakato fail?' }, { id: 'q2', unitId: 'u', prompt: 'What is a suspension?' }] }));
+    server.sent = [];
+    const { code, left } = await a.sharing.publish({ year: 1 }, { title: 'Year 1', papers: false });
+    expect(left).toBe(1);
+    expect(server.sent.join()).not.toMatch(/Amina|Nakato|often late|Mark this script|Exam/);
+    const b = await device(undefined, 'colleague@example.org');
+    const offer = await b.sharing.openCode(code);
+    expect(await b.sharing.acceptCode(offer.course, offer.sub)).toMatchObject({ kept: 0, updated: 0 });
+    expect(b.store.get().units).toHaveLength(1);
+    expect(b.store.get().bank.map((q) => q.id)).toEqual(['q2']);
+    // The colleague's own change stays, the untouched note is brought up to date.
+    b.update((w) => ({ ...w, units: w.units.map((u) => ({ ...u, title: 'Mine' })) }));
+    a.update((w) => ({ ...w, notes: w.notes.map((n) => ({ ...n, markdown: 'Shake very well.' })), units: w.units.map((u) => ({ ...u, title: 'Theirs' })) }));
+    await a.sync.syncNow();
+    await a.cloud.signIn('tutor@example.org', 'long enough');
+    await a.sharing.publish({ year: 1 }, { title: 'Year 1', papers: false }, code);
+    expect(await b.sharing.updateCourses()).toMatchObject({ added: 0, updated: 1, kept: 1, ended: [] });
+    expect(b.store.get().notes[0]).toMatchObject({ markdown: 'Shake very well.', status: 'draft' });
+    expect(b.store.get().units[0].title).toBe('Mine');
+    await a.sharing.stopSharing({ code, title: 'Year 1', rev: 2, updated_at: '' });
+    expect((await b.sharing.updateCourses()).ended).toEqual(['Year 1']);
+    expect(b.store.get().notes).toHaveLength(1);
+    await expect(b.sharing.openCode(code)).rejects.toThrow(/No shared course/);
+  });
+
+  it('takes the timetable along', async () => {
+    await device(base({ lessons: [{ id: 'l', unitId: 'u', day: 2, start: '08:00', end: '10:00', from: '2026-08-17', until: '2026-12-04' }] }));
+    const b = await device();
+    expect(b.store.get().lessons[0]).toMatchObject({ day: 2, start: '08:00' });
   });
 
   it('explains wrong passwords and sets a new one with a code', async () => {

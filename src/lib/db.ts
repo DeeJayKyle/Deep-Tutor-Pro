@@ -141,7 +141,7 @@ export async function saveChanges(prev: Workspace | null, next: Workspace): Prom
   }
   await dbSet('workspace', next);
   if (searchable && prev?.references !== next.references) {
-    const only = (w: Workspace | null): Workspace | null => (w ? { ...next, programmes: [], classes: [], units: [], notes: [], papers: [], formats: [], bank: [], students: [], marks: [], chats: [], references: w.references } : null);
+    const only = (w: Workspace | null): Workspace | null => (w ? { ...next, programmes: [], classes: [], units: [], notes: [], papers: [], formats: [], bank: [], students: [], marks: [], chats: [], lessons: [], references: w.references } : null);
     await callData('save', { delta: diffWorkspace(only(prev), only(next)!) });
   }
 }

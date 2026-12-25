@@ -13,12 +13,14 @@ export interface DevicePrefs {
   matchLibrary: 'auto' | 'ask';
   /** Where notes are kept up to date from (state/freshness.ts). */
   freshNotes: 'web' | 'library' | 'off';
+  /** Days after which a backup is asked for; 0 = never. */
+  backupDays: 0 | 7 | 30;
 }
 
 /** Notes and questions are written without being asked. */
 export const writesAlone = (mode: DevicePrefs['autoAi']): boolean => mode === 'all' || mode === 'full';
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', matchLibrary: 'auto', freshNotes: 'web' };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', matchLibrary: 'auto', freshNotes: 'web', backupDays: 7 };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -47,6 +49,7 @@ function load(): DevicePrefs {
       autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' || raw.autoAi === 'full' ? raw.autoAi : 'all',
       matchLibrary: raw.matchLibrary === 'ask' ? 'ask' : 'auto',
       freshNotes: raw.freshNotes === 'off' || raw.freshNotes === 'library' ? raw.freshNotes : 'web',
+      backupDays: raw.backupDays === 0 || raw.backupDays === 30 ? raw.backupDays : 7,
     };
   } catch {
     return DEFAULTS;

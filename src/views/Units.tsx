@@ -212,6 +212,7 @@ function UnitPage({ id }: { id: string }) {
     update((w) => ({
       ...w,
       units: w.units.filter((u) => u.id !== unit.id),
+      lessons: w.lessons.filter((l) => l.unitId !== unit.id),
       notes: w.notes.filter((n) => n.unitId !== unit.id),
       papers: w.papers.filter((p) => p.unitId !== unit.id),
       bank: w.bank.filter((q) => q.unitId !== unit.id),

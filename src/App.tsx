@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStor
 import {
   BookOpen,
   BrainCircuit,
+  CalendarDays,
   ClipboardList,
   FileText,
   GraduationCap,
@@ -13,11 +14,16 @@ import {
   PanelRight,
   Search,
   Settings as SettingsIcon,
+  Share2,
   Sparkles,
   Users,
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
+import { loadBackups } from './state/backups';
+import { useLocked, watchIdle } from './state/lock';
+import { loadSharing } from './state/sharing';
+import { LockScreen } from './ui/Lock';
 import { startCloud } from './state/cloudSync';
 import { endSplash } from './ui/splash';
 import { loadWorkspace, store, useSaveError, useWorkspace } from './state/store';
@@ -58,6 +64,8 @@ const BankView = lazy(() => import('./views/Bank'));
 const SolveView = lazy(() => import('./views/Solve'));
 const ResearchView = lazy(() => import('./views/Research'));
 const StudentsView = lazy(() => import('./views/Students'));
+const TimetableView = lazy(() => import('./views/Timetable'));
+const ShareView = lazy(() => import('./views/Share'));
 const SettingsView = lazy(() => import('./views/Settings'));
 
 import { APP_VERSION } from './lib/version';
@@ -66,6 +74,7 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/', label: 'Home', icon: Home, group: '' },
   { to: '/research', label: 'Assistant', icon: Sparkles, group: '' },
   { to: '/solve', label: 'Deep Solve', icon: BrainCircuit, group: '' },
+  { to: '/timetable', label: 'Timetable', icon: CalendarDays, group: 'Courses' },
   { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
   { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
   { to: '/library', label: 'Reference library', short: 'Library', icon: Library, group: 'Courses' },
@@ -73,6 +82,7 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Create' },
   { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Create' },
   { to: '/students', label: 'Students & marks', icon: Users, group: 'Students' },
+  { to: '/share', label: 'Share with colleagues', icon: Share2, group: 'App' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
 
@@ -102,6 +112,10 @@ function routeView(first: string | undefined): React.ReactNode {
       return <ResearchView />;
     case 'students':
       return <StudentsView />;
+    case 'timetable':
+      return <TimetableView />;
+    case 'share':
+      return <ShareView />;
     case 'settings':
       return <SettingsView />;
     default:
@@ -275,15 +289,23 @@ export function App() {
   const [ready, setReady] = useState(store.isLoaded());
   const [error, setError] = useState('');
   const storage = useSyncExternalStore(onStorageState, storageState, storageState);
+  const locked = useLocked();
+  // Nothing of a locked account is read before its PIN was given.
+  const [opened, setOpened] = useState(!locked);
   useEffect(() => {
+    if (!locked) setOpened(true);
+  }, [locked]);
+  useEffect(() => {
+    if (!opened) return;
     let cancelled = false;
     (async () => {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
-        await loadKey();
+        await Promise.all([loadKey(), loadBackups(), loadSharing()]);
         if (cancelled) return;
         setReady(true);
         startTidying();
+        watchIdle();
         // AI works by itself only after the first look at the cloud copy, so that
         // it does not write what another device has written already.
         const compared = Promise.race([startCloud().catch(() => undefined), new Promise((r) => setTimeout(r, 20_000))]);
@@ -297,13 +319,14 @@ export function App() {
       cancelled = true;
       off();
     };
-  }, []);
+  }, [opened]);
 
   const problem = storage.status === 'busy' || storage.status === 'failed' || !!error;
   useEffect(() => {
-    if (ready || problem) endSplash(problem);
-  }, [ready, problem]);
+    if (ready || problem || locked) endSplash(problem || locked);
+  }, [ready, problem, locked]);
 
+  if (!opened) return <LockScreen />;
   if (storage.status === 'busy')
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -336,9 +359,13 @@ export function App() {
     );
   return (
     <UiProvider>
-      <ContextMenuProvider>
-        <Shell />
-      </ContextMenuProvider>
+      {locked && <LockScreen />}
+      {/* Kept while locked, so that running work and open forms are not lost. */}
+      <div className="h-full" hidden={locked} inert={locked}>
+        <ContextMenuProvider>
+          <Shell />
+        </ContextMenuProvider>
+      </div>
     </UiProvider>
   );
 }

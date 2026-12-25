@@ -17,6 +17,7 @@ export async function switchTo(id: string): Promise<void> {
 
 /** Delete an account that is not open, with all of its work. */
 export async function deleteAccount(id: string): Promise<void> {
+  if (profiles().find((p) => p.id === id)?.lock) throw new Error('This account has a PIN. Open it and remove the PIN first.');
   await deleteProfileData(id);
   forgetProfile(id);
   try {

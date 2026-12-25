@@ -1,0 +1,255 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { Lesson } from '../lib/model';
+import { addDays, between, clashes, datesOf, dayName, lessonProblem, minutes, mondayOf, readiness, sessionsOf, today, unprepared, weekday, weekdayName, type Session } from '../lib/timetable';
+import { now, uid, unitLabel } from '../lib/workspace';
+import { unitTerm } from '../lib/scope';
+import { generateUnitNotes } from '../state/curriculumJobs';
+import { plural } from '../state/helpers';
+import { navigate, useRoute } from '../state/router';
+import { patch, remove, upsert, useWorkspace } from '../state/store';
+import { UnitOptions } from '../ui/ScopeFilter';
+import { TopicState } from '../ui/TopicState';
+import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
+
+export default function TimetableView() {
+  const ws = useWorkspace();
+  const route = useRoute();
+  const { toast, confirm } = useUi();
+  const { busy, run } = useAction();
+  const [editing, setEditing] = useState<Lesson | null>(null);
+  const asked = route.query.get('week') ?? '';
+  const start = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(Date.parse(asked)) ? asked : today());
+  const end = addDays(start, 6);
+  const sessions = useMemo(() => sessionsOf(ws), [ws]);
+  const week = between(sessions, start, end);
+  const clash = clashes(week);
+  const missing = unprepared(ws, week);
+  const topics = [...missing.values()].reduce((n, list) => n + list.length, 0);
+  const cancelled = ws.lessons.flatMap((l) => l.off.filter((d) => d >= start && d <= end && datesOf(l, true).includes(d)).map((d) => ({ l, d })));
+  const go = (week: string) => navigate('/timetable', { week }, true);
+  const fresh = (): Lesson => {
+    const last = ws.lessons[ws.lessons.length - 1];
+    return { id: uid('l-'), unitId: '', day: 1, start: last?.start ?? '08:00', end: last?.end ?? '10:00', room: last?.room ?? '', from: last?.from ?? start, until: last?.until ?? addDays(start, 16 * 7 - 1), off: [], createdAt: now() };
+  };
+  const write = async () => {
+    if (!(await confirm(`Write draft notes for ${plural(topics, 'topic')}?`, { ok: 'Write notes', detail: 'One AI request for each topic. They stay drafts until you approve them.' }))) return;
+    void run('write', async () => {
+      for (const [unitId, ids] of missing) generateUnitNotes(unitId, ids).catch((err: Error) => toast(err.message, 'bad'));
+      toast('Started. Progress is shown at the top.');
+    });
+  };
+
+  return (
+    <Page
+      title="Timetable"
+      subtitle="Your week, the topics each lesson reaches, and which of them still need notes."
+      actions={
+        ws.units.length > 0 && (
+          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing(fresh())}>
+            Add lesson
+          </Button>
+        )
+      }
+    >
+      {!ws.units.length ? (
+        <Empty icon={<CalendarDays className="h-8 w-8" />} title="First your course units" action={<LinkButton to="/curriculum" query={{ import: '1' }} variant="primary">Import a curriculum</LinkButton>}>
+          A lesson belongs to a course unit. Import your curriculum or add a unit, then plan your week.
+        </Empty>
+      ) : !ws.lessons.length ? (
+        <Empty icon={<CalendarDays className="h-8 w-8" />} title="Plan your week">
+          Add each weekly lesson once, with the first and last day of the semester. The topics of the unit are spread over the lessons by their contact hours.
+        </Empty>
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Button aria-label="Week before" icon={<ChevronLeft className="h-4 w-4" />} onClick={() => go(addDays(start, -7))} />
+            <h2 className="min-w-40 text-center text-sm font-semibold">
+              {dayName(start, 'short')} – {dayName(end, 'short')}
+            </h2>
+            <Button aria-label="Week after" icon={<ChevronRight className="h-4 w-4" />} onClick={() => go(addDays(start, 7))} />
+            {start !== mondayOf(today()) && <Button onClick={() => go(today())}>This week</Button>}
+            {topics > 0 && (
+              <Button className="ml-auto" icon={<FileText className="h-4 w-4" />} busy={busy === 'write'} onClick={() => void write()}>
+                Write notes for {plural(topics, 'topic')}
+              </Button>
+            )}
+          </div>
+          {!week.length && !cancelled.length && (
+            <Empty title="No lessons this week">
+              {(() => {
+                const next = sessions.find((s) => s.date > end) ?? sessions.filter((s) => s.date < start).pop();
+                return next ? <A to="/timetable" query={{ week: next.date }}>Go to the week of {dayName(next.date)}</A> : 'There are no lessons in your timetable.';
+              })()}
+            </Empty>
+          )}
+          <div className="space-y-5">
+            {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
+              const list = week.filter((s) => s.date === date);
+              const none = cancelled.filter((c) => c.d === date);
+              if (!list.length && !none.length) return null;
+              return (
+                <section key={date} aria-label={dayName(date)}>
+                  <h3 className="mb-2 text-sm font-semibold text-muted">
+                    {dayName(date)}
+                    {date === today() && <span className="text-accent"> · today</span>}
+                  </h3>
+                  <ul className="grid gap-3 lg:grid-cols-2">
+                    {list.map((s) => (
+                      <Row key={s.lesson.id} s={s} clash={clash.has(s)} onEdit={() => setEditing(s.lesson)} />
+                    ))}
+                    {none.map(({ l }) => (
+                      <li key={l.id} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+                        <span className="min-w-0 truncate">
+                          {l.start} {unitLabel(ws.units.find((u) => u.id === l.unitId) ?? { code: '', title: 'Deleted unit' })}: no lesson
+                        </span>
+                        <Button size="sm" onClick={() => patch('lessons', l.id, { off: l.off.filter((d) => d !== date) })}>
+                          Give it after all
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {editing && <LessonDialog lesson={editing} isNew={!ws.lessons.some((l) => l.id === editing.id)} onClose={() => setEditing(null)} />}
+    </Page>
+  );
+}
+
+function Row({ s, clash, onEdit }: { s: Session; clash: boolean; onEdit: () => void }) {
+  const ws = useWorkspace();
+  const { lesson: l, unit, date } = s;
+  return (
+    <li className="rounded-xl border border-line bg-panel p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm tabular-nums text-muted">
+            {l.start}–{l.end}
+            {l.room && (
+              <span>
+                {' '}
+                · <MapPin aria-hidden className="inline h-3.5 w-3.5" /> {l.room}
+              </span>
+            )}
+          </p>
+          <A to={`/units/${unit.id}`} className="font-semibold">
+            {unitLabel(unit)}
+          </A>
+          <p className="text-xs text-muted">{unitTerm(unit)}</p>
+        </div>
+        <Button size="sm" variant="ghost" aria-label={`Change the lesson ${unitLabel(unit)}, ${l.start}`} icon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit} />
+      </div>
+      {clash && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-warn">
+          <AlertTriangle className="h-3.5 w-3.5" /> At the same time as another lesson
+        </p>
+      )}
+      {s.topics.length ? (
+        <ul className="mt-3 space-y-1.5">
+          {s.topics.map((t) => (
+            <TopicState key={t.id} unitId={unit.id} title={t.title} {...readiness(ws, unit.id, t.id)} />
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted">{unit.topics.length ? 'All topics are done by then: time for revision.' : 'This unit has no topics yet.'}</p>
+      )}
+      <button type="button" className="mt-3 text-xs text-muted underline underline-offset-2 hover:text-ink" onClick={() => patch('lessons', l.id, { off: [...l.off, date] })}>
+        No lesson on this day
+      </button>
+    </li>
+  );
+}
+
+function LessonDialog({ lesson, isNew, onClose }: { lesson: Lesson; isNew: boolean; onClose: () => void }) {
+  const ws = useWorkspace();
+  const { confirm } = useUi();
+  const [l, setL] = useState(lesson);
+  const [error, setError] = useState('');
+  const set = (changes: Partial<Lesson>) => setL({ ...l, ...changes });
+  const save = () => {
+    const problem = lessonProblem(l) || (datesOf(l, true).length ? '' : `There is no ${weekdayName(l.day)} between these days.`);
+    if (problem) return setError(problem);
+    upsert('lessons', { ...l, room: l.room.trim() });
+    const dates = datesOf(l);
+    const week = mondayOf(today());
+    // Show where the lesson is, when it is not in the week of today.
+    if (isNew && dates[0] > addDays(week, 6)) navigate('/timetable', { week: dates[0] }, true);
+    onClose();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={isNew ? 'Add a weekly lesson' : 'Change the weekly lesson'}
+      footer={
+        <>
+          {!isNew && (
+            <Button
+              variant="danger"
+              className="mr-auto"
+              icon={<Trash2 className="h-4 w-4" />}
+              onClick={async () => {
+                if (!(await confirm('Delete this lesson from every week?', { danger: true, ok: 'Delete' }))) return;
+                remove('lessons', l.id);
+                onClose();
+              }}
+            >
+              Delete
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save}>
+            Save lesson
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Course unit" className="sm:col-span-2">
+          <Select value={l.unitId} onChange={(e) => set({ unitId: e.target.value })}>
+            <option value="">Choose…</option>
+            <UnitOptions units={ws.units} />
+          </Select>
+        </Field>
+        <Field label="Day">
+          <Select value={l.day} onChange={(e) => set({ day: Number(e.target.value) })}>
+            {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+              <option key={d} value={d}>
+                {weekdayName(d)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Room">
+          <Input value={l.room} maxLength={80} onChange={(e) => set({ room: e.target.value })} />
+        </Field>
+        <Field label="Starts">
+          <Input type="time" value={l.start} onChange={(e) => set({ start: e.target.value })} />
+        </Field>
+        <Field label="Ends">
+          <Input type="time" value={l.end} onChange={(e) => set({ end: e.target.value })} />
+        </Field>
+        <Field label="Semester starts">
+          <Input type="date" value={l.from} onChange={(e) => set({ from: e.target.value })} />
+        </Field>
+        <Field label="Semester ends">
+          <Input type="date" value={l.until} onChange={(e) => set({ until: e.target.value })} />
+        </Field>
+      </div>
+      {!Number.isNaN(minutes(l.start)) && !lessonProblem(l) && (
+        <p className="mt-3 text-xs text-muted">
+          {plural(datesOf(l).length, 'lesson')} on {weekdayName(l.day)}s{weekday(l.from) === l.day ? '' : `, the first on ${dayName(datesOf(l, true)[0] ?? l.from)}`}.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-bad">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}

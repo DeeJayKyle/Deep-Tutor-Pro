@@ -66,6 +66,7 @@ const WORDS: Record<string, string> = {
   over_email_send_rate_limit: 'Too many e-mails were asked for. Try again in an hour.',
   over_request_rate_limit: 'Too many tries. Wait a few minutes, then try again.',
 };
+for (const code of ['42501', '42P01', '23514', 'PGRST202', 'PGRST205']) WORDS[code] = 'The cloud project is not set up completely. Its owner has to run the newest database files.';
 function refused(res: Reply): ApiError {
   const body = (res.json ?? {}) as Record<string, unknown>;
   const code = String(body.error_code ?? body.code ?? body.error ?? '');
@@ -190,3 +191,19 @@ export const readRows = (revs: number[]): Promise<Row[]> => rest(`workspace_item
 export const pushChanges = (copy: string, changes: Change[]): Promise<{ saved: RowInfo[]; conflicts: { kind: string; id: string }[] }> =>
   rest('rpc/sync_push', { body: { copy, changes } }) as Promise<{ saved: RowInfo[]; conflicts: { kind: string; id: string }[] }>;
 export const deleteCloudCopy = (): Promise<unknown> => rest(`workspaces?user_id=eq.${session?.userId ?? ''}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------- shared courses --
+
+export interface SharedInfo {
+  code: string;
+  title: string;
+  rev: number;
+  updated_at: string;
+}
+/** This tutor's own. */
+export const listShared = (): Promise<SharedInfo[]> => rest(`shared_courses?select=code,title,rev,updated_at&user_id=eq.${session?.userId ?? ''}&order=updated_at.desc`) as Promise<SharedInfo[]>;
+export const putShared = (s: { code: string; title: string; data: string }): Promise<unknown> => rest('rpc/put_shared', { body: { share_code: s.code, share_title: s.title.slice(0, 200), share_data: s.data } });
+export const deleteShared = (code: string): Promise<unknown> => rest(`shared_courses?code=eq.${code}`, { method: 'DELETE' });
+export const deleteAllShared = (): Promise<unknown> => rest(`shared_courses?user_id=eq.${session?.userId ?? ''}`, { method: 'DELETE' });
+/** The course behind a code; undefined when there is none, without data when `known` is the newest. */
+export const openShared = async (code: string, known: number): Promise<{ rev: number; data: string | null } | undefined> => ((await rest('rpc/open_shared', { body: { share_code: code, known } })) as { rev: number; data: string | null }[])[0];

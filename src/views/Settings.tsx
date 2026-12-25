@@ -3,6 +3,8 @@ import { Download, KeyRound, Plus, Trash2, Upload } from 'lucide-react';
 import type { GradeBand, GradeComponent, Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
 import { keySource, onKey, setOwnKey } from '../lib/ai/key';
+import { backupSaved, useLastBackup } from '../state/backups';
+import { formatDate } from '../state/helpers';
 import { cloudSession } from '../lib/cloud';
 import { saveBlob } from '../lib/exporters';
 import { storageEstimate } from '../lib/db';
@@ -81,6 +83,19 @@ function Ai() {
             );
           }}
         >
+          {source !== 'own' && (
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              <li>
+                Open{' '}
+                <a className="text-accent underline underline-offset-2" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+                  Google AI Studio
+                </a>{' '}
+                and sign in with your Google account.
+              </li>
+              <li>Choose “Create API key” and copy the key. It is free and needs no bank card.</li>
+              <li>Paste it here.</li>
+            </ol>
+          )}
           <Field label={source === 'none' ? 'Gemini key' : 'Use your own Gemini key (optional)'} hint="Gives you a daily allowance of your own. Kept on this device only, never in backups.">
             <Input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
           </Field>
@@ -89,9 +104,6 @@ function Ai() {
               Check and use
             </Button>
             {source === 'own' && <Button onClick={() => void run('remove-key', () => setOwnKey(''), 'Your key was removed from this device')}>Remove my key</Button>}
-            <a className="text-sm text-accent underline underline-offset-2" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
-              Get a free key
-            </a>
           </div>
         </form>
       </Card>
@@ -332,11 +344,14 @@ function Data() {
     void storageEstimate().then(setUsage);
   }, [ws]);
 
+  const last = useLastBackup();
+  const { backupDays } = usePrefs();
   const backup = () =>
     run('backup', async () => {
       const workspace = store.get();
       const blob = await runTask('backup', { workspace, version: APP_VERSION }, () => createBackup(workspace, APP_VERSION));
       const res = await saveBlob(blob, `deep-tutor-pro-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      if (res.saved) await backupSaved();
       if (res.saved) toast(`Backup saved as ${res.name}`);
     });
 
@@ -373,6 +388,16 @@ function Data() {
           <FileButton accept=".json,application/json" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void restore(f[0])} disabled={busy === 'restore'}>
             Restore from file
           </FileButton>
+        </div>
+        <p className="mt-3 text-sm text-muted">{last?.at ? `Last backup on ${formatDate(last.at)}.` : 'No backup has been saved from this device yet.'}</p>
+        <div className="mt-3">
+          <Field label="Remind me to save a backup">
+            <Select value={backupDays} onChange={(e) => setPrefs({ backupDays: Number(e.target.value) as 0 | 7 | 30 })}>
+              <option value={7}>Every week, when something changed</option>
+              <option value={30}>Every month, when something changed</option>
+              <option value={0}>Never</option>
+            </Select>
+          </Field>
         </div>
       </Card>
       <Card title="On this device" className="lg:col-span-2">

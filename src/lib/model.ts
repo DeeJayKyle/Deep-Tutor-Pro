@@ -333,6 +333,21 @@ export interface Guidance {
   questions: string;
 }
 
+/** A weekly lesson of the timetable; which topics it reaches is worked out (lib/timetable.ts). */
+export interface Lesson extends Tracked {
+  id: ID;
+  unitId: ID;
+  day: number; // 1 = Monday … 7 = Sunday
+  start: string; // "08:00"
+  end: string;
+  room: string;
+  from: string; // first and last day of the semester, "2026-08-17"
+  until: string;
+  off: string[]; // days without it: holidays, for example
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface Settings extends Tracked {
   institution: string;
   tutorName: string;
@@ -361,6 +376,7 @@ export interface Workspace {
   students: Student[];
   marks: MarkEntry[];
   chats: Chat[];
+  lessons: Lesson[];
   settings: Settings;
   /** Deleted item ids → when, so a deletion is not undone when two devices are combined. */
   deleted: Record<ID, string>;
@@ -369,4 +385,4 @@ export interface Workspace {
 
 export type Collection = Exclude<keyof Workspace, 'schema' | 'settings' | 'updatedAt' | 'deleted'>;
 
-export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats'];
+export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons'];

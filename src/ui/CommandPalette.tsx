@@ -73,6 +73,8 @@ const SCREENS: [string, string][] = [
   ['Students & marks', '/students'],
   ['Deep Solve', '/solve'],
   ['Assistant', '/research'],
+  ['Timetable', '/timetable'],
+  ['Share with colleagues', '/share'],
   ['Settings', '/settings'],
   ['Grading settings', '/settings?tab=grading'],
   ['Accounts & cloud', '/settings?tab=accounts'],

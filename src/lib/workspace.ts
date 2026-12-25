@@ -1,4 +1,5 @@
 import type {
+  Lesson,
   BankQuestion,
   Plan,
   Chat,
@@ -20,6 +21,7 @@ import type {
   Workspace,
 } from './model';
 import { COLLECTIONS, SCHEMA_VERSION } from './model';
+import { lessonProblem } from './timetable';
 import { fromScaled, toScaled } from './grading';
 
 export const uid = (prefix = ''): string =>
@@ -130,6 +132,7 @@ export function emptyWorkspace(): Workspace {
     students: [],
     marks: [],
     chats: [],
+    lessons: [],
     settings: defaultSettings(),
     deleted: {},
     updatedAt: now(),
@@ -474,6 +477,23 @@ function normalizeFields(input: unknown): Workspace {
         updatedAt: str(c.updatedAt, t),
       }),
     ),
+    lessons: arr(r.lessons)
+      .map(
+        (l): Lesson => ({
+          id: id(l.id, 'l-'),
+          unitId: str(l.unitId),
+          day: Math.min(7, Math.max(1, Math.round(num(l.day, 1)))),
+          start: str(l.start),
+          end: str(l.end),
+          room: str(l.room),
+          from: str(l.from),
+          until: str(l.until),
+          off: strs(l.off),
+          createdAt: str(l.createdAt, t),
+          updatedAt: str(l.updatedAt) || undefined,
+        }),
+      )
+      .filter((l) => !lessonProblem(l)),
     settings,
     deleted: normDeleted(r.deleted),
     updatedAt: str(r.updatedAt, t),

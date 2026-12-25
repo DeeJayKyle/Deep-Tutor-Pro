@@ -62,7 +62,7 @@ describe('Home next steps', () => {
   it('asks a new tutor for nothing but a curriculum', () => {
     expect(titles({ hasKey: true })).toEqual(['Import your curriculum']);
   });
-  it('mentions the key only when none is built in, and the old cloud copy only when there was an account', () => {
+  it('mentions the key only when none is built in', () => {
     expect(titles({ hasKey: false })).toEqual(['Import your curriculum', 'Add a free Gemini key']);
   });
 

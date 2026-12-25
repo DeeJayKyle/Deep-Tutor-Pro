@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from 'react';
+import { isLock, type Lock } from './pin';
 
 // Several people can use the app on one device, each with a workspace of their
 // own: a database, keys and unfinished tasks. The list of names is kept in
-// localStorage. This keeps work apart; it is not a lock, and has no passwords.
+// localStorage. This keeps work apart; an account can also have a PIN (lib/pin.ts).
 
 export interface Profile {
   id: string;
   name: string;
   createdAt: string;
+  /** Set when it opens with a PIN only (lib/pin.ts). */
+  lock?: Lock;
 }
 
 /** The workspace that was there before there were accounts. */
@@ -31,7 +34,7 @@ function load(): Profile[] {
   } catch {
     saved = [];
   }
-  const list = (Array.isArray(saved) ? saved : []).filter((p): p is Profile => !!p && typeof p.id === 'string' && typeof p.name === 'string' && (p.id === FIRST || VALID.test(p.id)));
+  const list = (Array.isArray(saved) ? saved : []).filter((p): p is Profile => !!p && typeof p.id === 'string' && typeof p.name === 'string' && (p.id === FIRST || VALID.test(p.id))).map((p) => ({ ...p, lock: isLock(p.lock) ? p.lock : undefined }));
   return list.some((p) => p.id === FIRST) ? list : [{ id: FIRST, name: '', createdAt: '' }, ...list];
 }
 
@@ -76,6 +79,7 @@ export function renameProfile(id: string, name: string): void {
   const clean = name.trim().slice(0, 60);
   if (clean) save(list.map((p) => (p.id === id ? { ...p, name: clean } : p)));
 }
+export const setLock = (id: string, lock: Lock | undefined): void => save(list.map((p) => (p.id === id ? { ...p, lock } : p)));
 /** Takes it off the list; its data is deleted by db.ts. */
 export const forgetProfile = (id: string): void => save(list.filter((p) => p.id !== id || id === FIRST));
 

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { cloudAvailable, cloudEpoch, cloudSession, deleteCloudCopy, listChanged, loadCloudSession, onCloudSession, pushChanges, readRows, signOut, startCloudCopy, type Change, type Row } from '../lib/cloud';
-import { CLOUD_KINDS, contentStamp, holdsStudents, isCloudKind, looksLikeClassList, outgoing, studentFinder, withLocalRemarks, type CloudKind } from '../lib/cloudRules';
+import { cloudAvailable, cloudEpoch, cloudSession, deleteAllShared, deleteCloudCopy, listChanged, loadCloudSession, onCloudSession, pushChanges, readRows, signOut, startCloudCopy, type Change, type Row } from '../lib/cloud';
+import { CLOUD_KINDS, contentStamp, holdsStudents, isCloudKind, outgoing, staysHere, withLocalRemarks, type CloudKind } from '../lib/cloudRules';
 import { dbDelete, dbGet, dbSet } from '../lib/db';
 import { mergeWorkspaces } from '../lib/merge';
 import type { ClassGroup, Student, Workspace } from '../lib/model';
@@ -154,9 +154,9 @@ async function pull(): Promise<void> {
 
 let finder: { students: Student[]; names: (item: object) => boolean; seen: WeakMap<object, boolean> } | null = null;
 function namesStudent(ws: Workspace, item: object): boolean {
-  if (finder?.students !== ws.students) finder = { students: ws.students, names: studentFinder(ws.students), seen: new WeakMap() };
+  if (finder?.students !== ws.students) finder = { students: ws.students, names: staysHere(ws.students), seen: new WeakMap() };
   let found = finder.seen.get(item);
-  if (found === undefined) finder.seen.set(item, (found = finder.names(item) || ('category' in item && looksLikeClassList(item))));
+  if (found === undefined) finder.seen.set(item, (found = finder.names(item)));
   return found;
 }
 const stamps = new WeakMap<object, string>();
@@ -316,6 +316,10 @@ export const isSyncing = (): boolean => running !== null;
 /** Take everything out of the cloud, and stop. The work on this device stays. */
 export async function removeCloudCopy(): Promise<void> {
   await running;
+  await deleteAllShared().catch((err) => {
+    // A project without the table for shared courses holds none.
+    if (!(err instanceof ApiError && ['42P01', 'PGRST205'].includes(String(err.reason)))) throw err;
+  });
   await deleteCloudCopy();
   memory = null;
   await remember();

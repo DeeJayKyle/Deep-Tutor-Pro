@@ -58,12 +58,12 @@ describe('bandCounts', () => {
 });
 
 describe('Home next steps', () => {
-  const titles = (state: { hasKey: boolean; oldCopy: boolean }) => nextSteps(normalizeWorkspace({}), state).map((s) => s.title);
+  const titles = (state: { hasKey: boolean }) => nextSteps(normalizeWorkspace({}), state).map((s) => s.title);
   it('asks a new tutor for nothing but a curriculum', () => {
-    expect(titles({ hasKey: true, oldCopy: false })).toEqual(['Import your curriculum']);
+    expect(titles({ hasKey: true })).toEqual(['Import your curriculum']);
   });
   it('mentions the key only when none is built in, and the old cloud copy only when there was an account', () => {
-    expect(titles({ hasKey: false, oldCopy: true })).toEqual(['Import your curriculum', 'Bring over your cloud copy', 'Add a free Gemini key']);
+    expect(titles({ hasKey: false })).toEqual(['Import your curriculum', 'Add a free Gemini key']);
   });
 
   it('points at the first unit with topics that have no notes, and at drafts to review', () => {
@@ -72,7 +72,7 @@ describe('Home next steps', () => {
       notes: [{ id: 'n1', unitId: 'u1', topicId: 't1', status: 'draft' }],
       papers: [{ id: 'p1', unitId: 'u1', status: 'final' }],
     });
-    const steps = nextSteps(ws, { hasKey: true, oldCopy: false });
+    const steps = nextSteps(ws, { hasKey: true });
     expect(steps[0]).toMatchObject({ title: 'Write notes for PHA 112', to: '/units/u1?tab=notes' });
     expect(steps.map((s) => s.title)).toContain('Approve 1 draft note');
     expect(steps.map((s) => s.title)).not.toContain('Review 1 draft paper');

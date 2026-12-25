@@ -18,11 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
+import { startCloud } from './state/cloudSync';
 import { endSplash } from './ui/splash';
 import { loadWorkspace, store, useSaveError, useWorkspace } from './state/store';
 import { onStorageState, storageState, takeOver } from './lib/db';
 import { loadKey, onKey } from './lib/ai/key';
-import { loadOldAccount } from './lib/oldCloud';
 import { Button, Spinner, UiProvider, cx } from './ui/kit';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { UpdateBanner } from './ui/UpdateBanner';
@@ -64,19 +64,19 @@ import { APP_VERSION } from './lib/version';
 
 const NAV: { to: string; label: string; short?: string; icon: typeof Home; group: string }[] = [
   { to: '/', label: 'Home', icon: Home, group: '' },
-  { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Plan' },
-  { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Plan' },
-  { to: '/library', label: 'Reference library', icon: Library, group: 'Plan' },
-  { to: '/notes', label: 'Lecture notes', short: 'Notes', icon: FileText, group: 'Teach' },
-  { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Assess' },
-  { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Assess' },
-  { to: '/students', label: 'Students & marks', short: 'Marks', icon: Users, group: 'Assess' },
-  { to: '/solve', label: 'Deep Solve', short: 'Solve', icon: BrainCircuit, group: 'AI' },
-  { to: '/research', label: 'Tutor chat & research', icon: Search, group: 'AI' },
+  { to: '/research', label: 'Assistant', icon: Sparkles, group: '' },
+  { to: '/solve', label: 'Deep Solve', icon: BrainCircuit, group: '' },
+  { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
+  { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
+  { to: '/library', label: 'Reference library', short: 'Library', icon: Library, group: 'Courses' },
+  { to: '/notes', label: 'Lecture notes', short: 'Notes', icon: FileText, group: 'Create' },
+  { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Create' },
+  { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Create' },
+  { to: '/students', label: 'Students & marks', icon: Users, group: 'Students' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
 
-const MOBILE_NAV = ['/', '/units', '/notes', '/solve', '/students'];
+const MOBILE_NAV = ['/', '/research', '/units', '/library', '/notes'];
 
 function routeView(first: string | undefined): React.ReactNode {
   switch (first) {
@@ -280,11 +280,14 @@ export function App() {
     (async () => {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
-        await Promise.all([loadKey(), loadOldAccount()]);
+        await loadKey();
         if (cancelled) return;
         setReady(true);
         startTidying();
-        void restoreJobs().then(startSteward);
+        // AI works by itself only after the first look at the cloud copy, so that
+        // it does not write what another device has written already.
+        const compared = Promise.race([startCloud().catch(() => undefined), new Promise((r) => setTimeout(r, 20_000))]);
+        void Promise.all([restoreJobs(), compared]).then(startSteward);
       } catch (err) {
         setError((err as Error).message || String(err));
       }

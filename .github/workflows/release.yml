@@ -143,7 +143,20 @@ jobs:
           VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Optional: lists shared Google Drive folders. Without it the Gemini key is tried.
           VITE_GOOGLE_DRIVE_API_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
+          # Optional: the Supabase project of the cloud copy (README, "Cloud copy").
+          # Its publishable key is public; a secret key must never be built in.
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
+          node -e '
+            const key = (process.env.VITE_SUPABASE_KEY || "").trim();
+            let role = "";
+            try { role = JSON.parse(Buffer.from(key.split(".")[1], "base64url")).role; } catch {}
+            if (key.startsWith("sb_secret_") || role === "service_role") {
+              console.log("::error::SUPABASE_PUBLISHABLE_KEY holds a secret key. Use the publishable key, and replace the secret one in Supabase.");
+              process.exit(1);
+            }
+            console.log(key ? "The cloud copy is connected." : "No Supabase project is set: the cloud copy is off.");'
           npm run build
           if grep -rqF -- "$(printf '%s' "$VITE_GEMINI_API_KEY" | tr -d '[:space:]')" dist/assets; then
             echo "The Gemini key is built in."

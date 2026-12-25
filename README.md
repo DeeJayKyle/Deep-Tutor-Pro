@@ -2,7 +2,7 @@
 
 **From curriculum to marks sheet — one app for lecturers.** Import a full curriculum or teacher’s guide (for example *Diploma in Pharmacy* or *Certificate in Pharmacy*) and Deep Tutor Pro builds the classes, course units, outlines, learning objectives and contact hours. Then write lecture notes by contact hour from your own references, set exams and coursework with marking schemes, keep a question bank with solutions, record students’ biodata and marks by year of study, and solve any question with Deep Solve.
 
-Windows · Android · Web — works offline, nothing to sign up for. Several people can use one device, each with an account of their own.
+Windows · Android · Web — works offline, nothing to sign up for. Several people can use one device, each with an account of their own, and an optional cloud copy brings your work to every device.
 
 ## What it does
 
@@ -23,7 +23,7 @@ Windows · Android · Web — works offline, nothing to sign up for. Several peo
 | **Question bank** | Questions with worked solutions per unit and topic: AI-generated, collected from papers, or your own. Build papers from the bank; export with or without answers. |
 | **Students & marks** | Classes by year of study, full biodata, import/export class lists (Excel/CSV), marks per course unit for each assessment component (CATs, assignments, practicals, exam) in a spreadsheet with keyboard navigation, paste from Excel, undo and redo, configurable weights and grade bands, borderline flags, a check for missing marks before export, rankings, statistics, results summaries, GPA and transcripts. Promote a class to the next year. |
 | **Deep Solve** | Step-by-step solutions from typed questions, photos of questions, attached documents or voice notes; explain mode; script-marking mode. Save answers as notes. |
-| **Tutor chat & Deep Research** | Gemini with Google Search and your own reference library; research reports with sources; real articles and images (OpenAlex, arXiv, Wikimedia Commons). |
+| **Assistant & Deep Research** | Gemini with Google Search and your own reference library; research reports with sources; real articles and images (OpenAlex, arXiv, Wikimedia Commons). |
 | **Backup** | Everything is stored on the device in a SQLite database. A backup file (with a SHA-256 checksum) moves it to another device, where it can replace or be combined with what is there, field by field. |
 
 Hyperlinks connect everything: a topic links to its notes and bank questions, a paper to its unit and marks sheet, a student to their marks, and so on.
@@ -48,7 +48,6 @@ The app uses **Google Gemini only** and calls it directly. Release builds have a
 
 To try AI in development, put `VITE_GEMINI_API_KEY=…` in `.env.local` (ignored by git), or enter a key in Settings.
 
-Up to version 2.3 the app had accounts on a DeepTutor server. **Settings › Backup & data** can still bring that cloud copy to the device.
 
 
 ### Models on the device
@@ -59,9 +58,26 @@ Measured on a 4-core computer with a 12-page scanned PDF (three pages each: clea
 
 ## Accounts and full screen
 
-Each person who uses a device can have an account (**Settings › Accounts**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; they have no password and are on that device only. Use separate Windows or Android users where records must be private, and a backup to move an account to another device.
+Each person who uses a device can have an account (**Settings › Accounts & cloud**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; opening one takes no password. Use separate Windows or Android users where records must be private. To have an account on several devices, open it and sign in to the cloud copy there.
 
 The app opens in full screen on Windows and Android. On Windows, `F11` or the buttons in the top bar minimise it or bring the taskbar back. A browser allows full screen only after a click, or when the app is installed from it.
+
+## Cloud copy
+
+Signed in under **Settings › Accounts & cloud**, a tutor finds their work on every device. Devices work without a connection and are combined, field by field, when it is back.
+
+- **Goes to the cloud:** programmes, classes, units, the text of library documents, notes, exams, questions and settings.
+- **Stays on the device:** students, marks, remarks about a class, conversations and the Gemini key; also any document, note or paper that names a student entered on that device or looks like a class list. Use a backup file for these. A document about somebody who is not in the student list cannot be recognised.
+
+### Connecting it (once, by the owner)
+
+1. Create a project at [supabase.com](https://supabase.com) in a region near you.
+2. In the **SQL Editor**, paste all of [`supabase/migrations/20261225090000_cloud_copy.sql`](supabase/migrations/20261225090000_cloud_copy.sql) and run it.
+3. In the project's API settings, copy the project URL and the **publishable** key (`sb_publishable_…`). Never use the secret key.
+4. In this GitHub repository, under **Settings › Secrets and variables › Actions**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The next release has the cloud copy built in. For a build of your own, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
+5. E-mails: Supabase's own sender only reaches members of your Supabase team, and a few an hour. For other tutors, set up an SMTP sender under **Authentication**, and put `{{ .Token }}` in the “Reset password” template, because the app asks for that code. Until then you can switch off “Confirm email”, but forgotten passwords cannot be reset and addresses are not checked.
+
+On the free plan a project holds 500 MB and is paused after a week without use; the app keeps working on the device meanwhile.
 
 ## Keyboard and mouse
 
@@ -115,7 +131,7 @@ python3 scripts/check_workspace_hygiene.py
 
 - `src/workers/engine.worker.ts` — SQLite (`@sqlite.org/sqlite-wasm` on OPFS), full-text search (FTS5), and the slow work: reading documents, OCR, exports, checksums. `src/lib/engine/` holds its typed messages, tables and client. Two copies run: one owns the database, one does the slow tasks. `page.worker.ts` reads scanned pages, one copy per processor core less one.
 - `src/lib/` — engines: data model, grading (marks as whole hundredths), checked AI answers (`schemas.ts`), Gemini (`ai/`: tasks in `router.ts`, requests and model choice in `gemini.ts`, `prompts.ts`), OCR (`ocr/`), merging, curriculum, papers, exam versions, marks sheet, exporters.
-- `src/state/` — workspace store (autosave), router, resumable AI jobs (`jobs.ts`), Autopilot (`autopilot.ts`), what AI does by itself (`steward.ts`), one-click creation (`create.ts`), note updates (`freshness.ts`), the assistant's actions (`assistant.ts`).
+- `src/state/` — workspace store (autosave), router, resumable AI jobs (`jobs.ts`), Autopilot (`autopilot.ts`), what AI does by itself (`steward.ts`), one-click creation (`create.ts`), note updates (`freshness.ts`), the assistant's actions (`assistant.ts`), the cloud copy (`cloudSync.ts`).
 - `src/views/`, `src/ui/` — screens and components; themes in `src/ui/theme/`.
 - `e2e/` — end-to-end tests with a fake Gemini and real PDF/Word fixtures (`scripts/make_fixtures.py`, `scripts/make_docx_fixture.mjs`).
 - `packaging/windows` (Electron, `app://tutor-pro`; Windows' own OCR through `ocr.cjs`, public book downloads through `download.cjs`), `packaging/android` (Capacitor; ML Kit OCR).

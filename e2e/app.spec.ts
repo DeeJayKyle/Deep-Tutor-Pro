@@ -28,7 +28,7 @@ const SCREENS: [string, RegExp][] = [
   ['/bank', /Question bank/],
   ['/students', /Students & marks/],
   ['/solve', /Deep Solve/],
-  ['/research', /Tutor chat & research/],
+  ['/research', /Assistant/],
   ['/settings', /Settings/],
 ];
 
@@ -308,24 +308,6 @@ test('Deep Research searches the web and shows its sources', async ({ page }) =>
   expect(gemini.calls[0].web).toBe(true);
   await page.getByText('Sources (1)').click();
   await expect(page.getByRole('link', { name: '1. Pharmacokinetics review' })).toHaveAttribute('href', 'https://example.org/pk');
-});
-
-test('the cloud copy of an old account is brought over once', async ({ page }) => {
-  await page.route('https://tutor-companion.djrileykyle.workers.dev/api/tutorpro/**', (route) => {
-    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-    if (route.request().url().endsWith('/auth/login')) return route.fulfill({ headers, json: { token: 't' } });
-    return route.fulfill({ headers, json: { data: JSON.stringify({ units: [{ id: 'old1', code: 'OLD 101', title: 'From the cloud', year: 1 }] }) } });
-  });
-  await page.goto('/#/units?add=1'); // something of this device's own
-  await expect(page.locator('main h1')).toHaveText('New course unit');
-  await page.goto('/#/settings?tab=data');
-  await page.getByLabel('Username').fill('tutor');
-  await page.getByLabel('Password').fill('secret');
-  await page.getByRole('button', { name: 'Bring over the copy' }).click();
-  await expect(page.getByText(/^Done: 1 units/)).toBeVisible();
-  await page.goto('/#/units');
-  await expect(page.getByText('From the cloud', { exact: true })).toBeVisible();
-  await expect(page.getByText('New course unit', { exact: true }).first()).toBeVisible();
 });
 
 test('search (Ctrl+K) jumps to a student and stays out of the way of open dialogs', async ({ page }) => {

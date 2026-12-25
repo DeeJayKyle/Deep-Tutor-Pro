@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { Reference, Workspace } from '../lib/model';
 import { removeDuplicates, type Removed } from '../lib/duplicates';
 import { uid, now } from '../lib/workspace';
+import { isSyncing } from './cloudSync';
 import { anyRunning } from './jobs';
 import { guessCategory, placeReference } from './library';
 import { store, update } from './store';
@@ -85,8 +86,9 @@ export function startTidying(wait = 1500): void {
     timer = setTimeout(() => {
       const ws = store.get();
       if (seen?.references === ws.references && seen.units === ws.units) return;
-      // Not under a task that uses these documents, or a document that is open.
-      if (anyRunning() || /^#\/library\/./.test(window.location.hash)) return soon(5000);
+      // Not under a task that uses these documents, a document that is open, or
+      // half of what another device has: two devices must choose the same copy.
+      if (anyRunning() || isSyncing() || /^#\/library\/./.test(window.location.hash)) return soon(5000);
       tidyLibrary();
       seen = store.get();
     }, ms);

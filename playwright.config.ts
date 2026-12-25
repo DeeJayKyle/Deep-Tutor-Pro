@@ -14,5 +14,5 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
-  webServer: { command: 'npm run dev -- --host 127.0.0.1', url: 'http://127.0.0.1:3000', reuseExistingServer: !process.env.CI, env: { VITE_GEMINI_API_KEY: 'e2e-key' } },
+  webServer: { command: 'npm run dev -- --host 127.0.0.1', url: 'http://127.0.0.1:3000', reuseExistingServer: !process.env.CI, env: { VITE_GEMINI_API_KEY: 'e2e-key', VITE_SUPABASE_URL: 'https://cloud.example', VITE_SUPABASE_KEY: 'sb_publishable_e2e' } },
 });

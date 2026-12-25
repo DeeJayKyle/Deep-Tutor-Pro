@@ -160,16 +160,33 @@ export function update(fn: (w: Workspace) => Workspace): void {
   const t = now();
   ws = { ...stampChanges(ws, fn(ws), t), updatedAt: t };
   emit();
+  save();
+}
+
+const save = () => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = undefined;
     void persist();
   }, 300);
+};
+
+/** Take over a workspace combined with another device's copy: its edits keep the stamps they were made with. */
+export function absorb(next: Workspace): void {
+  ws = next;
+  emit();
+  save();
 }
 
+const replaced = new Set<() => void>();
+export const onReplaced = (l: () => void): (() => void) => {
+  replaced.add(l);
+  return () => void replaced.delete(l);
+};
 /** Replace the whole workspace (restore). */
 export async function replaceWorkspace(next: Workspace): Promise<void> {
   ws = normalizeWorkspace(next);
+  replaced.forEach((l) => l());
   emit();
   await persist();
 }

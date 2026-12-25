@@ -10,6 +10,8 @@ export interface Fix {
 }
 
 const KNOWN: [RegExp, Fix][] = [
+  [/cloud.*(?:sign|belongs to)|sign.*cloud/i, { source: 'Cloud sign-in', fix: 'Sign in with the right address. Nothing on this device was changed.', to: '/settings?tab=accounts', action: 'Accounts & cloud' }],
+  [/cloud/i, { source: 'The cloud copy', fix: 'Your work is safe on this device. The app tries again every two minutes; you can also choose “Sync now”.', to: '/settings?tab=accounts', action: 'Accounts & cloud' }],
   [/free (?:AI )?requests|used up|quota|daily limit/i, { source: 'Google Gemini', fix: 'The free requests of today are used up. It continues by itself tomorrow, or now with your own free key.', to: '/settings?tab=ai', action: 'Add my key' }],
   [/Google Drive API|may not read Google Drive/i, { source: 'Google Drive', fix: 'Share the file or folder with “Anyone with the link”, or add a Google key that may read Drive when the app asks for one.', to: '/library', action: 'Open the library' }],
   [/Google Drive|“Anyone with the link”|sign-in page/i, { source: 'Google Drive', fix: 'In Google Drive choose Share › General access › Anyone with the link, then add the link again.', to: '/library', action: 'Open the library' }],

@@ -1,15 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { CloudDownload, Download, KeyRound, Plus, Trash2, Upload } from 'lucide-react';
+import { Download, KeyRound, Plus, Trash2, Upload } from 'lucide-react';
 import type { GradeBand, GradeComponent, Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
 import { keySource, onKey, setOwnKey } from '../lib/ai/key';
-import { fetchOldCopy, forgetOldAccount, OLD_SERVER, oldAccount, onOldAccount } from '../lib/oldCloud';
+import { cloudSession } from '../lib/cloud';
 import { saveBlob } from '../lib/exporters';
 import { storageEstimate } from '../lib/db';
 import { mergeWorkspaces } from '../lib/merge';
 import { createBackup, readBackup } from '../lib/backup';
 import { runTask } from '../lib/engine/client';
-import { DEFAULT_BANDS, DEFAULT_COMPONENTS, isEmptyWorkspace, normalizeWorkspace, uid } from '../lib/workspace';
+import { DEFAULT_BANDS, DEFAULT_COMPONENTS, normalizeWorkspace, uid } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
@@ -24,9 +24,9 @@ import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Sele
 
 const TABS = [
   { id: 'ai', label: 'AI & notes' },
+  { id: 'accounts', label: 'Accounts & cloud' },
   { id: 'institution', label: 'Institution' },
   { id: 'grading', label: 'Grading' },
-  { id: 'accounts', label: 'Accounts' },
   { id: 'data', label: 'Backup & data' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -345,7 +345,7 @@ function Data() {
       const incoming = normalizeWorkspace(await runTask('readBackup', { file }, () => readBackup(file)));
       const replace = await confirm('How should the backup be restored?', {
         ok: 'Replace everything',
-        detail: `The backup holds ${incoming.units.length} units, ${incoming.notes.length} notes, ${incoming.papers.length} papers and ${incoming.students.length} students. “Replace everything” makes this device match the backup. Cancel to combine it with what is here instead (nothing is lost).`,
+        detail: `The backup holds ${incoming.units.length} units, ${incoming.notes.length} notes, ${incoming.papers.length} papers and ${incoming.students.length} students. “Replace everything” makes this device match the backup. Cancel to combine it with what is here instead (nothing is lost).${cloudSession() ? ' Your cloud copy is combined with the result either way, so work that is only there comes back.' : ''}`,
       });
       await replaceWorkspace(replace ? incoming : mergeWorkspaces(store.get(), incoming));
       toast(replace ? 'Backup restored' : 'Backup combined with this device');
@@ -365,7 +365,7 @@ function Data() {
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card title="Backup file">
-        <p className="mb-3 text-sm text-muted">A complete copy of your workspace in one file (with a checksum). Your work is only on this device, so save one regularly, keep it somewhere else, and use it to move to another PC or phone: restore it there, and either replace or combine.</p>
+        <p className="mb-3 text-sm text-muted">A complete copy of your workspace in one file (with a checksum). Students and marks are never in the cloud, so save one regularly, keep it somewhere else, and use it to move to another PC or phone: restore it there, and either replace or combine.</p>
         <div className="flex flex-wrap gap-2">
           <Button icon={<Download className="h-4 w-4" />} busy={busy === 'backup'} onClick={() => void backup()}>
             Save backup
@@ -375,7 +375,6 @@ function Data() {
           </FileButton>
         </div>
       </Card>
-      <OldCopy />
       <Card title="On this device" className="lg:col-span-2">
         <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           {counts.map(([label, n]) => (
@@ -396,51 +395,3 @@ function Data() {
 }
 
 /** Accounts existed up to version 2.3; their cloud copy can still be fetched. */
-function OldCopy() {
-  const account = useSyncExternalStore(onOldAccount, oldAccount, oldAccount);
-  const { busy, run } = useAction();
-  const [server, setServer] = useState(account?.server ?? OLD_SERVER);
-  const [username, setUsername] = useState(account?.username ?? '');
-  const [password, setPassword] = useState('');
-  const [result, setResult] = useState('');
-  return (
-    <Card title="Copy from your old account">
-      <p className="mb-3 text-sm text-muted">Accounts and cloud sync were removed in version 3. If you used one, bring its cloud copy to this device: it is combined with what is here, and nothing is deleted in either place.</p>
-      <form
-        className="grid gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setResult('');
-          void run('old', async () => {
-            const copy = await fetchOldCopy(server, username, password);
-            if (copy) {
-              const here = store.get();
-              await replaceWorkspace(isEmptyWorkspace(here) ? copy : mergeWorkspaces(here, copy));
-            }
-            setPassword('');
-            await forgetOldAccount();
-            setResult(copy ? `Done: ${copy.units.length} units, ${copy.notes.length} notes, ${copy.papers.length} papers and ${copy.students.length} students were combined with this device.` : 'The old account holds no saved copy.');
-          });
-        }}
-      >
-        <Field label="Username">
-          <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-        </Field>
-        <Field label="Password" hint={account ? 'Leave empty to use the sign-in this device still has.' : undefined}>
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-        </Field>
-        <Field label="Server address">
-          <Input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" />
-        </Field>
-        <Button type="submit" icon={<CloudDownload className="h-4 w-4" />} busy={busy === 'old'} disabled={!account && (!username.trim() || !password)}>
-          Bring over the copy
-        </Button>
-        {result && (
-          <p role="status" className="text-sm text-good">
-            {result}
-          </p>
-        )}
-      </form>
-    </Card>
-  );
-}

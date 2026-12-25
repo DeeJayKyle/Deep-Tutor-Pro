@@ -6,6 +6,7 @@ import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate } from '../state/helpers';
+import { takeAsked } from '../state/ask';
 import { ai, requireAi } from '../lib/ai/router';
 import { soundsLikeCommand, understand } from '../state/assistant';
 import { Markdown } from '../ui/Markdown';
@@ -19,12 +20,12 @@ export default function ResearchView() {
   const route = useRoute();
   const tab = (route.parts[1] as Tab) || 'chat';
   return (
-    <Page title="Tutor chat & research" subtitle="Gemini with Google Search and your own library: a teaching assistant, Deep Research reports with sources, and real articles and images for your lessons.">
+    <Page title="Assistant" subtitle="Ask a question, or say what to do in the app. It uses your library and Google Search.">
       <Tabs<Tab>
         value={tab}
         onChange={(t) => navigate(`/research/${t}`)}
         tabs={[
-          { id: 'chat', label: 'Tutor chat' },
+          { id: 'chat', label: 'Chat & tasks' },
           { id: 'research', label: 'Deep Research' },
           { id: 'find', label: 'Find articles & images' },
         ]}
@@ -54,13 +55,19 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
     bottom.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chat?.messages.length, busy]);
 
-  const send = async () => {
-    const body = text.trim();
+  useEffect(() => {
+    const asked = kind === 'tutor' ? takeAsked() : '';
+    if (asked) void send(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const send = async (body = text.trim()) => {
     if (!body) return;
     try {
       await requireAi();
     } catch (err) {
       toast((err as Error).message, 'bad');
+      setText(body); // to send again
       return;
     }
     const t = now();
@@ -89,7 +96,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-      <aside className="space-y-3">
+      <aside aria-label="Conversations" className="space-y-3">
         <Button className="w-full" variant="primary" icon={<MessageSquarePlus className="h-4 w-4" />} onClick={() => navigate(base)}>
           New {kind === 'research' ? 'research' : 'chat'}
         </Button>

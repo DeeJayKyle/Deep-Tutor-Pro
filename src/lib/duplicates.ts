@@ -59,7 +59,7 @@ export function removeDuplicates(ws: Workspace): { ws: Workspace; removed: Remov
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     // The one a programme was made from first, then the one that was sorted, then the oldest.
-    const [first, ...rest] = [...group].sort((a, b) => Number(inUse.has(b.id)) - Number(inUse.has(a.id)) || Number(!!b.handSorted) - Number(!!a.handSorted) || b.unitIds.length - a.unitIds.length || a.addedAt.localeCompare(b.addedAt));
+    const [first, ...rest] = [...group].sort((a, b) => Number(inUse.has(b.id)) - Number(inUse.has(a.id)) || Number(!!b.handSorted) - Number(!!a.handSorted) || b.unitIds.length - a.unitIds.length || a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id));
     for (const copy of rest) {
       if (!sameWords(first, copy)) continue;
       kept.set(first.id, combine(kept.get(first.id) ?? first, copy));

@@ -34,8 +34,8 @@ export function AutopilotCard() {
             <Wand2 className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1 basis-64">
-            <h2 className="font-semibold">Autopilot</h2>
-            <p className="text-sm text-muted">Add your documents, whole folders with their subfolders, or links to documents (also Google Drive), or drop them anywhere in the app: curricula, past papers, books, slides, scans, photos and handwriting. They are read, sorted and linked to their units, and a curriculum becomes classes and course units.</p>
+            <h2 className="font-semibold">Add documents</h2>
+            <p className="text-sm text-muted">Curricula, books, past papers, slides, scans or photos. They are read and sorted into their courses for you. You can also drop them anywhere in the app.</p>
           </div>
           <div className="flex flex-wrap gap-2">{add}</div>
         </div>

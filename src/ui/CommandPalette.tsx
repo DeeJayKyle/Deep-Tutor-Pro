@@ -72,10 +72,10 @@ const SCREENS: [string, string][] = [
   ['Question bank', '/bank'],
   ['Students & marks', '/students'],
   ['Deep Solve', '/solve'],
-  ['Tutor chat & research', '/research'],
+  ['Assistant', '/research'],
   ['Settings', '/settings'],
   ['Grading settings', '/settings?tab=grading'],
-  ['Accounts', '/settings?tab=accounts'],
+  ['Accounts & cloud', '/settings?tab=accounts'],
   ['Backup & data', '/settings?tab=data'],
 ];
 

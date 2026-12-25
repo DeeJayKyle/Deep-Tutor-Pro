@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
+import { endSplash } from './ui/splash';
 import { loadWorkspace, store, useSaveError, useWorkspace } from './state/store';
 import { onStorageState, storageState, takeOver } from './lib/db';
 import { loadKey, onKey } from './lib/ai/key';
@@ -294,6 +295,11 @@ export function App() {
       off();
     };
   }, []);
+
+  const problem = storage.status === 'busy' || storage.status === 'failed' || !!error;
+  useEffect(() => {
+    if (ready || problem) endSplash(problem);
+  }, [ready, problem]);
 
   if (storage.status === 'busy')
     return (

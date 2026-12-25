@@ -26,7 +26,8 @@ test('a folder with subfolders is added, and its names say where things belong',
   await expect(page.getByText('2 documents found; 1 file of other kinds left out')).toBeVisible();
   await expect(page.getByText('Teaching/Year 1/PHA 113/Textbooks/')).toBeVisible();
   await page.goto('/#/library');
-  await expect(page.getByText('Teaching/Year 1/PHA 113/Textbooks')).toBeVisible();
+  await expect(page.getByText('Teaching/Year 1/PHA 113/Textbooks', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear list' }).click();
   await page.locator('main').getByLabel('Course unit', { exact: true }).selectOption({ label: 'PHA 113 · Pharmaceutical Chemistry I' });
   await expect(page.locator('main').getByText('Stability', { exact: false }).first()).toBeVisible();
   await expect(page.locator('main').getByText('Reading list')).toHaveCount(0);
@@ -60,8 +61,9 @@ test('a shared Google Drive folder is brought into the library', async ({ page }
   await expect(page.getByText('Shared books')).toBeVisible();
 });
 
-test('one click makes what is missing for a semester; suitable library documents are offered first', async ({ page }) => {
-  await prefs(page, {});
+for (const matchLibrary of ['auto', 'ask'] as const)
+ test(`one click makes what is missing for a semester; suitable library documents are ${matchLibrary === 'auto' ? 'used' : 'offered first'}`, async ({ page }) => {
+  await prefs(page, { matchLibrary });
   const gemini = await installFakeGemini(page);
   const text = 'Prescription writing and the prescription form. Labelling of medicines and counselling of patients.';
   await seed(page, { ...workspace, references: [...workspace.references, { ...workspace.references[1], id: 'r9', name: 'Dispensing-handbook.pdf', text, unitIds: [] }] });
@@ -73,9 +75,11 @@ test('one click makes what is missing for a semester; suitable library documents
   const dialog = page.getByRole('dialog', { name: 'Create for Year 2 · Semester 1' });
   await dialog.getByLabel(/Reference books/).uncheck();
   await dialog.getByRole('button', { name: 'Create 7 items' }).click();
-  const question = page.getByRole('dialog', { name: 'Use these documents from your library?' });
-  await expect(question.getByText('Dispensing-handbook.pdf')).toBeVisible();
-  await question.getByRole('button', { name: 'Use 1 document' }).click();
+  if (matchLibrary === 'ask') {
+    const question = page.getByRole('dialog', { name: 'Use these documents from your library?' });
+    await expect(question.getByText('Dispensing-handbook.pdf')).toBeVisible();
+    await question.getByRole('button', { name: 'Use 1 document' }).click();
+  } else await expect(page.getByText('From your library: Dispensing-handbook.pdf')).toBeVisible();
   await expect.poll(() => ['notes', 'questions', 'assessment'].map((t) => gemini.calls.filter((c) => c.task === t).length), { timeout: 20_000 }).toEqual([2, 2, 3]);
   expect(gemini.calls.find((c) => c.task === 'notes')?.prompt).toContain('Dispensing-handbook.pdf');
   await page.goto('/#/units/u4');

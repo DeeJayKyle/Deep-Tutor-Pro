@@ -182,7 +182,7 @@ export function QueueButtons() {
         </Button>
       ) : (
         <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} onClick={autopilotClear}>
-          Close
+          Clear list
         </Button>
       )}
     </>

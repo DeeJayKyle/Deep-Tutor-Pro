@@ -8,8 +8,44 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>Deep Tutor Pro</title>
     <meta name="description" content="Import a curriculum and get classes, course outlines, lecture notes by contact hours, exams with marking schemes, question banks, student records and an AI tutor — on Windows, Android and the web, online or offline." />
+    <style>
+      /* The splash screen is part of the page itself, so that it is there before any script. */
+      #splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at 50% 42%, #1e1b4b 0, #090d16 62%); color: #fff; font-family: 'Inter Variable', system-ui, sans-serif; text-align: center; pointer-events: none; animation: sp-away 0.4s 20s forwards; }
+      #splash.leaving { animation: sp-away 0.4s forwards; }
+      #splash svg { width: 132px; height: 132px; overflow: visible; }
+      #splash b { font-size: 26px; letter-spacing: -0.02em; animation: sp-up 0.5s 0.75s both; }
+      #splash small { font-size: 14px; color: #c7d2fe; animation: sp-up 0.5s 0.9s both; }
+      #splash i { width: 150px; height: 3px; margin-top: 12px; border-radius: 3px; overflow: hidden; background: #ffffff26; animation: sp-up 0.5s 1s both; }
+      #splash i::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 3px; background: #a5b4fc; animation: sp-slide 1.1s 1s ease-in-out infinite; }
+      .sp-tile { transform-origin: 256px 256px; animation: sp-pop 0.55s cubic-bezier(0.3, 1.5, 0.6, 1) both; }
+      .sp-cap { animation: sp-drop 0.55s 0.35s cubic-bezier(0.3, 1.4, 0.6, 1) both; }
+      .sp-base { animation: sp-rise 0.45s 0.3s ease-out both; }
+      .sp-tassel { stroke-dasharray: 104; animation: sp-draw 0.35s 0.8s ease-out both; }
+      @keyframes sp-pop { from { transform: scale(0.4); opacity: 0; } }
+      @keyframes sp-drop { from { transform: translateY(-150px) rotate(-8deg); opacity: 0; } }
+      @keyframes sp-rise { from { transform: translateY(60px); opacity: 0; } }
+      @keyframes sp-draw { from { stroke-dashoffset: 104; opacity: 0; } }
+      @keyframes sp-up { from { transform: translateY(12px); opacity: 0; } }
+      @keyframes sp-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @keyframes sp-away { to { opacity: 0; visibility: hidden; } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash *, #splash i::after { animation: none; }
+        #splash i::after { width: 100%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="0 0 512 512">
+        <rect class="sp-tile" width="512" height="512" rx="112" fill="#4f46e5" />
+        <path class="sp-base" d="M152 258v72c0 30 47 62 104 62s104-32 104-62v-72l-104 47z" fill="#fff" opacity=".9" />
+        <g class="sp-cap"><path d="M256 120 72 204l184 84 184-84z" fill="#fff" /></g>
+        <path class="sp-tassel" d="M420 214v104" stroke="#fff" stroke-width="18" stroke-linecap="round" />
+      </svg>
+      <b>Deep Tutor Pro</b>
+      <small>From curriculum to marks sheet</small>
+      <i></i>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

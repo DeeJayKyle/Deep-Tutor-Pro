@@ -2,6 +2,7 @@
   "appId": "com.deejaykyle.deeptutorpro",
   "appName": "Deep Tutor Pro",
   "webDir": "web",
+  "backgroundColor": "#090d16",
   "server": {
     "androidScheme": "https"
   },

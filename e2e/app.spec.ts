@@ -46,7 +46,7 @@ async function importCurriculum(page: Page) {
   await page.getByRole('button', { name: 'Analyse with AI' }).click();
   await expect(page.getByText('Review the analysis')).toBeVisible();
   await page.getByRole('button', { name: /Create programme, classes & units/ }).click();
-  await expect(page.getByRole('heading', { name: 'Year 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Year 1 Semester 1' })).toBeVisible();
 }
 
 test('every screen opens without errors on a fresh install (offline-capable)', async ({ page }) => {
@@ -77,7 +77,7 @@ test('curriculum import reads the PDF on the device and builds classes, units an
 
   // Classes per year are created and linked.
   await page.goto('/#/students');
-  await expect(page.getByRole('heading', { name: 'Year 2', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Year 2 Semester 1' })).toBeVisible();
 
   // Outline: topics are numbered by contact hours.
   await page.goto('/#/units');
@@ -365,6 +365,8 @@ test('the Android app offers a newer release from GitHub', async ({ page }) => {
   const errors = collectErrors(page);
   await page.addInitScript(() => {
     (globalThis as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true };
+    // Capacitor's own code, once loaded, looks for this.
+    (globalThis as { androidBridge?: unknown }).androidBridge = { postMessage: () => undefined };
   });
   await page.route('https://api.github.com/repos/DeeJayKyle/Deep-Tutor-Pro/releases/latest', (route) =>
     route.fulfill({

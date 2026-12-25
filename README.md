@@ -73,9 +73,10 @@ Signed in under **Settings › Accounts & cloud**, a tutor finds their work on e
 
 1. Create a project at [supabase.com](https://supabase.com) in a region near you.
 2. In the **SQL Editor**, paste all of [`supabase/migrations/20261225090000_cloud_copy.sql`](supabase/migrations/20261225090000_cloud_copy.sql) and run it.
-3. In the project's API settings, copy the project URL and the **publishable** key (`sb_publishable_…`). Never use the secret key.
+3. Copy the project URL, and from **Settings › API Keys** the **publishable** key (`sb_publishable_…`). Never use the secret key.
 4. In this GitHub repository, under **Settings › Secrets and variables › Actions**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The next release has the cloud copy built in. For a build of your own, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
-5. E-mails: Supabase's own sender only reaches members of your Supabase team, and a few an hour. For other tutors, set up an SMTP sender under **Authentication**, and put `{{ .Token }}` in the “Reset password” template, because the app asks for that code. Until then you can switch off “Confirm email”, but forgotten passwords cannot be reset and addresses are not checked.
+5. E-mails: Supabase's own sender only reaches members of your Supabase team, 2 messages an hour. For other tutors, set up your own SMTP sender under **Authentication**. That also lets you edit the “Reset password” template on the free plan: put `{{ .Token }}` in it, because the app asks for that code. Until then you can switch off “Confirm email” under **Authentication › Providers**, but addresses are then not checked and forgotten passwords cannot be reset.
+6. Under **Authentication › URL Configuration**, set the Site URL to a page of yours, such as this repository. It opens after somebody follows the link that confirms their address.
 
 On the free plan a project holds 500 MB and is paused after a week without use; the app keeps working on the device meanwhile.
 

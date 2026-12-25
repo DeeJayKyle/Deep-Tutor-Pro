@@ -12,6 +12,8 @@ export interface Incoming {
   size: number;
   /** Its folders, without its own name; '' when it was picked by itself. */
   folder: string;
+  /** The web page it is from. */
+  url?: string;
   open: (signal?: AbortSignal) => Promise<File>;
 }
 

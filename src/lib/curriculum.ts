@@ -215,6 +215,7 @@ export function applyOutline(ws: Workspace, outline: Outline, opts: { referenceI
         programmeId: programme.id,
         name: named || `${short} — Year ${year}`,
         year,
+        semester: 1,
         intake: opts.intake ?? '',
         academicYear: ws.settings.academicYear,
         notes: '',

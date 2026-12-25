@@ -1,4 +1,5 @@
 import type { Reference, ReferenceCategory, Unit, Workspace } from '../lib/model';
+import { combine, findDuplicate } from '../lib/duplicates';
 import { categoryOf, placeOf } from '../lib/folders';
 import { inScope } from '../lib/scope';
 import { isImage, type Progress } from '../lib/extract';
@@ -59,6 +60,12 @@ export function matchUnits(units: Unit[], name: string, text: string): string[] 
     .map((s) => s.id);
 }
 
+export interface DocumentEdits {
+  name?: string;
+  category?: ReferenceCategory;
+  unitIds?: string[];
+}
+
 export interface AddOptions {
   category?: ReferenceCategory;
   /** Left out: the units the document is about are found by themselves. */
@@ -67,6 +74,10 @@ export interface AddOptions {
   /** Something the tutor should check, such as pages that were hard to read. */
   onNote?: (note: string) => void;
   signal?: AbortSignal;
+  /** What the tutor changed while the document was being read; asked for when it is finished. */
+  edits?: () => DocumentEdits;
+  /** The same text is in the library already: that document is returned, and nothing added. */
+  onDuplicate?: (existing: Reference) => void;
   /** The folders it was in: they say what it is and where it belongs. */
   folder?: string;
   /** Pages for AI to read: those the device cannot read with certainty (the default), or all. */
@@ -99,10 +110,11 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
   }
   if (ex.note) opts.onNote?.(ex.note);
   const byContent = guessCategory(file.name, ex.text);
-  const category = opts.category ?? (byContent === 'curriculum' || !opts.folder ? byContent : (categoryOf(opts.folder) ?? byContent));
+  const edits = opts.edits?.() ?? {};
+  const category = edits.category ?? opts.category ?? (byContent === 'curriculum' || !opts.folder ? byContent : (categoryOf(opts.folder) ?? byContent));
   const ref: Reference = {
     id: uid('r-'),
-    name: file.name,
+    name: edits.name || file.name,
     category,
     mime: file.type,
     size: file.size,
@@ -110,11 +122,20 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
     pages: ex.pages,
     ocrPages: ex.ocrPages,
     // A curriculum is about all of its units; the programme itself points to it.
-    unitIds: opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : placeReference(store.get(), file.name, opts.folder, ex.text),
+    unitIds: edits.unitIds ?? (opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : placeReference(store.get(), file.name, opts.folder, ex.text)),
+    ...(edits.category || edits.unitIds ? { handSorted: true } : {}),
     ...(opts.folder ? { folder: opts.folder } : {}),
     ...opts.origin,
     addedAt: now(),
   };
+  const same = findDuplicate(store.get().references, ref);
+  if (same) {
+    // One copy is enough, but it learns where else it belongs.
+    const joined = combine(same, same.handSorted && !opts.unitIds?.length && !edits.unitIds ? { ...ref, unitIds: [] } : ref);
+    if (joined.unitIds.length !== same.unitIds.length || joined.url !== same.url || joined.folder !== same.folder || joined.citation !== same.citation || joined.license !== same.license) upsert('references', { ...joined, updatedAt: now() });
+    opts.onDuplicate?.(joined);
+    return joined;
+  }
   upsert('references', ref);
   return ref;
 }

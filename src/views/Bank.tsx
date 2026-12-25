@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Download, ListChecks, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import type { BankQuestion, QuestionType } from '../lib/model';
 import { exportDocument } from '../lib/exporters';
@@ -10,7 +10,7 @@ import { docMeta, plural } from '../state/helpers';
 import { writeQuestions } from '../state/papers';
 import { useSourceQuestion } from '../ui/SourceQuestion';
 import { ScopeFilter } from '../ui/ScopeFilter';
-import { inScope, type Scope } from '../lib/scope';
+import { inScope, termsOf, type Scope } from '../lib/scope';
 import { useContextMenu } from '../ui/ContextMenu';
 import { questionMenu } from '../ui/questionMenu';
 import { QuestionEditor } from '../ui/QuestionEditor';
@@ -68,12 +68,18 @@ export default function BankView() {
     if ((next ?? '') !== unitId) setFilter('unit', next ?? '');
   };
 
+  // In teaching order: term, unit, topic.
+  const places = useMemo(() => new Map(termsOf(ws, ws.units).flatMap((t) => t.units.map((u) => ({ u, title: t.title }))).map((x, i) => [x.u.id, { ...x, i }])), [ws]);
+  const heading = (b?: BankQuestion) => {
+    const at = b && places.get(b.unitId);
+    return at ? `${at.title} · ${unitLabel(at.u)}` : b ? 'Without a course unit' : '';
+  };
   const items = useMemo(
     () =>
       ws.bank
         .filter((b) => (!unitId || b.unitId === unitId) && (!Object.values(area).some((v) => v !== undefined) || ws.units.some((u) => u.id === b.unitId && inScope(u, area))) && (!topicId || b.topicId === topicId) && (!type || b.type === type) && (!q || `${b.prompt} ${b.topic}`.toLowerCase().includes(q.toLowerCase())))
-        .sort((a, b) => a.topic.localeCompare(b.topic) || a.createdAt.localeCompare(b.createdAt)),
-    [ws.bank, ws.units, area, unitId, topicId, type, q],
+        .sort((a, b) => (places.get(a.unitId)?.i ?? places.size) - (places.get(b.unitId)?.i ?? places.size) || a.topic.localeCompare(b.topic) || a.createdAt.localeCompare(b.createdAt)),
+    [ws.bank, ws.units, places, area, unitId, topicId, type, q],
   );
 
   const setItem = (nq: BankQuestion) => update((w) => ({ ...w, bank: w.bank.map((b) => (b.id === nq.id ? nq : b)) }));
@@ -145,8 +151,9 @@ export default function BankView() {
             <div className="space-y-2">
               <div className="text-xs text-muted">{plural(items.length, 'question')}</div>
               {items.map((b, i) => (
+                <Fragment key={b.id}>
+                {!unit && heading(b) !== heading(items[i - 1]) && <h2 className="pt-3 text-sm font-semibold">{heading(b)}</h2>}
                 <div
-                  key={b.id}
                   ref={b.id === wanted ? scrollOnce : undefined}
                   onContextMenu={(e) => openMenu(e, questionMenu({ onDuplicate: () => update((w) => ({ ...w, bank: [...w.bank, toBank(fromBank(b), b.unitId, b.source, b.topicId)] })), onDelete: () => void deleteItem(b.id) }), `Question ${i + 1}`)}
                 >
@@ -166,6 +173,7 @@ export default function BankView() {
                   }
                 />
                 </div>
+                </Fragment>
               ))}
             </div>
           )}

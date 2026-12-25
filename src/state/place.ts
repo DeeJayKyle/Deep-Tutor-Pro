@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { Note, Paper, Topic, Unit, Workspace } from '../lib/model';
 import { fullName, unitLabel } from '../lib/workspace';
+import { unitTerm } from '../lib/scope';
 import { useRoute, type Route } from './router';
 import { useWorkspace } from './store';
 
@@ -40,6 +41,7 @@ export function placeOf(route: Pick<Route, 'parts' | 'query'>, ws: Workspace): P
     const programme = ws.programmes.find((p) => p.id === u.programmeId);
     add(SCREEN.units, '/units');
     if (programme) add(programme.title, `/programmes/${programme.id}`);
+    add(unitTerm(u), `/units?year=${u.year}${u.semester ? `&semester=${u.semester}` : ''}${programme ? `&programme=${programme.id}` : ''}`);
     add(unitLabel(u), `/units/${u.id}`);
     return true;
   };

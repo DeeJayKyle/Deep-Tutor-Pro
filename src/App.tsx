@@ -11,7 +11,6 @@ import {
   Menu,
   PanelLeft,
   PanelRight,
-  RefreshCw,
   Search,
   Settings as SettingsIcon,
   Sparkles,
@@ -42,7 +41,9 @@ import './state/create';
 import './state/freshness';
 import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
-import { cancelJob, dismissJob, restoreJobs, resumeJob, resumeJobs, useJobs } from './state/jobs';
+import { restoreJobs, resumeJobs } from './state/jobs';
+import { startTidying } from './state/tidy';
+import { Activity } from './ui/Activity';
 
 const HomeView = lazy(() => import('./views/Home'));
 const CurriculumView = lazy(() => import('./views/Curriculum'));
@@ -107,57 +108,6 @@ function routeView(first: string | undefined): React.ReactNode {
         </div>
       );
   }
-}
-
-function JobsTray() {
-  const jobs = useJobs();
-  const [open, setOpen] = useState(false);
-  if (!jobs.length) return null;
-  const running = jobs.filter((j) => j.status === 'running');
-  return (
-    <div className="relative">
-      <button onClick={() => setOpen(!open)} className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs', running.length ? 'bg-accent/15 text-accent' : 'bg-panel2 text-muted')}>
-        {running.length ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-        {running.length ? `${running.length} AI task${running.length > 1 ? 's' : ''} running` : jobs.some((j) => j.status === 'paused') ? 'AI tasks paused' : 'AI tasks finished'}
-      </button>
-      {open && (
-        <div className="absolute right-0 z-40 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-line bg-panel p-3 shadow-2xl">
-          {jobs.map((j) => (
-            <div key={j.id} className="mb-3 last:mb-0">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <a href={j.link ? href(j.link) : undefined} className="truncate font-medium hover:text-accent">
-                  {j.label}
-                </a>
-                {j.status === 'running' || j.status === 'paused' ? (
-                  <span className="flex shrink-0 gap-2">
-                    {j.status === 'paused' && (
-                      <button className="text-xs text-accent hover:underline" onClick={() => resumeJob(j.id)}>
-                        Try now
-                      </button>
-                    )}
-                    <button className="text-xs text-muted hover:text-bad" onClick={() => cancelJob(j.id)}>
-                      Stop
-                    </button>
-                  </span>
-                ) : (
-                  <button className="text-xs text-muted hover:text-ink" onClick={() => dismissJob(j.id)}>
-                    Dismiss
-                  </button>
-                )}
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-panel2">
-                <div className="h-full bg-accent" style={{ width: `${j.total ? (j.done / j.total) * 100 : 100}%` }} />
-              </div>
-              <div className="mt-0.5 truncate text-[11px] text-muted">
-                {j.done}/{j.total} · {j.message}
-                {j.errors.length > 0 && <span className="text-bad"> · {j.errors.length} problem(s)</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 const onResize = (l: () => void) => {
@@ -276,7 +226,7 @@ function Shell() {
             <Search className="h-5 w-5" />
           </button>
           <div className="ml-auto flex items-center gap-2">
-            <JobsTray />
+            <Activity />
             <StoragePill />
             <AiPill />
             <button type="button" aria-label="Sources and AI copilot" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and AI copilot" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
@@ -328,6 +278,7 @@ export function App() {
         await Promise.all([loadKey(), loadOldAccount()]);
         if (cancelled) return;
         setReady(true);
+        startTidying();
         void restoreJobs().then(startSteward);
       } catch (err) {
         setError((err as Error).message || String(err));

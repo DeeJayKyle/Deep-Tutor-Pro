@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import type { Unit } from '../lib/model';
 import { shortProgrammeName, sortUnits } from '../lib/curriculum';
 import { unitLabel } from '../lib/workspace';
-import { semesterLabel } from '../lib/scope';
+import { termLabel } from '../lib/scope';
 import { useWorkspace } from '../state/store';
 import { usePlace } from '../state/place';
 import { useContextMenu } from './ContextMenu';
@@ -17,15 +17,15 @@ export function UnitTree() {
   const openMenu = useContextMenu();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const groups = useMemo(() => {
-    const out = new Map<string, { title: string; programmeId?: string; year: number; units: Unit[] }>();
+    const out = new Map<string, { title: string; programmeId?: string; year: number; semester: number; units: Unit[] }>();
     for (const u of sortUnits(ws.units)) {
       const p = ws.programmes.find((x) => x.id === u.programmeId);
-      const key = `${p?.id ?? ''}|${u.year}`;
-      const g = out.get(key) ?? { title: p && ws.programmes.length > 1 ? shortProgrammeName(p.title) : '', programmeId: p?.id, year: u.year, units: [] };
+      const key = `${p?.id ?? ''}|${u.year}|${u.semester}`;
+      const g = out.get(key) ?? { title: p && ws.programmes.length > 1 ? shortProgrammeName(p.title) : '', programmeId: p?.id, year: u.year, semester: u.semester, units: [] };
       g.units.push(u);
       out.set(key, g);
     }
-    return [...out].sort(([, a], [, b]) => a.title.localeCompare(b.title) || a.year - b.year);
+    return [...out].sort(([, a], [, b]) => a.title.localeCompare(b.title) || a.year - b.year || a.semester - b.semester);
   }, [ws.units, ws.programmes]);
   const noteOf = useMemo(() => new Map(ws.notes.filter((n) => n.topicId).map((n) => [n.topicId!, n])), [ws.notes]);
   const isOpen = (key: string, byDefault: boolean) => toggled[key] ?? byDefault;
@@ -35,21 +35,20 @@ export function UnitTree() {
   return (
     <div className="p-2 text-sm">
       {groups.map(([key, g]) => {
-        const open = isOpen(key, groups.length < 4 || g.units.includes(place.unit!));
+        const open = isOpen(key, groups.length < 5 || g.units.includes(place.unit!));
         return (
           <div key={key} className="mb-1">
             <button type="button" aria-expanded={open} onClick={() => toggle(key, open)} className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-semibold text-muted hover:text-ink">
               <ChevronRight className={cx('h-3.5 w-3.5 shrink-0 transition', open && 'rotate-90')} />
-              <span className="truncate">{`${g.title ? `${g.title} · ` : ''}Year ${g.year} units`}</span>
+              <span className="truncate">{`${g.title ? `${g.title} · ` : ''}${termLabel(g.year, g.semester)}`}</span>
             </button>
             {open && (
               <ul>
-                {g.units.map((u, i) => {
+                {g.units.map((u) => {
                   const here = place.unit?.id === u.id;
                   const unitOpen = u.topics.length > 0 && isOpen(u.id, here);
                   return (
                     <li key={u.id}>
-                      {u.semester !== g.units[i - 1]?.semester && <div className="px-2 pb-0.5 pt-1.5 text-[11px] font-medium text-muted">{semesterLabel(u.semester)}</div>}
                       <div className={cx('flex items-center rounded-md', here && !place.note ? 'bg-accent/15 text-accent' : 'hover:bg-panel2')} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))}>
                         <button type="button" aria-label={`Topics of ${unitLabel(u)}`} aria-expanded={unitOpen} disabled={!u.topics.length} onClick={() => toggle(u.id, unitOpen)} className="shrink-0 p-1.5 text-muted disabled:opacity-0">
                           <ChevronRight className={cx('h-3.5 w-3.5 transition', unitOpen && 'rotate-90')} />

@@ -12,8 +12,9 @@ import { analyseUnits, generateUnitNotes, suggestOutline } from '../state/curric
 import { cancelJob, useJobs } from '../state/jobs';
 import { plural, unitReferences } from '../state/helpers';
 import { CATEGORY_LABEL } from '../state/library';
-import { useUploader } from './Library';
-import { classify, semesterLabel, type Scope } from '../lib/scope';
+import { UploadQueue } from '../ui/UploadQueue';
+import { autopilotAdd } from '../state/autopilot';
+import { classesOf, classify, termLabel, unitTerm, type Scope } from '../lib/scope';
 import { lookUpBooks, heldBook } from '../state/books';
 import { completionOf } from '../state/completion';
 import { CompletionBars, overallLabel } from '../ui/Completion';
@@ -123,56 +124,50 @@ function UnitList() {
         groups.map((g) => (
           <section key={g.id} className="mb-8" aria-label={g.title}>
             {(groups.length > 1 || !g.id) && <h2 className="mb-2 text-lg font-bold">{g.title}</h2>}
-            {g.years.map((y) => {
-              const classes = ws.classes.filter((c) => c.year === y.year && (!g.id || !c.programmeId || c.programmeId === g.id));
-              return (
-                <div key={y.year} className="mb-5">
-                  <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-semibold">Year {y.year}</h3>
-                    {classes.map((c) => (
+            {g.years.flatMap((y) =>
+              y.semesters.map((sem) => (
+                <div key={`${y.year}-${sem.semester}`} className="mb-6">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-semibold">
+                      {termLabel(y.year, sem.semester)} · {overallLabel(completion(sem.units))}
+                    </h3>
+                    {classesOf(ws, y.year, g.id).map((c) => (
                       <a key={c.id} href={`#/students/class/${c.id}`} className="rounded-full bg-panel2 px-2.5 py-0.5 text-xs hover:text-accent">
                         {c.name} · {plural(ws.students.filter((s) => s.classId === c.id).length, 'student')}
                       </a>
                     ))}
                   </div>
-                  {y.semesters.map((sem) => (
-                    <div key={sem.semester} className="mb-4">
-                      <h4 className="mb-2 text-sm font-semibold text-muted">
-                        {semesterLabel(sem.semester)} · {overallLabel(completion(sem.units))}
-                      </h4>
-                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        {sem.units.map((u) => {
-                          const notes = ws.notes.filter((n) => n.unitId === u.id);
-                          const covered = u.topics.filter((t) => notes.some((n) => n.topicId === t.id)).length;
-                          return (
-                            <a key={u.id} href={`#/units/${u.id}`} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="font-mono text-xs text-muted">{u.code || 'No code'}</div>
-                                  <div className="font-semibold">{u.title}</div>
-                                </div>
-                                {needsOutline(u) ? <Badge tone="warn">pending</Badge> : <Badge>{overallLabel(completion([u]))}</Badge>}
-                              </div>
-                              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-                                <span>{unitTotalHours(u)} contact hours</span>
-                                <span>{plural(u.topics.length, 'topic')}</span>
-                                <span>{plural(ws.papers.filter((p) => p.unitId === u.id).length, 'paper')}</span>
-                                <span>{plural(ws.bank.filter((b) => b.unitId === u.id).length, 'bank question')}</span>
-                              </div>
-                              {u.topics.length > 0 && (
-                                <div className="mt-2">
-                                  <Progress value={covered / u.topics.length} label={`Notes for ${covered} of ${u.topics.length} topics`} />
-                                </div>
-                              )}
-                            </a>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {sem.units.map((u) => {
+                      const notes = ws.notes.filter((n) => n.unitId === u.id);
+                      const covered = u.topics.filter((t) => notes.some((n) => n.topicId === t.id)).length;
+                      return (
+                        <a key={u.id} href={`#/units/${u.id}`} onContextMenu={(e) => openMenu(e, unitMenu(ws, u), unitLabel(u))} className="block rounded-xl border border-line bg-panel p-4 transition hover:border-accent">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-mono text-xs text-muted">{u.code || 'No code'}</div>
+                              <div className="font-semibold">{u.title}</div>
+                            </div>
+                            {needsOutline(u) ? <Badge tone="warn">pending</Badge> : <Badge>{overallLabel(completion([u]))}</Badge>}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+                            <span>{unitTotalHours(u)} contact hours</span>
+                            <span>{plural(u.topics.length, 'topic')}</span>
+                            <span>{plural(ws.papers.filter((p) => p.unitId === u.id).length, 'paper')}</span>
+                            <span>{plural(ws.bank.filter((b) => b.unitId === u.id).length, 'bank question')}</span>
+                          </div>
+                          {u.topics.length > 0 && (
+                            <div className="mt-2">
+                              <Progress value={covered / u.topics.length} label={`Notes for ${covered} of ${u.topics.length} topics`} />
+                            </div>
+                          )}
+                        </a>
+                      );
+                    })}
+                  </div>
                 </div>
-              );
-            })}
+              )),
+            )}
           </section>
         ))
       )}
@@ -232,8 +227,8 @@ function UnitPage({ id }: { id: string }) {
       title={unitLabel(unit)}
       subtitle={
         <span className="flex flex-wrap gap-x-3">
-          <span>Year {unit.year}</span>
-          <span>Semester {unit.semester || '—'}</span>
+          <span>{unitTerm(unit)}</span>
+          {!unit.semester && <span>no semester given</span>}
           <span>{unitTotalHours(unit)} contact hours</span>
           {unit.creditUnits > 0 && <span>{unit.creditUnits} credit units</span>}
           {classes.map((c) => (
@@ -705,14 +700,13 @@ function AssessmentsTab({ unit }: { unit: Unit }) {
 function ReferencesTab({ unit }: { unit: Unit }) {
   const ws = useWorkspace();
   const refs = unitReferences(ws, unit);
-  const { upload, busy, view } = useUploader({ unitIds: [unit.id] });
   const others = ws.references.filter((r) => !refs.includes(r) && !r.recordOnly);
   const { run } = useAction();
   const looking = useJobs().some((j) => j.id === 'find-books' && j.status === 'running');
   const link = (rid: string, on: boolean) => {
     const r = ws.references.find((x) => x.id === rid);
     if (!r) return;
-    patch('references', rid, { unitIds: on ? [...new Set([...r.unitIds, unit.id])] : r.unitIds.filter((x) => x !== unit.id) });
+    patch('references', rid, { handSorted: true, unitIds: on ? [...new Set([...r.unitIds, unit.id])] : r.unitIds.filter((x) => x !== unit.id) });
     if (!on && unit.referenceIds.includes(rid)) patch('units', unit.id, { referenceIds: unit.referenceIds.filter((x) => x !== rid) });
   };
   return (
@@ -721,12 +715,12 @@ function ReferencesTab({ unit }: { unit: Unit }) {
         className="lg:col-span-2"
         title="References used for this unit"
         actions={
-          <FileButton multiple accept={ACCEPT} variant="primary" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void upload(f)} disabled={busy}>
+          <FileButton multiple accept={ACCEPT} variant="primary" icon={<Upload className="h-4 w-4" />} onFiles={(f) => autopilotAdd(f, { unitIds: [unit.id], plain: true })}>
             Upload
           </FileButton>
         }
       >
-        {view && <div className="mb-3">{view}</div>}
+        <UploadQueue />
         {refs.length === 0 ? (
           <p className="text-sm text-muted">Upload textbooks, guidelines, slides, past papers or photos. Notes and exams for this unit are written from them.</p>
         ) : (

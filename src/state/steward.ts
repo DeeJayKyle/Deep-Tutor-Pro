@@ -82,7 +82,7 @@ export function missing(ws: Workspace, mode: DevicePrefs['autoAi'], isDone: (ite
   const units = inCare(ws);
   const outlines = units.filter(needsOutline).map((u) => `outline:${u.id}`);
   const known = units.some((u) => !needsOutline(u));
-  const documents = mode === 'all' && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.unitIds.length && r.text.trim() && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
+  const documents = mode === 'all' && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
   const content = mode === 'all' ? units.filter((u) => !needsOutline(u)).flatMap((u) => {
@@ -161,7 +161,7 @@ async function outline(unitId: string, ctx: JobContext): Promise<void> {
 async function match(refId: string, ctx: JobContext): Promise<void> {
   const ws = store.get();
   const ref = ws.references.find((r) => r.id === refId);
-  if (!ref || ref.unitIds.length) return;
+  if (!ref || ref.handSorted || ref.unitIds.length) return;
   ctx.step(`Finding the units for ${ref.name}…`);
   const units = inCare(ws).slice(0, 120);
   // The opening with the contents pages, and a look at the middle.

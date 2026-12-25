@@ -13,6 +13,12 @@ import { now } from '../lib/workspace';
 // connection drops or the day's free AI requests are used up, and continues
 // when they are back or the app is opened again.
 
+export interface Failure {
+  item: string;
+  where: string;
+  message: string;
+}
+
 export interface Job {
   id: string;
   label: string;
@@ -21,6 +27,11 @@ export interface Job {
   message: string;
   status: 'running' | 'paused' | 'done' | 'error' | 'cancelled';
   errors: string[];
+  /** The items that failed, with the step they were at. */
+  failures: Failure[];
+  /** Paused by the tutor: it does not continue by itself. */
+  held?: boolean;
+  startedAt: number;
   link?: string;
   controller: AbortController;
 }
@@ -48,6 +59,9 @@ export const allJobs = () => jobs;
 export const otherWork = new Set<string>();
 /** True while any background task is still working (do not reload then). */
 export const anyRunning = () => otherWork.size > 0 || jobs.some((j) => j.status === 'running');
+/** The tutor paused something: nothing new starts by itself until they continue it. */
+export const anyHeld = () => jobs.some((j) => j.held);
+export const isHeld = (id: string) => jobs.some((j) => j.id === id && j.held);
 export const isRunning = (id: string) => jobs.some((j) => j.id === id && j.status === 'running');
 
 export interface JobContext {
@@ -64,6 +78,10 @@ export function defineJob<P>(kind: string, concurrency: number, work: (payload: 
 }
 
 const queued = new Map<string, QueuedJob>();
+/** Jobs whose workers have not all stopped yet. */
+const winding = new Set<string>();
+/** Failed items of finished jobs, to try again. */
+const again = new Map<string, Pick<QueuedJob, 'id' | 'kind' | 'label' | 'link' | 'payload'>>();
 /** Puts more hands on a running job when items join it. */
 const hire = new Map<string, () => void>();
 
@@ -89,7 +107,7 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 export async function startJob<P>(opts: { id: string; kind: string; label: string; link?: string; payload: P; items: string[] }): Promise<Job> {
   const existing = jobs.find((j) => j.id === opts.id && (j.status === 'running' || j.status === 'paused'));
   if (existing) {
-    if (existing.status === 'paused') resumeJob(opts.id);
+    if (existing.status === 'paused' && !existing.held) resumeJob(opts.id);
     // Items asked for again while the job is under way join its queue.
     const q = queued.get(opts.id);
     const extra = q ? opts.items.filter((i) => !q.items.includes(i)) : [];
@@ -125,9 +143,13 @@ async function store(q: QueuedJob): Promise<void> {
   await saveQueuedJob(structuredClone(q)).catch(() => undefined);
 }
 
+/** A job as the app shows it, before it runs. */
+const shown = (q: QueuedJob, status: Job['status'], message: string): Job => ({ id: q.id, label: q.label, done: q.items.length - q.pending.length, total: q.items.length, message, status, errors: [...q.errors], failures: [], startedAt: Date.now(), link: q.link, controller: new AbortController() });
+
 function run(q: QueuedJob): Promise<Job> {
   const kind = kinds.get(q.kind);
-  const job: Job = { id: q.id, label: q.label, done: q.items.length - q.pending.length, total: q.items.length, message: 'Starting…', status: 'running', errors: [...q.errors], link: q.link, controller: new AbortController() };
+  const job = shown(q, 'running', 'Starting…');
+  job.failures = jobs.find((j) => j.id === q.id && j.status === 'paused')?.failures ?? [];
   jobs = [...jobs.filter((j) => j.id !== q.id), job];
   emit();
   if (!kind) {
@@ -137,6 +159,7 @@ function run(q: QueuedJob): Promise<Job> {
     return Promise.resolve(job);
   }
   q.status = 'running';
+  winding.add(q.id);
   let lost: ReturnType<typeof waitFor> = null;
   const { signal } = job.controller;
   const taken = new Set<string>();
@@ -145,9 +168,12 @@ function run(q: QueuedJob): Promise<Job> {
       const item = q.pending.find((i) => !taken.has(i));
       if (item === undefined || signal.aborted || lost) return;
       taken.add(item);
+      let where = '';
+      let ran = false;
       const ctx: JobContext = {
         signal,
         step: (message) => {
+          where = message;
           job.message = message;
           emit();
         },
@@ -158,9 +184,12 @@ function run(q: QueuedJob): Promise<Job> {
       };
       try {
         await slot(async () => {
-          if (!signal.aborted && !lost) await kind.work(q.payload as never, item, ctx);
+          if (signal.aborted || lost) return;
+          await kind.work(q.payload as never, item, ctx);
+          ran = true;
         });
-        if (signal.aborted || lost) return;
+        // What was finished while the job was being paused is not done again.
+        if (!ran || (signal.aborted && !job.held)) return;
       } catch (err) {
         if (signal.aborted) return;
         const wait = waitFor(err);
@@ -168,7 +197,9 @@ function run(q: QueuedJob): Promise<Job> {
           lost = wait; // the item stays in the queue
           return;
         }
-        q.errors.push((err as Error).message || String(err));
+        const message = (err as Error).message || String(err);
+        q.errors.push(message);
+        job.failures = [...job.failures, { item, where, message }];
         job.errors = [...q.errors];
       }
       q.pending = q.pending.filter((i) => i !== item);
@@ -188,7 +219,12 @@ function run(q: QueuedJob): Promise<Job> {
     hire.set(q.id, fill);
     for (fill(); team.size; fill()) await Promise.race(team);
     hire.delete(q.id);
-    if (signal.aborted) {
+    winding.delete(q.id);
+    if (job.held && q.pending.length) {
+      await store(q);
+    } else if (job.status === 'paused' && q.pending.length) {
+      return run(q); // continued before its last request had stopped
+    } else if (signal.aborted && q.pending.length) {
       job.status = 'cancelled';
       job.message = 'Stopped';
       await forget(q.id);
@@ -200,6 +236,8 @@ function run(q: QueuedJob): Promise<Job> {
       await store(q);
       if (retry) retryLater(q.id, slow);
     } else {
+      job.held = undefined;
+      if (job.failures.length) again.set(q.id, { id: q.id, kind: q.kind, label: q.label, link: q.link, payload: q.payload });
       job.status = job.errors.length && job.errors.length >= job.total ? 'error' : 'done';
       job.message = job.errors.length ? `Finished with ${job.errors.length} problem(s)` : 'Finished';
       await forget(q.id);
@@ -229,13 +267,45 @@ function retryLater(id: string, slow = false): void {
 export function resumeJob(id: string): void {
   clearTimeout(timers.get(id));
   const q = queued.get(id);
-  if (q && !isRunning(id)) void run(q);
+  if (!q || isRunning(id)) return;
+  const job = jobs.find((j) => j.id === id);
+  if (job?.held) {
+    job.held = undefined;
+    job.message = 'Continuing…';
+    q.status = 'queued';
+    emit();
+  }
+  if (!winding.has(id)) void run(q); // otherwise it goes on once its last request has stopped
 }
 
-/** Continue everything that waits. */
+/** Continue everything that waits for the connection or a new day; what the tutor paused stays paused. */
 export function resumeJobs(): void {
   retries.clear();
-  for (const id of queued.keys()) resumeJob(id);
+  for (const id of queued.keys()) if (!isHeld(id)) resumeJob(id);
+}
+
+/** Pause a job until the tutor continues it, also after the app was closed. What is finished stays finished. */
+export function pauseJob(id: string): void {
+  const job = jobs.find((j) => j.id === id);
+  const q = queued.get(id);
+  if (!job || !q || job.held || (job.status !== 'running' && job.status !== 'paused')) return;
+  clearTimeout(timers.get(id));
+  job.held = true;
+  job.status = 'paused';
+  job.message = 'Paused by you';
+  q.status = 'held';
+  void store(q);
+  job.controller.abort();
+  emit();
+}
+
+/** Try the items of a finished job that failed once more. */
+export function retryFailed(id: string): void {
+  const job = jobs.find((j) => j.id === id);
+  const q = again.get(id);
+  if (!job?.failures.length || !q || job.status === 'running' || job.status === 'paused') return;
+  again.delete(id);
+  void startJob({ ...q, items: job.failures.map((f) => f.item) });
 }
 
 /** Pick up jobs that were unfinished when the app was closed. Call once, after the workspace is loaded. */
@@ -243,7 +313,10 @@ export async function restoreJobs(): Promise<void> {
   for (const q of await listQueuedJobs().catch((): QueuedJob[] => [])) {
     if (queued.has(q.id)) continue;
     queued.set(q.id, q);
-    void run(q);
+    if (q.status === 'held') {
+      jobs = [...jobs, { ...shown(q, 'paused', 'Paused by you'), held: true }];
+      emit();
+    } else void run(q);
   }
 }
 if (typeof window !== 'undefined') window.addEventListener('online', resumeJobs);
@@ -251,12 +324,13 @@ if (typeof window !== 'undefined') window.addEventListener('online', resumeJobs)
 export function cancelJob(id: string): void {
   const job = jobs.find((j) => j.id === id);
   if (!job) return;
+  job.held = undefined;
   job.controller.abort();
   if (job.status !== 'paused') return;
   clearTimeout(timers.get(id));
   job.status = 'cancelled';
   job.message = 'Stopped';
-  void forget(id);
+  if (!winding.has(id)) void forget(id);
   emit();
 }
 

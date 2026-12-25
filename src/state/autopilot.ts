@@ -5,11 +5,11 @@ import { applyOutline, removeProgramme } from '../lib/curriculum';
 import { now, uid } from '../lib/workspace';
 import { analyseUnits } from './curriculumJobs';
 import { plural } from './helpers';
-import { cancelJob, defineJob, otherWork, startJob, waitFor } from './jobs';
+import { cancelJob, defineJob, isHeld, otherWork, pauseJob, resumeJob, startJob, waitFor } from './jobs';
 import { incoming, type Incoming } from '../lib/folders';
-import { addReference, CATEGORY_LABEL, placeReference } from './library';
+import { addReference, CATEGORY_LABEL, placeReference, type DocumentEdits } from './library';
 import { isUntouched } from './steward';
-import { store, update, upsert } from './store';
+import { patch, store, update, upsert } from './store';
 
 // Autopilot: the tutor drops documents and the rest happens by itself.
 // Several are read at a time on the device, sorted, and linked to the units
@@ -23,7 +23,7 @@ export interface AutoItem {
   name: string;
   /** The folders it came from. */
   folder?: string;
-  stage: 'waiting' | 'reading' | 'organising' | 'done' | 'check' | 'error';
+  stage: 'waiting' | 'reading' | 'paused' | 'organising' | 'done' | 'check' | 'error';
   message: string;
   fraction?: number;
   /** What the tutor should look at: pages that were hard to read, for example. */
@@ -31,6 +31,12 @@ export interface AutoItem {
   /** Where to go for the result. */
   link?: string;
   refId?: string;
+  /** Changed by the tutor while it was being added. */
+  edits?: DocumentEdits;
+  /** Units it was added for. */
+  unitIds?: string[];
+  /** Only for the library: no programme or exam format is made from it. */
+  plain?: boolean;
 }
 
 export interface AutoRun {
@@ -46,7 +52,7 @@ const JOB = 'autopilot';
 
 let run = EMPTY;
 let files = new Map<string, Incoming>();
-let stopper = new AbortController();
+const stoppers = new Map<string, AbortController>();
 let reading = 0;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
@@ -63,21 +69,24 @@ const change = (id: string, changes: Partial<AutoItem>) => set({ items: run.item
 
 export const autopilot = (): AutoRun => run;
 export const useAutopilot = (): AutoRun => useSyncExternalStore(subscribe, autopilot, autopilot);
-const ACTIVE = new Set<AutoItem['stage']>(['waiting', 'reading', 'organising']);
+const ACTIVE = new Set<AutoItem['stage']>(['waiting', 'reading', 'organising', 'paused']);
 export const isActive = (r: AutoRun): boolean => r.items.some((i) => ACTIVE.has(i.stage));
+/** Something can be paused, or continued. */
+export const canPause = (r: AutoRun): boolean => r.items.some((i) => i.stage === 'waiting' || i.stage === 'reading') || (r.items.some((i) => i.stage === 'organising') && !isHeld(JOB));
+export const canResume = (r: AutoRun): boolean => r.items.some((i) => i.stage === 'paused') || (r.items.some((i) => i.stage === 'organising') && isHeld(JOB));
 
 /** Hand documents to the autopilot. More can be added while it works. */
-export function autopilotAdd(added: (File | Incoming)[]): void {
+export function autopilotAdd(added: (File | Incoming)[], opts: Pick<AutoItem, 'unitIds' | 'plain'> = {}): void {
   if (!added.length) return;
   if (!isActive(run)) {
     run = EMPTY; // a new run; the last one is finished
     files = new Map();
+    told = 0;
   }
-  if (stopper.signal.aborted) stopper = new AbortController();
   const items = added.map((f): AutoItem => {
     const id = uid('a-');
     files.set(id, f instanceof File ? incoming(f) : f);
-    return { id, name: f.name, ...(f instanceof File || !f.folder ? {} : { folder: f.folder }), stage: 'waiting', message: 'Waiting…', notes: [] };
+    return { id, name: f.name, ...(f instanceof File || !f.folder ? {} : { folder: f.folder }), ...opts, stage: 'waiting', message: 'Waiting…', notes: [] };
   });
   set({ items: [...run.items, ...items] });
   pump();
@@ -85,45 +94,118 @@ export function autopilotAdd(added: (File | Incoming)[]): void {
 
 function pump(): void {
   while (reading < READ_AT_ONCE) {
-    const item = run.items.find((i) => i.stage === 'waiting');
+    // One that was paused and continued waits until its first reading has stopped.
+    const item = run.items.find((i) => i.stage === 'waiting' && !stoppers.has(i.id));
     if (!item) return;
+    const stopper = new AbortController();
+    stoppers.set(item.id, stopper);
     reading += 1;
-    change(item.id, { stage: 'reading', message: 'Opening…' });
-    void readOne(item.id, files.get(item.id)!, stopper.signal).finally(() => {
-      files.delete(item.id);
+    change(item.id, { stage: 'reading', message: 'Opening…', fraction: undefined, notes: [] });
+    void readOne(item, files.get(item.id)!, stopper.signal).finally(() => {
+      stoppers.delete(item.id);
       reading -= 1;
+      // Files are kept for as long as they can be read (again).
+      if (run.items.find((i) => i.id === item.id)?.refId) files.delete(item.id);
       set({});
+      if (!reading) finished();
       pump();
     });
   }
 }
 
+const READ_LATER = new Set<AutoItem['stage']>(['waiting', 'reading']);
+const stopReading = (id: string) => stoppers.get(id)?.abort(new DOMException('Stopped', 'AbortError'));
+
+/** Hold one document that is not in the library yet. */
+export function pauseItem(id: string): void {
+  if (!READ_LATER.has(run.items.find((i) => i.id === id)?.stage ?? 'done')) return;
+  change(id, { stage: 'paused', message: 'Paused', fraction: undefined });
+  stopReading(id);
+}
+
+/** Read a paused, stopped or failed document. Reading starts from its first page. */
+export function resumeItem(id: string): void {
+  const item = run.items.find((i) => i.id === id);
+  if (!item || !canRead(item)) return;
+  change(id, { stage: 'waiting', message: 'Waiting…' });
+  pump();
+}
+export const canRead = (i: AutoItem): boolean => !i.refId && files.has(i.id) && (i.stage === 'paused' || i.stage === 'check' || i.stage === 'error');
+
+/** Take a document off the list, and out of the library when it got there. */
+export function removeItem(id: string): void {
+  const item = run.items.find((i) => i.id === id);
+  if (!item) return;
+  stopReading(id);
+  files.delete(id);
+  const mine = item.refId && run.references.includes(item.refId) && !store.get().programmes.some((p) => p.sourceReferenceId === item.refId);
+  set({ items: run.items.filter((i) => i.id !== id), references: mine ? run.references.filter((r) => r !== item.refId) : run.references });
+  // Work on it that is under way finds it gone, and makes nothing from it.
+  if (mine) update((w) => ({ ...w, references: w.references.filter((r) => r.id !== item.refId) }));
+}
+
+/** Change what a document is called, what it is or which units it is for, also while it is being read. */
+export function editItem(id: string, edits: DocumentEdits): void {
+  const item = run.items.find((i) => i.id === id);
+  if (!item) return;
+  change(id, { edits: { ...item.edits, ...edits }, ...(edits.name ? { name: edits.name } : {}) });
+  if (item.refId) patch('references', item.refId, { ...edits, ...(edits.category || edits.unitIds ? { handSorted: true } : {}) });
+}
+
+export function autopilotPause(): void {
+  for (const i of run.items) pauseItem(i.id);
+  if (run.items.some((i) => i.stage === 'organising')) pauseJob(JOB);
+  set({});
+}
+export function autopilotResume(): void {
+  for (const i of run.items) if (i.stage === 'paused') resumeItem(i.id);
+  resumeJob(JOB);
+  set({});
+}
+
+/** Told how many documents were added each time all reading is finished. */
+const onFinished = new Set<(added: number) => void>();
+export const whenRead = (l: (added: number) => void): (() => void) => {
+  onFinished.add(l);
+  return () => void onFinished.delete(l);
+};
+let told = 0;
+function finished(): void {
+  if (run.items.some((i) => READ_LATER.has(i.stage))) return;
+  const added = run.references.length - told;
+  told = run.references.length;
+  if (added > 0) onFinished.forEach((l) => l(added));
+}
+
 /** Kinds of document that Gemini turns into something more than a library entry. */
 const ORGANISED: ReferenceCategory[] = ['curriculum', 'past_paper'];
 
-async function readOne(id: string, source: Incoming, signal: AbortSignal): Promise<void> {
+async function readOne({ id, unitIds, plain }: AutoItem, source: Incoming, signal: AbortSignal): Promise<void> {
+  const say = (changes: Partial<AutoItem>) => {
+    if (!signal.aborted) change(id, changes);
+  };
   try {
     const file = await source.open(signal);
     signal.throwIfAborted();
-    const before = store.get().references;
+    let same = false;
     const ref = await addReference(file, {
       signal,
+      unitIds,
       folder: source.folder || undefined,
-      onProgress: (message, fraction) => change(id, { message, fraction }),
-      onNote: (note) => change(id, { notes: [note] }),
+      ...(source.url ? { origin: { url: source.url } } : {}),
+      edits: () => run.items.find((i) => i.id === id)?.edits ?? {},
+      onProgress: (message, fraction) => say({ message, fraction }),
+      onNote: (note) => say({ notes: [note] }),
+      onDuplicate: () => (same = true),
     });
-    const same = before.find((r) => r.name === ref.name && r.text === ref.text);
-    if (same) {
-      update((w) => ({ ...w, references: w.references.filter((r) => r.id !== ref.id) }));
-      return change(id, { stage: 'done', message: 'Already in the library', link: `/library/${same.id}` });
-    }
-    set({ references: [...run.references, ref.id] });
     change(id, { refId: ref.id, link: `/library/${ref.id}`, fraction: undefined });
-    if (!ORGANISED.includes(ref.category)) return change(id, { stage: 'done', message: filed(ref) });
+    if (same) return change(id, { stage: 'done', message: 'Already in the library' });
+    set({ references: [...run.references, ref.id] });
+    if (plain || !ORGANISED.includes(ref.category)) return change(id, { stage: 'done', message: filed(ref) });
     change(id, { stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting for the AI…` });
     void startJob({ id: JOB, kind: JOB, label: 'Organising documents', link: '/', payload: null, items: [ref.id] });
   } catch (err) {
-    change(id, signal.aborted ? { stage: 'check', message: 'Stopped before it was read' } : { stage: 'error', message: (err as Error).message || String(err) });
+    say({ stage: 'error', message: (err as Error).message || String(err), fraction: undefined });
   }
 }
 
@@ -134,7 +216,7 @@ function linkDocuments(): void {
   const mine = new Set(run.references);
   const found = new Map<string, string[]>();
   for (const r of store.get().references) {
-    if (!mine.has(r.id) || r.unitIds.length || r.category === 'curriculum') continue;
+    if (!mine.has(r.id) || r.handSorted || r.unitIds.length || r.category === 'curriculum') continue;
     const unitIds = placeReference(store.get(), r.name, r.folder, r.text);
     if (unitIds.length) found.set(r.id, unitIds);
   }
@@ -173,11 +255,14 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
     ctx.step(`${ref.name}: ${message}`);
     show({ stage: 'organising', message });
   };
+  /** Removed by the tutor, or turned into something else, while the AI was working. */
+  const gone = () => store.get().references.find((r) => r.id === refId)?.category !== ref.category;
   try {
     if (ref.category === 'past_paper') {
       say('Learning the format of this paper…');
       const format = toExamFormat(await ai.examFormat(ref.text, ctx.signal), ref.name, ref.id);
       ctx.signal.throwIfAborted();
+      if (gone()) return show({ stage: 'done', message: 'In the library' });
       upsert('formats', format);
       set({ formats: [...run.formats, format.id] });
       return show({ stage: 'done', message: `Exam format saved: ${plural(format.sections.length, 'section')}`, link: '/assessments/new' });
@@ -186,6 +271,7 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
     say('Finding the course units…');
     const outline = await ai.outline(ref.text, '', ctx.signal);
     ctx.signal.throwIfAborted();
+    if (gone()) return show({ stage: 'done', message: 'In the library' });
     const title = outline.programme.title.trim().toLowerCase();
     if (store.get().programmes.some((p) => p.title.trim().toLowerCase() === title))
       return show({ stage: 'check', message: `“${outline.programme.title}” already exists, so nothing was changed. Import it by hand to add it again.`, link: `/curriculum?import=1&ref=${refId}` });
@@ -205,7 +291,8 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
     // Topics, hours and objectives, as a job of its own; then more documents may find their unit.
     void analyseUnits(programme.id).then(linkDocuments, () => undefined);
   } catch (err) {
-    if (ctx.signal.aborted) show({ stage: 'check', message: 'Stopped. The document is in the library.' });
+    if (ctx.signal.aborted && isHeld(JOB)) show({ message: 'Paused' });
+    else if (ctx.signal.aborted) show({ stage: 'check', message: 'Stopped. The document is in the library.' });
     else {
       const wait = waitFor(err);
       show(wait ? { message: wait.message } : { stage: 'error', message: `In the library, but not organised: ${(err as Error).message || err}` });
@@ -216,8 +303,8 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
 
 /** Stop reading and organising; what is finished stays. */
 export function autopilotStop(): void {
-  stopper.abort(new DOMException('Stopped', 'AbortError'));
-  set({ items: run.items.map((i) => (i.stage === 'waiting' ? { ...i, stage: 'check', message: 'Stopped before it was read' } : i.stage === 'organising' ? { ...i, stage: 'check', message: 'Stopped. The document is in the library.' } : i)) });
+  for (const s of stoppers.values()) s.abort(new DOMException('Stopped', 'AbortError'));
+  set({ items: run.items.map((i) => (i.stage === 'waiting' || i.stage === 'reading' || i.stage === 'paused' ? { ...i, stage: 'check', message: 'Stopped before it was read', fraction: undefined } : i.stage === 'organising' ? { ...i, stage: 'check', message: 'Stopped. The document is in the library.' } : i)) });
   cancelJob(JOB);
 }
 

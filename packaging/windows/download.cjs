@@ -43,7 +43,7 @@ async function fetchDocument(value, fetch) {
       data.set(part, at);
       at += part.length;
     }
-    return { status: res.status, type, data: data.buffer };
+    return { status: res.status, type, data: data.buffer, disposition: res.headers.get('content-disposition') || '' };
   }
   throw new Error('This address cannot be opened.');
 }

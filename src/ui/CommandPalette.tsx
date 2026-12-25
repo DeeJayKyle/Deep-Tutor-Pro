@@ -1,3 +1,4 @@
+import { unitTerm } from '../lib/scope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Library, ListChecks, Zap, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
 import { getPrefs, setPrefs } from '../lib/prefs';
@@ -129,7 +130,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const unitName = new Map(ws.units.map((u) => [u.id, u.code || u.title]));
     const noteOf = new Map(ws.notes.filter((n) => n.topicId).map((n) => [n.topicId, n.id]));
     for (const u of ws.units) {
-      add({ id: u.id, label: unitLabel(u), sub: `Course unit · Year ${u.year}`, to: `/units/${u.id}`, kind: 'Unit' });
+      add({ id: u.id, label: unitLabel(u), sub: `Course unit · ${unitTerm(u)}`, to: `/units/${u.id}`, kind: 'Unit' });
       for (const t of u.topics) add({ id: t.id, label: t.title, sub: `Topic · ${u.code || u.title}`, to: noteOf.has(t.id) ? `/notes/${noteOf.get(t.id)}` : `/units/${u.id}?tab=notes`, kind: 'Topic' });
     }
     for (const n of ws.notes) add({ id: n.id, label: n.title, sub: 'Lecture notes', to: `/notes/${n.id}`, kind: 'Note' });

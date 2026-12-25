@@ -5,6 +5,7 @@ import { exportDocument, buildXlsx, readXlsxRows, saveBlob, fileName } from '../
 import { gpa, parseScore, rank, stats, unitResult } from '../lib/grading';
 import { parseCsv, parseRoster } from '../lib/roster';
 import { sortUnits } from '../lib/curriculum';
+import { classify, termLabel, termsOf } from '../lib/scope';
 import { fullName, normStudent, now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, remove, update, upsert, useWorkspace } from '../state/store';
@@ -28,7 +29,7 @@ export default function StudentsView() {
 }
 
 function newClass(year = 1, programmeId?: string): ClassGroup {
-  return { id: uid('cl-'), programmeId, name: `Year ${year} class`, year, intake: String(new Date().getFullYear()), academicYear: '', notes: '', createdAt: now() };
+  return { id: uid('cl-'), programmeId, name: `Year ${year} class`, year, semester: 1, intake: String(new Date().getFullYear()), academicYear: '', notes: '', createdAt: now() };
 }
 
 // ---------------------------------------------------------------- Overview --
@@ -38,7 +39,7 @@ function Overview() {
   const route = useRoute();
   const [q, setQ] = useState('');
   const forUnit = ws.units.find((u) => u.id === route.query.get('unit'));
-  const years = [...new Set(ws.classes.map((c) => c.year))].sort((a, b) => a - b);
+  const terms = [...new Map([...ws.classes].sort((a, b) => a.year - b.year || (a.semester ?? 0) - (b.semester ?? 0) || a.name.localeCompare(b.name)).map((c) => [termLabel(c.year, c.semester), c])).keys()];
   const found = q.trim()
     ? ws.students.filter((s) => `${fullName(s)} ${s.regNo} ${s.phone} ${s.email}`.toLowerCase().includes(q.toLowerCase())).slice(0, 30)
     : [];
@@ -101,12 +102,12 @@ function Overview() {
           Importing a curriculum creates one class per year of study. You can also add classes yourself.
         </Empty>
       ) : (
-        years.map((y) => (
-          <section key={y} className="mb-6">
-            <h2 className="mb-2 text-lg font-semibold">Year {y}</h2>
+        terms.map((term) => (
+          <section key={term} className="mb-6">
+            <h2 className="mb-2 text-lg font-semibold">{term}</h2>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {ws.classes
-                .filter((c) => c.year === y)
+                .filter((c) => termLabel(c.year, c.semester) === term)
                 .map((c) => {
                   const students = ws.students.filter((s) => s.classId === c.id);
                   const units = unitsForClass(ws.units, c);
@@ -121,6 +122,16 @@ function Overview() {
                         </span>
                         {c.intake && <span className="text-muted">Intake {c.intake}</span>}
                       </div>
+                      <ul className="mb-3 space-y-1 text-xs">
+                        {termsOf(ws, units).map((t) => (
+                          <li key={t.key}>
+                            <A to={`/students/class/${c.id}/marks`} query={{ unit: t.units[0].id }}>
+                              {t.title}
+                            </A>
+                            <span className="text-muted"> · {plural(t.units.length, 'unit')}</span>
+                          </li>
+                        ))}
+                      </ul>
                       <div className="flex flex-wrap gap-2">
                         <LinkButton size="sm" to={`/students/class/${c.id}`}>
                           Students
@@ -251,7 +262,7 @@ function ClassPage({ id }: { id: string }) {
     <Page
       back={{ to: '/students', label: 'Students & marks' }}
       title={<EditableText value={cls.name} onCommit={(v) => v.trim() && set({ name: v.trim() })} ariaLabel="Class name" className="!border-transparent !bg-transparent !px-0 text-xl font-bold sm:text-2xl" />}
-      subtitle={`Year ${cls.year} · ${plural(students.length, 'student')} · ${plural(units.length, 'course unit')}${cls.intake ? ` · Intake ${cls.intake}` : ''}`}
+      subtitle={`${termLabel(cls.year, cls.semester)} · ${plural(students.length, 'student')} · ${plural(units.length, 'course unit')}${cls.intake ? ` · Intake ${cls.intake}` : ''}`}
       actions={
         <>
           <LinkButton to={`/students/class/${cls.id}/marks`} variant="primary" icon={<FileSpreadsheet className="h-4 w-4" />}>
@@ -331,6 +342,18 @@ function ClassPage({ id }: { id: string }) {
             <Field label="Year of study">
               <EditableText type="number" value={String(cls.year)} onCommit={(v) => set({ year: Math.max(1, Number(v) || 1) })} />
             </Field>
+            <Field label="Semester now">
+              <Select value={cls.semester ?? ''} onChange={(e) => set({ semester: Number(e.target.value) || undefined })}>
+                <option value="">Not set</option>
+                {[...new Set([1, 2, cls.semester ?? 1, ...units.map((u) => u.semester).filter(Boolean)])]
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      {termLabel(cls.year, n)}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
             <Field label="Intake / cohort">
               <EditableText value={cls.intake} onCommit={(v) => set({ intake: v })} />
             </Field>
@@ -352,6 +375,16 @@ function ClassPage({ id }: { id: string }) {
             </Field>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
+            {(cls.semester ?? 1) < Math.max(2, ...units.map((u) => u.semester)) && (
+              <Button
+                onClick={() => {
+                  set({ semester: (cls.semester ?? 1) + 1 });
+                  toast(`${cls.name} is now in ${termLabel(cls.year, (cls.semester ?? 1) + 1)}. Students and marks stay as they are.`);
+                }}
+              >
+                Move to {termLabel(cls.year, (cls.semester ?? 1) + 1)}
+              </Button>
+            )}
             <Button
               onClick={() => {
                 const next = { ...newClass(cls.year + 1, cls.programmeId), name: cls.name.replace(/Year\s*\d+/i, `Year ${cls.year + 1}`), intake: cls.intake, academicYear: '' };
@@ -427,8 +460,12 @@ function ClassPage({ id }: { id: string }) {
   );
 }
 
-function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Student[]; units: Unit[] }) {
+function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students: Student[]; units: Unit[] }) {
   const ws = useWorkspace();
+  const terms = termsOf(ws, all);
+  const [term, setTerm] = useState('');
+  const chosen = terms.find((t) => t.key === term);
+  const units = chosen?.units ?? all;
   const { components, bands, passMark } = ws.settings;
   const { toast } = useUi();
   const { busy, run } = useAction();
@@ -455,15 +492,15 @@ function ClassResults({ cls, students, units }: { cls: ClassGroup; students: Stu
             { header: 'Failed units', key: 'fails' },
           ],
           rows: rows.map((r) => ({ reg: r.s.regNo, name: fullName(r.s), ...Object.fromEntries(r.results.map((x) => [x.unit.id, x.result.weighted === null ? '' : `${x.result.weighted} (${x.result.grade})`])), mean: r.mean, gpa: r.gpa, pos: ranks[r.s.id], fails: r.fails })),
-          notes: [`${cls.name} — ${cls.academicYear || ws.settings.academicYear}. Pass mark ${passMark}%. Weights: ${components.map((c) => `${c.name} ${c.weight}%`).join(', ')}.`],
+          notes: [`${cls.name} — ${chosen ? `${chosen.title} — ` : ''}${cls.academicYear || ws.settings.academicYear}. Pass mark ${passMark}%. Weights: ${components.map((c) => `${c.name} ${c.weight}%`).join(', ')}.`],
         },
       ]);
-      const res = await saveBlob(blob, fileName(`${cls.name} results`, 'xlsx'));
+      const res = await saveBlob(blob, fileName(`${cls.name}${chosen ? ` ${chosen.title}` : ''} results`, 'xlsx'));
       if (res.saved) toast(`Saved ${res.name}`);
     });
   if (!units.length) return <Empty title={`No Year ${cls.year} course units`}>Results appear once the class has units and marks.</Empty>;
   return (
-    <Card title="Final marks per unit" actions={<Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units, marks: ws.marks, components, bands, passMark }, () => void exportResults())}>Export Excel</Button>} padded={false}>
+    <Card title="Final marks per unit" actions={<><Select aria-label="Semester" className="w-auto py-1 text-xs" value={chosen ? term : ''} onChange={(e) => setTerm(e.target.value)}><option value="">Whole year</option>{terms.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</Select><Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units, marks: ws.marks, components, bands, passMark }, () => void exportResults())}>Export Excel</Button></>} padded={false}>
       {gate.dialog}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-sm">
@@ -523,12 +560,13 @@ function StudentPage({ id }: { id: string }) {
   const { components, bands, passMark } = ws.settings;
   const markedUnitIds = new Set(ws.marks.filter((m) => m.studentId === s.id).map((m) => m.unitId));
   const unitsWithMarks = sortUnits(ws.units.filter((u) => markedUnitIds.has(u.id) || (cls && u.year === cls.year)));
-  const years = [...new Set(unitsWithMarks.map((u) => u.year))].sort((a, b) => a - b);
-  const byYear = years.map((y) => {
-    const results = unitsWithMarks.filter((u) => u.year === y).map((unit) => ({ unit, result: unitResult(ws.marks, s.id, unit.id, components, bands, passMark) }));
-    return { year: y, results, gpa: gpa(results) };
+  const resultsOf = (units: Unit[]) => units.map((unit) => ({ unit, result: unitResult(ws.marks, s.id, unit.id, components, bands, passMark) }));
+  const byTerm = termsOf(ws, unitsWithMarks).map((t) => {
+    const results = resultsOf(t.units);
+    return { ...t, results, gpa: gpa(results) };
   });
-  const overall = gpa(byYear.flatMap((y) => y.results));
+  const byYear = classify(ws, unitsWithMarks).flatMap((p) => p.years.map((y) => ({ year: y.year, last: `${p.id}|${y.year}|${y.semesters[y.semesters.length - 1].semester}`, gpa: gpa(resultsOf(y.semesters.flatMap((x) => x.units))) })));
+  const overall = gpa(resultsOf(unitsWithMarks));
 
   const transcript = () =>
     run('transcript', async () => {
@@ -541,10 +579,11 @@ function StudentPage({ id }: { id: string }) {
         `| Status | ${s.status} |`,
         '',
       ];
-      for (const y of byYear) {
-        lines.push(`## Year ${y.year}`, '', `| Code | Course unit | ${components.map((c) => c.name).join(' | ')} | Final % | Grade |`, `|${'---|'.repeat(components.length + 4)}`);
+      for (const y of byTerm) {
+        lines.push(`## ${y.title}`, '', `| Code | Course unit | ${components.map((c) => c.name).join(' | ')} | Final % | Grade |`, `|${'---|'.repeat(components.length + 4)}`);
         for (const { unit, result } of y.results) lines.push(`| ${unit.code} | ${unit.title} | ${components.map((c) => result.scores[c.id] ?? '—').join(' | ')} | ${result.weighted ?? '—'} | ${result.grade || '—'} |`);
-        lines.push('', `**Year ${y.year} GPA:** ${y.gpa ?? '—'}`, '');
+        const year = byYear.find((x) => x.last === y.key);
+        lines.push('', `**${y.title} GPA:** ${y.gpa ?? '—'}`, '', ...(year ? [`**Year ${year.year} GPA:** ${year.gpa ?? '—'}`, ''] : []));
       }
       lines.push(`**Cumulative GPA:** ${overall ?? '—'}`);
       const res = await exportDocument('pdf', lines.join('\n'), docMeta(ws, `Academic transcript — ${fullName(s)}`, cls?.name ?? '', 'final', false));
@@ -588,7 +627,7 @@ function StudentPage({ id }: { id: string }) {
               <Select value={s.classId} onChange={(e) => set({ classId: e.target.value })}>
                 <option value="">No class</option>
                 {[...ws.classes]
-                  .sort((a, b) => a.year - b.year)
+                  .sort((a, b) => a.year - b.year || (a.semester ?? 0) - (b.semester ?? 0))
                   .map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -632,13 +671,13 @@ function StudentPage({ id }: { id: string }) {
         </Card>
         <div className="space-y-5">
           <Card title={`Academic record — cumulative GPA ${overall ?? '—'}`}>
-            {byYear.length === 0 ? (
+            {byTerm.length === 0 ? (
               <p className="text-sm text-muted">No course units for this student’s year yet.</p>
             ) : (
-              byYear.map((y) => (
-                <div key={y.year} className="mb-4">
+              byTerm.map((y) => (
+                <div key={y.key} className="mb-4">
                   <div className="mb-1 flex justify-between text-sm font-semibold">
-                    <span>Year {y.year}</span>
+                    <span>{y.title}</span>
                     <span className="text-muted">GPA {y.gpa ?? '—'}</span>
                   </div>
                   <div className="overflow-x-auto">

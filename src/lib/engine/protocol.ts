@@ -27,7 +27,8 @@ export interface SearchHit {
   score: number;
 }
 
-export type QueuedJobStatus = 'queued' | 'running' | 'paused';
+/** 'held': paused by the tutor, so only the tutor continues it. */
+export type QueuedJobStatus = 'queued' | 'running' | 'paused' | 'held';
 
 /** A long AI job as stored on the device, so it can continue after a restart. */
 export interface QueuedJob {

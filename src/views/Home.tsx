@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { ArrowRight, BookOpen, BrainCircuit, CheckCircle2, ClipboardList, CloudDownload, FileText, GraduationCap, KeyRound, MessageSquare, Sparkles, Upload, Users, Wand2 } from 'lucide-react';
 import type { Workspace } from '../lib/model';
+import { termLabel } from '../lib/scope';
 import { useWorkspace } from '../state/store';
 import { keySource, onKey } from '../lib/ai/key';
 import { oldAccount, onOldAccount } from '../lib/oldCloud';
@@ -184,13 +185,13 @@ export default function Home() {
           <Card title="Classes" actions={<A to="/students">Students & marks</A>} className="lg:col-span-3">
             <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {[...ws.classes]
-                .sort((a, b) => a.year - b.year || a.name.localeCompare(b.name))
+                .sort((a, b) => a.year - b.year || (a.semester ?? 0) - (b.semester ?? 0) || a.name.localeCompare(b.name))
                 .map((c) => (
                   <li key={c.id}>
                     <a href={href(`/students/class/${c.id}`)} className="flex items-center justify-between gap-2 rounded-lg border border-line p-3 hover:border-accent">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{c.name}</span>
-                        <span className="text-xs text-muted">Year {c.year}</span>
+                        <span className="text-xs text-muted">{termLabel(c.year, c.semester)}</span>
                       </span>
                       <span className="shrink-0 text-xs text-muted">{plural(ws.students.filter((s) => s.classId === c.id).length, 'student')}</span>
                     </a>

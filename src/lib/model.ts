@@ -34,6 +34,7 @@ export interface ClassGroup extends Tracked {
   programmeId?: ID;
   name: string; // e.g. "Diploma in Pharmacy — Year 1 (2026 intake)"
   year: number; // year of study
+  semester?: number; // the semester the class is in now
   intake: string; // e.g. "2026"
   academicYear: string; // e.g. "2026/2027"
   notes: string;
@@ -137,6 +138,8 @@ export interface Reference extends Tracked {
   license?: string;
   citation?: string; // the book named in a curriculum that this is
   recordOnly?: boolean; // only what is known about a book; its text is not here
+  handSorted?: boolean; // the tutor chose its category or units: the app does not change them
+  keepCopy?: boolean; // the tutor wants this copy kept although the same text is there already
   addedAt: string;
   updatedAt?: string;
 }

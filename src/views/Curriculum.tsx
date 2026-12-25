@@ -8,7 +8,7 @@ import { navigate, useRoute } from '../state/router';
 import { patch, update, upsert, useWorkspace } from '../state/store';
 import { now, uid } from '../lib/workspace';
 import { CompletionCard } from '../ui/Completion';
-import { semesterLabel } from '../lib/scope';
+import { termLabel, termsOf } from '../lib/scope';
 import { plural } from '../state/helpers';
 import { analyseUnits, suggestOutlines } from '../state/curriculumJobs';
 import { cancelJob, useJobs } from '../state/jobs';
@@ -478,7 +478,7 @@ function ProgrammePage({ id }: { id: string }) {
                   <a key={c.id} href={`#/students/class/${c.id}`} className="rounded-lg border border-line p-3 hover:border-accent">
                     <div className="font-medium">{c.name}</div>
                     <div className="text-xs text-muted">
-                      Year {c.year} · {plural(ws.students.filter((s) => s.classId === c.id).length, 'student')} · {plural(units.filter((u) => u.year === c.year).length, 'unit')}
+                      {termLabel(c.year, c.semester)} · {plural(ws.students.filter((s) => s.classId === c.id).length, 'student')} · {plural(units.filter((u) => u.year === c.year).length, 'unit')}
                     </div>
                   </a>
                 ))}
@@ -486,19 +486,14 @@ function ProgrammePage({ id }: { id: string }) {
             )}
           </Card>
 
-          {years.map((y) => (
-            <Card key={y} title={`Year ${y}`} padded={false}>
+          {termsOf(ws, units).map((t) => (
+            <Card key={t.key} title={t.title} padded={false}>
               <div className="divide-y divide-line">
-                {units
-                  .filter((u) => u.year === y)
-                  .map((u, i, list) => {
-                    const first = u.semester !== list[i - 1]?.semester;
+                {t.units.map((u) => {
                     const notes = ws.notes.filter((n) => n.unitId === u.id).length;
                     const papers = ws.papers.filter((x) => x.unitId === u.id).length;
                     return (
-                      <div key={u.id}>
-                      {first && <h3 className="bg-panel2/60 px-4 py-1.5 text-xs font-semibold text-muted">{semesterLabel(u.semester)}</h3>}
-                      <a href={`#/units/${u.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-panel2">
+                      <a key={u.id} href={`#/units/${u.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-panel2">
                         <span className="w-24 shrink-0 font-mono text-xs text-muted">{u.code || '—'}</span>
                         <span className="min-w-0 flex-1 font-medium">{u.title}</span>
                         <span className="text-xs text-muted">{unitTotalHours(u)} h</span>
@@ -508,7 +503,6 @@ function ProgrammePage({ id }: { id: string }) {
                         {needsOutline(u) && <Badge tone="warn">outline pending</Badge>}
                         {u.outlineSuggested && <Badge tone="warn">suggested by AI</Badge>}
                       </a>
-                      </div>
                     );
                   })}
               </div>

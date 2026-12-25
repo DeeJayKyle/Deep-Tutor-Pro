@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Loader2, MessageSquarePlus, Search, Send, Telescope, Trash2, Video } from 'lucide-react';
 import type { Chat, ChatMessage, Plan } from '../lib/model';
 import { findMedia, youtubeSearch, type ResearchItem } from '../lib/research';
-import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { remove, update, upsert, useWorkspace } from '../state/store';
@@ -12,6 +11,7 @@ import { soundsLikeCommand, understand } from '../state/assistant';
 import { Markdown } from '../ui/Markdown';
 import { PlanCard } from '../ui/PlanCard';
 import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
+import { UnitOptions } from '../ui/ScopeFilter';
 
 type Tab = 'chat' | 'research' | 'find';
 
@@ -203,11 +203,7 @@ function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void })
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
           <Select aria-label="Save to course unit" className="w-auto py-1 text-xs" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
             <option value="">No course unit</option>
-            {sortUnits(ws.units).map((u) => (
-              <option key={u.id} value={u.id}>
-                {unitLabel(u)}
-              </option>
-            ))}
+            <UnitOptions units={ws.units} />
           </Select>
           <Button size="sm" icon={<FileText className="h-3.5 w-3.5" />} onClick={save}>
             Save as lecture notes

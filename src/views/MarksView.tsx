@@ -15,6 +15,8 @@ import { useContextMenu } from '../ui/ContextMenu';
 import { studentMenu } from '../ui/menus';
 import { StudentLink } from '../ui/previews';
 import { A, Badge, Button, Card, Empty, Field, FileButton, LinkButton, Page, Select, Stat, cx, useAction, useUi } from '../ui/kit';
+import { UnitOptions } from '../ui/ScopeFilter';
+import { unitTerm } from '../lib/scope';
 import { useAuditGate } from './AuditDialog';
 
 export function unitsForClass(units: Unit[], cls: ClassGroup): Unit[] {
@@ -217,19 +219,13 @@ export default function MarksView({ classId }: { classId: string }) {
       <div className="mb-4 max-w-xl">
         <Field label="Course unit">
           <Select value={unitId} onChange={(e) => navigate(`/students/class/${cls.id}/marks`, { unit: e.target.value }, true)}>
-            <optgroup label={`Year ${cls.year}`}>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {unitLabel(u)}
-                </option>
-              ))}
-            </optgroup>
+            <UnitOptions units={units} />
             <optgroup label="Other units">
               {allUnits
                 .filter((u) => !units.includes(u))
                 .map((u) => (
                   <option key={u.id} value={u.id}>
-                    {unitLabel(u)}
+                    {unitTerm(u)} · {unitLabel(u)}
                   </option>
                 ))}
             </optgroup>

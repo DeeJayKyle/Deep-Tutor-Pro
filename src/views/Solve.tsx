@@ -6,7 +6,6 @@ import { ai, isConnectionLoss, requireAi } from '../lib/ai/router';
 import { ACCEPT, imageToDataUrl, isImage } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';
 import { startRecording, toWavBase64, type Recorder } from '../lib/audio';
-import { sortUnits } from '../lib/curriculum';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { PHOTOS_READY, takePhotos } from '../state/photos';
@@ -14,6 +13,7 @@ import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate, programmeTitle } from '../state/helpers';
 import { Markdown } from '../ui/Markdown';
 import { Button, FileButton, Select, Textarea, cx, useUi } from '../ui/kit';
+import { UnitOptions } from '../ui/ScopeFilter';
 
 type Mode = 'solve' | 'tutor' | 'mark';
 const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -220,11 +220,7 @@ export default function SolveView() {
           </div>
           <Select aria-label="Course unit context" className="ml-auto w-auto max-w-[45vw] py-1 text-xs" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
             <option value="">No course unit</option>
-            {sortUnits(ws.units).map((u) => (
-              <option key={u.id} value={u.id}>
-                {unitLabel(u)}
-              </option>
-            ))}
+            <UnitOptions units={ws.units} />
           </Select>
           <Button size="sm" className="md:hidden" onClick={() => navigate('/solve')} icon={<MessageSquarePlus className="h-4 w-4" />} aria-label="New question" />
         </div>

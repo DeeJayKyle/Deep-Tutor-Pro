@@ -18,6 +18,12 @@ export const unitsIn = (ws: Pick<Workspace, 'units'>, s: Scope): Unit[] => sortU
 
 export const semesterLabel = (n: number) => (n ? `Semester ${n}` : 'No semester given');
 
+/** "Year 1 Semester 2": how a part of a course is named everywhere. */
+export const termLabel = (year: number, semester?: number) => `Year ${year}${semester ? ` Semester ${semester}` : ''}`;
+
+/** The same, for a unit whose curriculum may not say when it is taught. */
+export const unitTerm = (u: Pick<Unit, 'year' | 'semester'>) => termLabel(u.year, u.semester);
+
 export function scopeLabel(ws: Workspace, s: Scope): string {
   const unit = ws.units.find((u) => u.id === s.unitId);
   if (unit) return unitLabel(unit);
@@ -46,6 +52,28 @@ const groupBy = <T, K>(list: T[], key: (x: T) => K): Map<K, T[]> => {
   return out;
 };
 const byKey = <T>(m: Map<number, T>) => [...m].sort(([a], [b]) => a - b);
+
+export interface TermGroup {
+  /** programme|year|semester */
+  key: string;
+  /** "Year 1 Semester 2", with the programme when there are several. */
+  title: string;
+  units: Unit[];
+}
+
+/** The programme a class or unit belongs to matches, or is not given. */
+const fits = (a?: string, b?: string) => !a || !b || a === b;
+
+/** The classes that are taught these units, for the headings of a term. */
+export const classesOf = (ws: Pick<Workspace, 'classes'>, year: number, programmeId?: string) => ws.classes.filter((c) => c.year === year && fits(c.programmeId, programmeId));
+
+/** The terms that hold these units, in teaching order. */
+export function termsOf(ws: Pick<Workspace, 'programmes'>, units: Unit[]): TermGroup[] {
+  const groups = classify(ws, units);
+  return groups.flatMap((p) =>
+    p.years.flatMap((y) => y.semesters.map((s) => ({ key: `${p.id}|${y.year}|${s.semester}`, title: `${groups.length > 1 ? `${p.title} · ` : ''}${termLabel(y.year, s.semester)}`, units: s.units }))),
+  );
+}
 
 /** Course → year → semester → course units. */
 export function classify(ws: Pick<Workspace, 'programmes'>, units: Unit[]): ProgrammeGroup[] {

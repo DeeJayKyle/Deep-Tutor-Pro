@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Lock, LockOpen, ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, RefreshCw, Search, Trash2, Wand2 } from 'lucide-react';
-import type { Note } from '../lib/model';
+import type { Note, Unit } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
 import { ai } from '../lib/ai/router';
 import { exportDocument, buildDocument, fileName, saveBlob, type DocFormat } from '../lib/exporters';
@@ -13,8 +13,8 @@ import { docMeta, formatDate, plural, programmeTitle } from '../state/helpers';
 import { Markdown, Toc } from '../ui/Markdown';
 import { formattingShortcut, MarkdownToolbar } from '../ui/MarkdownToolbar';
 import { ApprovalBadge } from '../ui/previews';
-import { ScopeFilter } from '../ui/ScopeFilter';
-import { inScope, type Scope } from '../lib/scope';
+import { ScopeFilter, UnitOptions } from '../ui/ScopeFilter';
+import { inScope, termsOf, type Scope } from '../lib/scope';
 import { acceptProposal, dismissProposal, refreshNotes } from '../state/freshness';
 import { isRunning, useJobs } from '../state/jobs';
 import { A,  Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
@@ -31,7 +31,9 @@ function NotesList() {
   const [scope, setScope] = useState<Scope>({});
   const units = sortUnits(ws.units.filter((u) => inScope(u, scope)));
   const filtered = ws.notes.filter((n) => !q || `${n.title} ${n.markdown.slice(0, 5000)}`.toLowerCase().includes(q.toLowerCase()));
-  const groups = units.map((u) => ({ unit: u, notes: filtered.filter((n) => n.unitId === u.id).sort((a, b) => a.hourStart - b.hourStart) })).filter((g) => g.notes.length);
+  const groups = termsOf(ws, units).flatMap((t) => t.units).map((u) => ({ unit: u, notes: filtered.filter((n) => n.unitId === u.id).sort((a, b) => a.hourStart - b.hourStart) })).filter((g) => g.notes.length);
+  const titles = new Map(termsOf(ws, groups.map((g) => g.unit)).flatMap((t) => t.units.map((u) => [u.id, t.title])));
+  const term = (u: Unit) => titles.get(u.id) ?? '';
   const orphans = Object.values(scope).some((v) => v !== undefined) ? [] : filtered.filter((n) => !ws.units.some((u) => u.id === n.unitId));
   return (
     <Page title="Lecture notes" subtitle="Organised by course unit and sorted by the contact hours in the curriculum. Open a unit to generate notes for its topics.">
@@ -48,8 +50,10 @@ function NotesList() {
         </Empty>
       ) : (
         <div className="space-y-4">
-          {groups.map(({ unit, notes }) => (
-            <Card key={unit.id} title={<A to={`/units/${unit.id}`} query={{ tab: 'notes' }}>{unitLabel(unit)}</A>} actions={<span className="text-xs text-muted">Year {unit.year}{unit.semester ? ` · Semester ${unit.semester}` : ''} · {plural(notes.length, 'note')}</span>} padded={false}>
+          {groups.map(({ unit, notes }, i) => (
+            <Fragment key={unit.id}>
+            {term(unit) !== (i ? term(groups[i - 1].unit) : '') && <h2 className="pt-2 text-lg font-semibold">{term(unit)}</h2>}
+            <Card title={<A to={`/units/${unit.id}`} query={{ tab: 'notes' }}>{unitLabel(unit)}</A>} actions={<span className="text-xs text-muted">{plural(notes.length, 'note')}</span>} padded={false}>
               <ul className="divide-y divide-line">
                 {notes.map((n) => (
                   <li key={n.id}>
@@ -64,6 +68,7 @@ function NotesList() {
                 ))}
               </ul>
             </Card>
+            </Fragment>
           ))}
           {orphans.length > 0 && (
             <Card title="Notes without a course unit">
@@ -383,11 +388,7 @@ function NoteEditor({ id }: { id: string }) {
               <label className="block text-xs text-muted">Course unit</label>
               <Select value={note.unitId} onChange={(e) => set({ unitId: e.target.value })} aria-label="Course unit">
                 <option value="">None</option>
-                {sortUnits(ws.units).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {unitLabel(u)}
-                  </option>
-                ))}
+                <UnitOptions units={ws.units} />
               </Select>
               <div className="grid grid-cols-2 gap-2">
                 <div>

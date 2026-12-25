@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
@@ -12,8 +12,8 @@ import { patch, store, remove, update, upsert, useWorkspace } from '../state/sto
 import { docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
 import { toExamFormat } from '../state/autopilot';
 import { formatFor, KIND_DEFAULT_FORMAT, revisePaper, savePaper, writePaper } from '../state/papers';
-import { inScope, type Scope } from '../lib/scope';
-import { ScopeFilter } from '../ui/ScopeFilter';
+import { inScope, termsOf, type Scope } from '../lib/scope';
+import { ScopeFilter, UnitOptions } from '../ui/ScopeFilter';
 import { CreateAllButton } from '../ui/CreateAll';
 import { useSourceQuestion } from '../ui/SourceQuestion';
 import { addReference } from '../state/library';
@@ -41,6 +41,7 @@ function PaperList() {
   const everything = Object.values(scope).every((v) => v === undefined);
   const papers = ws.papers.filter((p) => (everything || inside.has(p.unitId)) && (!kind || p.kind === kind)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const units = new Map(ws.units.map((u) => [u.id, u]));
+  const terms = [...termsOf(ws, ws.units), { key: 'none', title: 'Without a course unit', units: [] }].map((t) => ({ ...t, papers: papers.filter((p) => (t.key === 'none' ? !units.has(p.unitId) : t.units.some((u) => u.id === p.unitId))) })).filter((t) => t.papers.length);
   return (
     <Page
       title="Exams, coursework & assignments"
@@ -84,7 +85,14 @@ function PaperList() {
               </tr>
             </thead>
             <tbody>
-              {papers.map((p) => {
+              {terms.map((t) => (
+                <Fragment key={t.key}>
+                  <tr className="border-t border-line bg-panel2/50">
+                    <th colSpan={7} scope="colgroup" className="p-2.5 text-left text-sm font-semibold">
+                      {t.title}
+                    </th>
+                  </tr>
+                  {t.papers.map((p) => {
                 const u = units.get(p.unitId);
                 return (
                   <tr key={p.id} className="border-t border-line hover:bg-panel2/60">
@@ -102,6 +110,8 @@ function PaperList() {
                   </tr>
                 );
               })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>
@@ -212,11 +222,7 @@ function Builder() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Course unit">
                 <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-                  {units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {unitLabel(u)}
-                    </option>
-                  ))}
+                  <UnitOptions units={units} />
                 </Select>
               </Field>
               <Field label="Type">

@@ -1,75 +1,128 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpenText, FileSearch, FolderOpen, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2, Wand2 } from 'lucide-react';
-import type { Reference, ReferenceCategory } from '../lib/model';
+import type { Reference, ReferenceCategory, Workspace } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
 import { Snippet } from '../ui/previews';
-import { eachOf } from '../lib/extract';
-import { fromDrop, incoming, type Incoming } from '../lib/folders';
+import { lookAlikes, replaceWith } from '../lib/duplicates';
+import { fromDrop } from '../lib/folders';
 import { extractTextFromMedia } from '../lib/ocr';
-import { sortUnits } from '../lib/curriculum';
-import { inScope, type Scope } from '../lib/scope';
+import { inScope, termsOf, type Scope } from '../lib/scope';
+import { autopilotAdd } from '../state/autopilot';
+import { forgetTidied, restoreDuplicates, useTidied } from '../state/tidy';
+import { UnitChecklist, UploadQueue } from '../ui/UploadQueue';
 import { AddDocuments, useTakeFolder } from '../ui/AddDocuments';
 import { FindBooks } from '../ui/FindBooks';
 import { ScopeFilter } from '../ui/ScopeFilter';
-import { unitLabel } from '../lib/workspace';
-import { patch, remove, useWorkspace } from '../state/store';
-import { navigate, useRoute } from '../state/router';
+import { patch, remove, update, useWorkspace } from '../state/store';
+import { useRoute } from '../state/router';
 import { requireAi } from '../lib/ai/router';
-import { addReference, CATEGORY_LABEL, formatBytes } from '../state/library';
-import { formatDate } from '../state/helpers';
-import { A, Badge, Button, Card, Checkbox, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Progress, Select, Textarea, useAction, useUi } from '../ui/kit';
+import { CATEGORY_LABEL, formatBytes } from '../state/library';
+import { formatDate, plural } from '../state/helpers';
+import { A, Badge, Button, Card, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
 
-interface Job {
-  name: string;
-  message: string;
-  fraction: number;
-  error?: string;
-  note?: string;
-  done?: boolean;
+type Order = 'term' | 'category' | 'newest' | 'name';
+const ORDER_LABEL: Record<Order, string> = { term: 'By year and semester', category: 'By kind of document', newest: 'Newest first', name: 'By name' };
+const KINDS = Object.keys(CATEGORY_LABEL) as ReferenceCategory[];
+
+/** The documents under the headings they belong to; each is listed once. */
+export function shelves(ws: Workspace, list: Reference[], order: Order): { title: string; items: Reference[] }[] {
+  const byName = (a: Reference, b: Reference) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  if (order === 'newest') return [{ title: '', items: [...list].sort((a, b) => b.addedAt.localeCompare(a.addedAt)) }];
+  if (order === 'name') return [{ title: '', items: [...list].sort(byName) }];
+  if (order === 'category') return KINDS.map((k) => ({ title: CATEGORY_LABEL[k], items: list.filter((r) => r.category === k).sort(byName) })).filter((g) => g.items.length);
+  const terms = termsOf(ws, ws.units);
+  const at = new Map(terms.flatMap((t, i) => t.units.map((u) => [u.id, i])));
+  const place = new Map(terms.flatMap((t) => t.units).map((u, i) => [u.id, i]));
+  const unitsOf = new Map(list.map((r) => [r.id, r.unitIds.filter((id) => place.has(id))]));
+  for (const u of ws.units) for (const id of u.referenceIds) if (unitsOf.has(id) && !unitsOf.get(id)!.includes(u.id)) unitsOf.get(id)!.push(u.id);
+  const first = (r: Reference) => Math.min(place.size, ...unitsOf.get(r.id)!.map((id) => place.get(id)!));
+  // In a semester: unit by unit, the textbooks of each before its slides and papers.
+  const sorted = [...list].sort((a, b) => first(a) - first(b) || KINDS.indexOf(a.category) - KINDS.indexOf(b.category) || byName(a, b));
+  const groups = new Map<string, Reference[]>();
+  const put = (title: string, r: Reference) => groups.set(title, [...(groups.get(title) ?? []), r]);
+  for (const r of sorted) {
+    const inTerms = new Set(unitsOf.get(r.id)!.map((id) => at.get(id)!));
+    put(r.category === 'curriculum' ? 'Curricula' : inTerms.size > 1 ? 'Used in several semesters' : inTerms.size ? terms[[...inTerms][0]].title : 'Not linked to a course unit yet', r);
+  }
+  return ['Curricula', ...terms.map((t) => t.title), 'Used in several semesters', 'Not linked to a course unit yet'].filter((t, i, all) => groups.has(t) && all.indexOf(t) === i).map((title) => ({ title, items: groups.get(title)! }));
 }
 
-export function useUploader(defaults: { category?: ReferenceCategory; unitIds?: string[] } = {}) {
-  const { toast } = useUi();
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const upload = async (picked: (File | Incoming)[]): Promise<Reference[]> => {
-    const files = picked.map((f) => (f instanceof File ? incoming(f) : f));
-    const added: Reference[] = [];
-    setJobs(files.map((f) => ({ name: f.name, message: 'Waiting…', fraction: 0 })));
-    await eachOf(files, 3, async (file, i) => {
-      const set = (j: Partial<Job>) => setJobs((all) => all.map((x, k) => (k === i ? { ...x, ...j } : x)));
-      try {
-        const ref = await addReference(await file.open(), { ...defaults, folder: file.folder || undefined, onProgress: (message, fraction) => set({ message, fraction: fraction ?? 0 }), onNote: (note) => set({ note }) });
-        added.push(ref);
-        set({ message: `Added — ${ref.text.length.toLocaleString()} characters${ref.ocrPages ? `, ${ref.ocrPages} page(s) read by OCR` : ''}`, fraction: 1, done: true });
-      } catch (err) {
-        set({ error: (err as Error).message, done: true });
-      }
-    });
-    if (added.length) toast(`${added.length} document${added.length === 1 ? '' : 's'} added to the library`);
-    return added;
-  };
-  const busy = jobs.some((j) => !j.done);
-  const view = jobs.length ? (
-    <div className="space-y-2 rounded-lg border border-line p-3">
-      {jobs.map((j, i) => (
-        <div key={i}>
-          <div className="flex justify-between gap-2 text-xs">
-            <span className="truncate font-medium">{j.name}</span>
-            {j.done && !j.error && <span className="text-good">Done</span>}
-          </div>
-          {j.error ? <div className="text-xs text-bad">{j.error}</div> : <Progress value={j.fraction} label={j.message} />}
-          {j.note && <div className="text-xs text-warn">{j.note}</div>}
-        </div>
-      ))}
-      {!busy && (
-        <Button size="sm" variant="ghost" onClick={() => setJobs([])}>
-          Clear
-        </Button>
+/** What the app did to keep the library in order, and what it leaves to the tutor. */
+function LibraryNotices() {
+  const ws = useWorkspace();
+  const tidied = useTidied();
+  const { confirm } = useUi();
+  const [alike, setAlike] = useState<[Reference, Reference][]>([]);
+  const { references } = ws;
+  useEffect(() => {
+    let off = false;
+    const t = setTimeout(() => void lookAlikes(references, () => off).then((pairs) => !off && setAlike(pairs)), 800);
+    return () => {
+      off = true;
+      clearTimeout(t);
+    };
+  }, [references]);
+  const here = alike.filter(([a, b]) => references.includes(a) && references.includes(b));
+  return (
+    <>
+      {tidied.removed.length > 0 && (
+        <Card
+          className="mb-4"
+          title={`${plural(tidied.removed.length, 'duplicate')} removed`}
+          actions={
+            <>
+              <Button size="sm" onClick={restoreDuplicates}>
+                Put back
+              </Button>
+              <Button size="sm" variant="ghost" onClick={forgetTidied}>
+                OK
+              </Button>
+            </>
+          }
+        >
+          <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-muted">
+            {tidied.removed.map(({ copy, keptId }) => (
+              <li key={copy.id}>
+                {copy.name}: the same text as <A to={`/library/${keptId}`}>{references.find((r) => r.id === keptId)?.name ?? 'another document'}</A>, which is kept
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
-    </div>
-  ) : null;
-  return { upload, busy, view };
+      {here.length > 0 && (
+        <Card className="mb-4" title={`${plural(here.length, 'pair')} of documents that are almost the same`}>
+          <p className="mb-3 text-xs text-muted">They may be two scans or two editions, so nothing was removed. You decide.</p>
+          <ul className="max-h-80 space-y-3 overflow-y-auto text-sm">
+            {here.map(([a, b]) => (
+              <li key={`${a.id}-${b.id}`} className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 basis-60 break-words">
+                  <A to={`/library/${a.id}`}>{a.name}</A> and <A to={`/library/${b.id}`}>{b.name}</A>
+                </span>
+                {[
+                  [a, b],
+                  [b, a],
+                ].map(([keep, copy]) => (
+                  <Button
+                    key={keep.id}
+                    size="sm"
+                    onClick={async () => {
+                      if (await confirm(`Delete “${copy.name}”?`, { danger: true, ok: 'Delete', detail: `“${keep.name}” takes its place in units and notes.` })) update((w) => replaceWith(w, copy.id, keep.id));
+                    }}
+                  >
+                    Keep only {keep.name.length > 28 ? `${keep.name.slice(0, 28)}…` : keep.name}
+                  </Button>
+                ))}
+                <Button size="sm" variant="ghost" onClick={() => patch('references', b.id, { keepCopy: true })}>
+                  Keep both
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
 }
 
 export default function LibraryView() {
@@ -81,8 +134,10 @@ export default function LibraryView() {
   const [scope, setScope] = useState<Scope>(() => ({ unitId: route.query.get('unit') ?? undefined }));
   const unitFilter = scope.unitId ?? '';
   const [finding, setFinding] = useState(false);
-  const take = useTakeFolder(() => navigate('/'));
-  const { upload, busy, view } = useUploader({ unitIds: unitFilter ? [unitFilter] : [] });
+  const [order, setOrder] = useState<Order>('term');
+  // Added while one unit is shown: for that unit.
+  const options = useMemo(() => (unitFilter ? { unitIds: [unitFilter] } : undefined), [unitFilter]);
+  const take = useTakeFolder(undefined, options);
   const [dragging, setDragging] = useState(false);
   const openId = route.parts[1];
   const open = ws.references.find((r) => r.id === openId);
@@ -92,8 +147,7 @@ export default function LibraryView() {
     const ids = new Set(chosen?.map((u) => u.id));
     const direct = new Set(chosen?.flatMap((u) => u.referenceIds));
     return ws.references
-      .filter((r) => (!cat || r.category === cat) && (!chosen || direct.has(r.id) || r.unitIds.some((id) => ids.has(id))))
-      .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+      .filter((r) => (!cat || r.category === cat) && (!chosen || direct.has(r.id) || r.unitIds.some((id) => ids.has(id))));
   }, [ws.references, ws.units, cat, scope]);
   // Names match at once; the contents come from the full-text index in the engine.
   const query = q.trim();
@@ -122,9 +176,7 @@ export default function LibraryView() {
       subtitle="Textbooks, guidelines, past papers, slides and photos. Text is read on this device (with OCR for scans and images) and used to ground notes and exams."
       actions={
         <>
-          <AddDocuments onFiles={(f) => void upload(f)} then={() => navigate('/')} disabled={busy}>
-            Upload documents
-          </AddDocuments>
+          <AddDocuments options={options}>Upload documents</AddDocuments>
           <Button icon={<BookOpenText className="h-4 w-4" />} onClick={() => setFinding(true)}>
             Free books
           </Button>
@@ -141,7 +193,7 @@ export default function LibraryView() {
           e.preventDefault();
           setDragging(false);
           fromDrop(e.dataTransfer).then(
-            ({ found, skipped }) => (skipped || found.some((f) => f.folder) ? take({ found, skipped }) : found.length ? void upload(found) : undefined),
+            ({ found, skipped }) => (skipped || found.some((f) => f.folder) ? take({ found, skipped }) : found.length ? autopilotAdd(found, options) : undefined),
             () => toast('This folder could not be opened.', 'bad'),
           );
         }}
@@ -149,10 +201,11 @@ export default function LibraryView() {
       >
         Drop files or folders here — PDF (including scanned), Word, PowerPoint, Excel, OpenDocument, text, HTML, photos of pages or handwriting. Pages that are hard to read are read by AI.
       </div>
-      {view && <div className="mb-4">{view}</div>}
+      <UploadQueue />
+      <LibraryNotices />
 
-      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-3">
-        <div className="relative col-span-2 lg:col-span-1">
+      <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="relative col-span-2">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input className="pl-9" placeholder="Search names and contents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search library" />
         </div>
@@ -165,6 +218,13 @@ export default function LibraryView() {
           ))}
         </Select>
         <ScopeFilter value={scope} onChange={setScope} />
+        <Select value={order} onChange={(e) => setOrder(e.target.value as Order)} aria-label="Sort by">
+          {Object.entries(ORDER_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
       </div>
 
       {hits.length > 0 && (
@@ -190,8 +250,15 @@ export default function LibraryView() {
           Upload reference books and materials. Link them to course units so lecture notes and exams are written from them.
         </Empty>
       ) : (
+        shelves(ws, list, order).map((shelf) => (
+        <section key={shelf.title} className="mb-6">
+        {shelf.title && (
+          <h2 className="mb-2 text-lg font-semibold">
+            {shelf.title} <span className="text-sm font-normal text-muted">{plural(shelf.items.length, 'document')}</span>
+          </h2>
+        )}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((r) => (
+          {shelf.items.map((r) => (
             <Card key={r.id} className="flex flex-col">
               <div className="mb-2 flex items-start justify-between gap-2">
                 <a href={`#/library/${r.id}`} className="min-w-0 font-medium hover:text-accent">
@@ -252,6 +319,8 @@ export default function LibraryView() {
             </Card>
           ))}
         </div>
+        </section>
+        ))
       )}
 
       {open && <ReferenceDialog key={open.id} reference={open} />}
@@ -264,7 +333,6 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
   const ws = useWorkspace();
   const close = () => (window.location.hash = '#/library');
   const [text, setText] = useState(r.text);
-  const units = sortUnits(ws.units);
   const { busy, run } = useAction();
   const [step, setStep] = useState('');
   /** The file itself is not kept, only its text, so it is picked again. */
@@ -309,7 +377,7 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
             <Input defaultValue={r.name} onBlur={(e) => e.target.value.trim() && patch('references', r.id, { name: e.target.value.trim() })} />
           </Field>
           <Field label="Category">
-            <Select value={r.category} onChange={(e) => patch('references', r.id, { category: e.target.value as ReferenceCategory })}>
+            <Select value={r.category} onChange={(e) => patch('references', r.id, { category: e.target.value as ReferenceCategory, handSorted: true })}>
               {Object.entries(CATEGORY_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -321,17 +389,7 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
             <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted">
               <Link2 className="h-3.5 w-3.5" /> Used for these course units
             </div>
-            <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
-              {units.length === 0 && <p className="text-xs text-muted">No course units yet.</p>}
-              {units.map((u) => (
-                <Checkbox
-                  key={u.id}
-                  checked={r.unitIds.includes(u.id)}
-                  onChange={(v) => patch('references', r.id, { unitIds: v ? [...r.unitIds, u.id] : r.unitIds.filter((x) => x !== u.id) })}
-                  label={<span className="text-xs">{unitLabel(u)}</span>}
-                />
-              ))}
-            </div>
+            <UnitChecklist units={ws.units} value={r.unitIds} onChange={(unitIds) => patch('references', r.id, { unitIds, handSorted: true })} />
           </div>
           {r.unitIds.length > 0 && (
             <div className="text-xs text-muted">

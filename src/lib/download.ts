@@ -9,25 +9,43 @@ const MAX = 120 * 1024 * 1024;
 
 interface Shell {
   /** Windows: packaging/windows/preload.cjs */
-  download?: (url: string) => Promise<{ status: number; type: string; data: ArrayBuffer }>;
+  download?: (url: string) => Promise<{ status: number; type: string; data: ArrayBuffer; disposition?: string }>;
 }
 const desktop = (): Shell['download'] => (globalThis as { dtpDesktop?: Shell }).dtpDesktop?.download;
 
 export const canFetchAnything = (): boolean => !!desktop() || isNativeApp();
+
+/** The name a site gives a file: Content-Disposition, in both of its spellings. */
+export function sentName(disposition: string | null | undefined): string {
+  if (!disposition) return '';
+  const star = /filename\*\s*=\s*(?:UTF-8|ISO-8859-1)?''([^;]+)/i.exec(disposition)?.[1];
+  if (star) {
+    try {
+      return decodeURIComponent(star.trim());
+    } catch {
+      // Badly written: the plain name may still be there.
+    }
+  }
+  return (/filename\s*=\s*"([^"]+)"/i.exec(disposition) ?? /filename\s*=\s*([^;]+)/i.exec(disposition))?.[1]?.trim() ?? '';
+}
+const withName = (parts: BlobPart[], type: string, disposition?: string | null): Blob => {
+  const name = sentName(disposition);
+  return name ? new File(parts, name, { type }) : new Blob(parts, { type });
+};
 
 async function byShell(url: string): Promise<Blob> {
   const get = desktop();
   if (get) {
     const res = await get(url);
     if (res.status >= 400) throw new ApiError(`The site answered with an error (${res.status}).`, res.status);
-    return new Blob([res.data], { type: res.type });
+    return withName([res.data], res.type, res.disposition);
   }
   const { CapacitorHttp } = await import('@capacitor/core');
   const res = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 20_000, readTimeout: 120_000 });
   if (res.status >= 400) throw new ApiError(`The site answered with an error (${res.status}).`, res.status);
-  const type = Object.entries(res.headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
+  const header = (name: string) => Object.entries(res.headers).find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
   const bytes = Uint8Array.from(atob(String(res.data)), (c) => c.charCodeAt(0));
-  return new Blob([bytes], { type });
+  return withName([bytes], header('content-type'), header('content-disposition'));
 }
 
 export interface DownloadOptions {
@@ -65,7 +83,7 @@ export async function download(url: string, { headers, signal, onProgress }: Dow
     }
     if (total) onProgress?.(size / total);
   }
-  return new Blob(parts, { type });
+  return withName(parts, type, res.headers.get('content-disposition'));
 }
 
 /** Data from an open index. */
@@ -87,7 +105,7 @@ const EXTENSION: [RegExp, string][] = [[/pdf/, 'pdf'], [/wordprocessingml/, 'doc
 
 /** A file with a name that says what it is. */
 export function named(blob: Blob, url: string, title = ''): File {
-  let name = title;
+  let name = title || (blob instanceof File ? blob.name : '');
   try {
     name ||= decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
   } catch {

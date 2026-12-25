@@ -1,10 +1,24 @@
-import { scopeLabel, semesterLabel, type Scope } from '../lib/scope';
-import { sortUnits } from '../lib/curriculum';
+import { scopeLabel, semesterLabel, termsOf, type Scope } from '../lib/scope';
+import type { Unit } from '../lib/model';
 import { unitLabel } from '../lib/workspace';
 import { useWorkspace } from '../state/store';
 import { Select } from './kit';
 
 export { scopeLabel };
+
+/** The choices of a course unit list, under "Year 1 Semester 1", "Year 1 Semester 2" … */
+export function UnitOptions({ units }: { units: Unit[] }) {
+  const ws = useWorkspace();
+  return termsOf(ws, units).map((t) => (
+    <optgroup key={t.key} label={t.title}>
+      {t.units.map((u) => (
+        <option key={u.id} value={u.id}>
+          {unitLabel(u)}
+        </option>
+      ))}
+    </optgroup>
+  ));
+}
 
 /** Course › year › semester › course unit, each narrowing the ones after it. */
 export function ScopeFilter({ value, onChange, units: showUnits = true }: { value: Scope; onChange: (s: Scope) => void; units?: boolean }) {
@@ -53,11 +67,7 @@ export function ScopeFilter({ value, onChange, units: showUnits = true }: { valu
       {showUnits && (
         <Select aria-label="Course unit" value={unitId ?? ''} onChange={(e) => set({ ...value, unitId: e.target.value || undefined })}>
           <option value="">All course units</option>
-          {sortUnits(inSemester).map((u) => (
-            <option key={u.id} value={u.id}>
-              {unitLabel(u)}
-            </option>
-          ))}
+          <UnitOptions units={inSemester} />
         </Select>
       )}
     </>

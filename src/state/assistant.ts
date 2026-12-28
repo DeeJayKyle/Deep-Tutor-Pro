@@ -1,3 +1,4 @@
+import { aiMayRead, HELD_BACK } from '../lib/private';
 import { z } from 'zod';
 import type { PaperKind, Plan, PlanStep, Topic, Unit, Workspace } from '../lib/model';
 import { ai } from '../lib/ai/router';
@@ -242,6 +243,7 @@ function check(ws: Workspace, raw: unknown, targets: Map<string, Target>, given:
       const made = ws.programmes.find((p) => p.sourceReferenceId === out.reference);
       if (made) throw new Refused(`“${made.title}” was already made from “${name}”.`);
       if (!ws.references.find((r) => r.id === out.reference)!.text.trim()) throw new Refused(`“${name}” has no text to read.`);
+      if (!aiMayRead(ws.references.find((r) => r.id === out.reference)!)) throw new Refused(`“${name}”: ${HELD_BACK}`);
       return done(`Make a programme with its semesters, classes and course units from “${name}”`);
     }
     case 'add_link': {

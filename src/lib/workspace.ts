@@ -1,5 +1,12 @@
 import type {
+  Attendance,
+  Collection,
+  GradingScheme,
   Lesson,
+  MarkChange,
+  NoteVersion,
+  ResultSheet,
+  TrashEntry,
   BankQuestion,
   Plan,
   Chat,
@@ -114,6 +121,9 @@ export function defaultSettings(): Settings {
     components: DEFAULT_COMPONENTS.map((c) => ({ ...c })),
     bands: DEFAULT_BANDS.map((b) => ({ ...b })),
     passMark: 50,
+    capResits: false,
+    holidays: [],
+    attendanceMin: 75,
     theme: 'dark',
   };
 }
@@ -133,6 +143,10 @@ export function emptyWorkspace(): Workspace {
     marks: [],
     chats: [],
     lessons: [],
+    results: [],
+    attendance: [],
+    trash: [],
+    versions: [],
     settings: defaultSettings(),
     deleted: {},
     updatedAt: now(),
@@ -142,7 +156,7 @@ export function emptyWorkspace(): Workspace {
 // ---------------------------------------------------------------------------
 /** Nothing the tutor made yet: a fresh device that can simply take another copy. */
 export function isEmptyWorkspace(ws: Workspace): boolean {
-  return COLLECTIONS.every((k) => (k === 'formats' ? ws.formats.every((f) => f.builtIn) : ws[k].length === 0)) && !ws.settings.updatedAt;
+  return COLLECTIONS.every((k) => (k === 'trash' || k === 'versions' ? true : k === 'formats' ? ws.formats.every((f) => f.builtIn) : ws[k].length === 0)) && !ws.settings.updatedAt;
 }
 
 // Tolerant normalisation: saved data, restored backups and synced copies all
@@ -202,6 +216,26 @@ function withEdits<T extends object>(raw: Raw, item: T): T {
   return Object.keys(edits).length ? { ...item, edits } : item;
 }
 
+const normComponents = (v: unknown): GradeComponent[] =>
+  arr(v).map((c) => ({
+    id: id(c.id, 'c-'),
+    name: str(c.name, 'Component'),
+    kind: oneOf(c.kind, ['coursework', 'assignment', 'practical', 'exam', 'other'] as const, 'other'),
+    weight: Math.max(0, num(c.weight)),
+    maxScore: Math.max(1, num(c.maxScore, 100)),
+  }));
+const normBands = (v: unknown): GradeBand[] => arr(v).map((b) => ({ min: num(b.min), grade: str(b.grade, '?'), points: num(b.points), remark: str(b.remark) })).sort((a, b) => b.min - a.min);
+
+/** A whole scheme, or nothing: half of one would change results. */
+function normScheme(v: unknown): GradingScheme | undefined {
+  if (!isObj(v)) return undefined;
+  const [components, bands] = [normComponents(v.components), normBands(v.bands)];
+  return components.length && bands.length ? { components, bands, passMark: num(v.passMark, 50), ...(v.capResits ? { capResits: true } : {}) } : undefined;
+}
+const SPECIAL = ['absent', 'exempt', 'withheld'] as const;
+const score = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : fromScaled(toScaled(num(v, NaN))));
+const cellValue = (v: unknown) => SPECIAL.find((s) => s === v) ?? score(v);
+
 function normUnit(r: Raw): Unit {
   const h = isObj(r.hours) ? r.hours : {};
   const t = now();
@@ -230,6 +264,7 @@ function normUnit(r: Raw): Unit {
     hoursEstimated: Boolean(r.hoursEstimated),
     referenceIds: strs(r.referenceIds),
     analysed: Boolean(r.analysed),
+    ...(normScheme(r.grading) ? { grading: normScheme(r.grading) } : {}),
     ...(r.outlineSuggested ? { outlineSuggested: true } : {}),
     createdAt: str(r.createdAt, t),
     updatedAt: str(r.updatedAt, t),
@@ -279,14 +314,7 @@ function normalizeFields(input: unknown): Workspace {
   const r = input;
   const t = now();
   const s = isObj(r.settings) ? r.settings : {};
-  const components = arr(s.components).map((c) => ({
-    id: id(c.id, 'c-'),
-    name: str(c.name, 'Component'),
-    kind: oneOf(c.kind, ['coursework', 'assignment', 'practical', 'exam', 'other'] as const, 'other'),
-    weight: Math.max(0, num(c.weight)),
-    maxScore: Math.max(1, num(c.maxScore, 100)),
-  }));
-  const bands = arr(s.bands).map((b) => ({ min: num(b.min), grade: str(b.grade, '?'), points: num(b.points), remark: str(b.remark) }));
+  const [components, bands] = [normComponents(s.components), normBands(s.bands)];
   const settings: Settings = {
     ...base.settings,
     institution: str(s.institution),
@@ -297,8 +325,11 @@ function normalizeFields(input: unknown): Workspace {
     noteDetail: oneOf(s.noteDetail, ['brief', 'standard', 'comprehensive'] as const, 'standard'),
     guidance: normGuidance(s.guidance),
     components: components.length ? components : base.settings.components,
-    bands: bands.length ? bands.sort((a, b) => b.min - a.min) : base.settings.bands,
+    bands: bands.length ? bands : base.settings.bands,
     passMark: num(s.passMark, 50),
+    capResits: Boolean(s.capResits),
+    holidays: strs(s.holidays).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)),
+    attendanceMin: Math.min(100, Math.max(0, num(s.attendanceMin, 75))),
     theme: oneOf(s.theme, ['dark', 'light', 'system'] as const, 'dark'),
     updatedAt: str(s.updatedAt) || undefined,
   };
@@ -395,6 +426,8 @@ function normalizeFields(input: unknown): Workspace {
         citation: str(x.citation) || undefined,
         recordOnly: Boolean(x.recordOnly) || undefined,
         handSorted: Boolean(x.handSorted) || undefined,
+        aiOk: x.aiOk === true || undefined,
+        original: Boolean(x.original) || undefined,
         keepCopy: Boolean(x.keepCopy) || undefined,
         addedAt: str(x.addedAt, t),
         updatedAt: str(x.updatedAt) || undefined,
@@ -434,6 +467,9 @@ function normalizeFields(input: unknown): Workspace {
         unitId: str(q.unitId),
         topicId: str(q.topicId) || undefined,
         source: oneOf(q.source, ['ai', 'paper', 'manual'] as const, 'manual'),
+        // Questions from before there was a status: only the tutor's own were surely checked.
+        status: oneOf(q.status, ['draft', 'final'] as const, str(q.source, 'manual') === 'manual' ? 'final' : 'draft'),
+        usedAt: str(q.usedAt) || undefined,
         createdAt: str(q.createdAt, t),
         updatedAt: str(q.updatedAt) || undefined,
       }),
@@ -446,7 +482,11 @@ function normalizeFields(input: unknown): Workspace {
           studentId: str(m.studentId),
           unitId: str(m.unitId),
           componentId: str(m.componentId),
-          score: m.score === null || m.score === undefined || m.score === '' ? null : fromScaled(toScaled(num(m.score, NaN))),
+          score: SPECIAL.some((x) => x === m.special) ? null : score(m.score),
+          ...(SPECIAL.some((x) => x === m.special) ? { special: oneOf(m.special, SPECIAL, 'absent') } : {}),
+          ...(num(m.attempt) >= 2 ? { attempt: Math.min(9, Math.round(num(m.attempt))) } : {}),
+          ...(str(m.year) ? { year: str(m.year) } : {}),
+          ...(arr(m.history).length ? { history: arr(m.history).map((h): MarkChange => ({ at: str(h.at), from: cellValue(h.from), to: cellValue(h.to) })) } : {}),
           paperId: str(m.paperId) || undefined,
           remark: str(m.remark),
           updatedAt: str(m.updatedAt, t),
@@ -459,6 +499,7 @@ function normalizeFields(input: unknown): Workspace {
         kind: oneOf(c.kind, ['solve', 'tutor', 'research'] as const, 'solve'),
         title: str(c.title, 'Conversation'),
         unitId: str(c.unitId) || undefined,
+        ...(oneOf(c.mode, ['solve', 'tutor', 'mark'] as const, 'solve') === str(c.mode) ? { mode: oneOf(c.mode, ['solve', 'tutor', 'mark'] as const, 'solve') } : {}),
         messages: arr(c.messages).map((m) => ({
           id: id(m.id, 'msg-'),
           role: oneOf(m.role, ['user', 'assistant'] as const, 'user'),
@@ -466,6 +507,8 @@ function normalizeFields(input: unknown): Workspace {
           attachments: arr(m.attachments).map((a) => ({
             kind: oneOf(a.kind, ['image', 'document', 'voice'] as const, 'document'),
             name: str(a.name),
+            ...(str(a.text) ? { text: str(a.text) } : {}),
+            ...(/^data:image\//.test(str(a.image)) ? { image: str(a.image) } : {}),
           })),
           model: str(m.model) || undefined,
           sources: arr(m.sources).map((x) => ({ title: str(x.title), url: str(x.url), provider: str(x.provider) || undefined })),
@@ -494,10 +537,36 @@ function normalizeFields(input: unknown): Workspace {
         }),
       )
       .filter((l) => !lessonProblem(l)),
+    results: arr(r.results).flatMap((x): ResultSheet[] => {
+      const grading = normScheme(x.grading);
+      if (!grading || !str(x.unitId)) return [];
+      return [{ id: id(x.id, 'rs-'), classId: str(x.classId), className: str(x.className), unitId: str(x.unitId), academicYear: str(x.academicYear), status: oneOf(x.status, ['approved', 'published'] as const, 'approved'), grading, attempt: Math.max(1, Math.round(num(x.attempt, 1))), studentIds: strs(x.studentIds), approvedBy: str(x.approvedBy), createdAt: str(x.createdAt, t), publishedAt: str(x.publishedAt) || undefined, updatedAt: str(x.updatedAt) || undefined }];
+    }),
+    attendance: arr(r.attendance)
+      .map((a): Attendance => ({ id: id(a.id, 'at-'), unitId: str(a.unitId), classId: str(a.classId), date: str(a.date), lessonId: str(a.lessonId) || undefined, absent: strs(a.absent), excused: strs(a.excused), createdAt: str(a.createdAt, t), updatedAt: str(a.updatedAt) || undefined }))
+      .filter((a) => a.unitId && /^\d{4}-\d\d-\d\d$/.test(a.date)),
+    trash: arr(r.trash)
+      .map((x): TrashEntry => ({ id: id(x.id, 'tr-'), label: str(x.label, 'Deleted'), items: normKept(x.items), createdAt: str(x.createdAt, t) }))
+      .filter((x) => x.createdAt > daysAgo(TRASH_DAYS) && Object.keys(x.items).length),
+    versions: arr(r.versions).map((v): NoteVersion => ({ id: id(v.id, 'v-'), noteId: str(v.noteId), title: str(v.title), markdown: str(v.markdown), createdAt: str(v.createdAt, t) })).filter((v) => v.noteId && v.markdown),
     settings,
     deleted: normDeleted(r.deleted),
     updatedAt: str(r.updatedAt, t),
   };
+}
+
+export const TRASH_DAYS = 30;
+const daysAgo = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
+
+/** What the recycle bin holds is checked when it is put back; here only its shape. */
+function normKept(v: unknown): TrashEntry['items'] {
+  if (!isObj(v)) return {};
+  const out: TrashEntry['items'] = {};
+  for (const key of COLLECTIONS) {
+    const items = arr(v[key]).filter((x): x is Raw & { id: string } => typeof x.id === 'string' && !!x.id);
+    if (items.length) out[key as Collection] = items;
+  }
+  return out;
 }
 
 const TOMBSTONE_DAYS = 180;

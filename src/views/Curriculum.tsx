@@ -1,3 +1,4 @@
+import { assertAiMayRead } from '../lib/private';
 import { useEffect, useMemo, useState } from 'react';
 import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Programme, Reference } from '../lib/model';
@@ -118,6 +119,7 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
   const analyse = () =>
     run('analyse', async () => {
       if (!ref) throw new Error('Choose or upload the curriculum first.');
+      assertAiMayRead(ref);
       await requireAi();
       setStep('analysing');
       try {

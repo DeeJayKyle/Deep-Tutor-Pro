@@ -4,7 +4,9 @@ import { callData, workersAvailable } from './engine/client';
 import { diffWorkspace } from './engine/diff';
 import { chunkText, ftsTerms } from './engine/text';
 import { idbDelete, idbGet, idbKeys, idbSet, openIdb } from './idb';
-import { currentProfile, ownKey } from './profiles';
+import { currentProfile, ownKey, profiles, setLock } from './profiles';
+import { isLock } from './pin';
+import { sealDelta, sealWorkspace, unsealStored, VaultClosed, vaultOpen } from './vault';
 
 // Device storage. Everything is kept in one SQLite file (OPFS) that the engine
 // worker owns. Browsers that cannot open it keep using IndexedDB, with SQLite in
@@ -127,8 +129,28 @@ export async function deleteProfileData(id: string): Promise<void> {
 
 /** The saved workspace, not yet normalised; undefined on first start. */
 export async function loadSaved(): Promise<unknown> {
-  if ((await kind()) === 'sqlite') return (await callData('load', null)) ?? undefined;
-  return dbGet<unknown>('workspace');
+  const raw = (await kind()) === 'sqlite' ? ((await callData('load', null)) ?? undefined) : await dbGet<unknown>('workspace');
+  try {
+    return await unsealStored(raw);
+  } catch (err) {
+    // The list of accounts was lost, but the database still knows its lock: ask for the PIN again.
+    const lock = err instanceof VaultClosed ? await dbGet<unknown>(LOCK_COPY) : undefined;
+    if (isLock(lock) && !profiles().find((p) => p.id === currentProfile())?.lock) {
+      setLock(currentProfile(), lock);
+      location.reload();
+    }
+    throw err;
+  }
+}
+const LOCK_COPY = 'lock-copy';
+/** After a PIN was set or taken away: nothing readable stays behind in free space or in the old storage. */
+export async function afterSealing(): Promise<void> {
+  const lock = profiles().find((p) => p.id === currentProfile())?.lock;
+  if (lock && vaultOpen()) await dbSet(LOCK_COPY, lock);
+  else await dbDelete(LOCK_COPY);
+  if ((await kind()) !== 'sqlite') return;
+  await callData('compact', null);
+  if (vaultOpen()) await idbDelete(ownKey('workspace')).catch(() => undefined);
 }
 
 /** Save what changed since `prev` (null = save everything). */
@@ -136,12 +158,12 @@ export async function saveChanges(prev: Workspace | null, next: Workspace): Prom
   if (prev === next) return;
   const k = await kind();
   if (k === 'sqlite') {
-    await callData('save', { delta: diffWorkspace(prev, next) });
+    await callData('save', { delta: await sealDelta(diffWorkspace(prev, next)) });
     return;
   }
-  await dbSet('workspace', next);
+  await dbSet('workspace', await sealWorkspace(next));
   if (searchable && prev?.references !== next.references) {
-    const only = (w: Workspace | null): Workspace | null => (w ? { ...next, programmes: [], classes: [], units: [], notes: [], papers: [], formats: [], bank: [], students: [], marks: [], chats: [], lessons: [], references: w.references } : null);
+    const only = (w: Workspace | null): Workspace | null => (w ? { ...next, programmes: [], classes: [], units: [], notes: [], papers: [], formats: [], bank: [], students: [], marks: [], chats: [], lessons: [], results: [], attendance: [], trash: [], versions: [], references: w.references } : null);
     await callData('save', { delta: diffWorkspace(only(prev), only(next)!) });
   }
 }

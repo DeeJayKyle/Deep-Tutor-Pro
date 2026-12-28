@@ -19,6 +19,8 @@ import { lookUpBooks, heldBook } from '../state/books';
 import { completionOf } from '../state/completion';
 import { CompletionBars, overallLabel } from '../ui/Completion';
 import { CreateAllButton } from '../ui/CreateAll';
+import { GradingEditor, useGradingChange } from '../ui/GradingEditor';
+import { schemeOf } from '../lib/results';
 import { ScopeFilter } from '../ui/ScopeFilter';
 import { useSourceQuestion } from '../ui/SourceQuestion';
 import { useContextMenu, type MenuItems } from '../ui/ContextMenu';
@@ -283,6 +285,8 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
   const openMenu = useContextMenu();
   const { confirm } = useUi();
   const { busy, run } = useAction();
+  const changeGrading = useGradingChange();
+  const [grading, setGrading] = useState(false);
   const check = verifyContactHours(unit);
   // Topic changes go through here so that the hours of linked notes follow.
   const setTopics = (topics: Topic[]) => update((w) => withTopics(w, unit.id, topics, now()));
@@ -340,6 +344,29 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
               <EditableText type="number" value={String(unit.creditUnits)} onCommit={(v) => set({ creditUnits: num(v) })} />
             </Field>
           </div>
+          <Field label="Grading" hint={unit.grading ? undefined : 'The components, bands and pass mark of Settings › Grading.'}>
+            <Select
+              value={unit.grading ? 'own' : ''}
+              onChange={(e) => {
+                const own = e.target.value === 'own';
+                const grading = own ? structuredClone(schemeOf(store.get().settings, unit)) : undefined;
+                void changeGrading((w) => ({ ...w, units: w.units.map((u) => (u.id === unit.id ? { ...u, grading, updatedAt: now() } : u)) })).then((ok) => ok && setGrading(own));
+              }}
+            >
+              <option value="">As in the settings</option>
+              <option value="own">Its own</option>
+            </Select>
+          </Field>
+          {unit.grading && (
+            <Button size="sm" onClick={() => setGrading(true)}>
+              Edit its grading
+            </Button>
+          )}
+          {grading && unit.grading && (
+            <Modal open wide onClose={() => setGrading(false)} title={`Grading of ${unitLabel(unit)}`} footer={<Button variant="primary" onClick={() => setGrading(false)}>Done</Button>}>
+              <GradingEditor scheme={unit.grading} onChange={(c) => changeGrading((w) => ({ ...w, units: w.units.map((u) => (u.id === unit.id && u.grading ? { ...u, grading: { ...u.grading, ...c }, updatedAt: now() } : u)) }))} />
+            </Modal>
+          )}
           <Field label="Course description">
             <EditableText multiline value={unit.overview} onCommit={(v) => set({ overview: v })} />
           </Field>

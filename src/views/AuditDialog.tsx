@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { auditMarks, type MarksAudit } from '../lib/grading';
+import { schemeOf, sheetOf } from '../lib/results';
 import { fullName, unitLabel } from '../lib/workspace';
 import { useWorkspace } from '../state/store';
 import { Button, Modal } from '../ui/kit';
 
-type AuditInput = Parameters<typeof auditMarks>[0];
+type AuditInput = Pick<Parameters<typeof auditMarks>[0], 'students' | 'units'>;
 
 /** Checks marks before they leave the app. Nothing to report: the export runs straight away. */
 export function useAuditGate() {
+  const ws = useWorkspace();
   const [open, setOpen] = useState<{ audit: MarksAudit; proceed: () => void } | null>(null);
   return {
     check(input: AuditInput, proceed: () => void) {
-      const audit = auditMarks(input);
+      const audit = auditMarks({ ...input, marks: ws.marks, scheme: (unit, studentId) => sheetOf(ws, studentId, unit.id)?.grading ?? schemeOf(ws.settings, ws.units.find((u) => u.id === unit.id)) });
       if (audit.clean) proceed();
       else setOpen({ audit, proceed });
     },
@@ -58,13 +60,13 @@ function AuditDialog({ audit, onClose, onExport }: { audit: MarksAudit; onClose:
     <Modal
       open
       onClose={onClose}
-      title="Check the marks before exporting"
+      title="Check the marks first"
       footer={
         <>
           <Button variant="primary" onClick={onClose}>
             Go back and fix
           </Button>
-          <Button onClick={onExport}>Export anyway</Button>
+          <Button onClick={onExport}>Continue anyway</Button>
         </>
       }
     >
@@ -83,7 +85,7 @@ function AuditDialog({ audit, onClose, onExport }: { audit: MarksAudit; onClose:
             {audit.borderline.length} final mark{audit.borderline.length === 1 ? ' is' : 's are'} within 2% of the pass mark.
           </p>
         )}
-        <p className="text-xs text-muted">Exported now, missing marks appear as empty cells and final marks are worked out from the components entered so far.</p>
+        <p className="text-xs text-muted">A student with missing marks gets no final mark, grade or position until every component is marked. Enter ABS for a student who was absent, or EX for one who is exempt.</p>
       </div>
     </Modal>
   );

@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from 'react';
 import type { Collection, Settings, Workspace } from '../lib/model';
 import { COLLECTIONS } from '../lib/model';
-import { loadSaved, onHandOver, openDb, requestPersistence, saveChanges } from '../lib/db';
+import { afterSealing, dbGet, dbSet, loadSaved, onHandOver, openDb, requestPersistence, saveChanges } from '../lib/db';
 import { applyDelta, diffWorkspace } from '../lib/engine/diff';
 import type { WorkspaceDelta } from '../lib/engine/protocol';
 import { deviceId } from '../lib/prefs';
 import { isFirst, ownKey } from '../lib/profiles';
 import { stampEdits } from '../lib/merge';
 import { emptyWorkspace, migrateLegacy, normalizeWorkspace, now } from '../lib/workspace';
+import { dropOrphanVersions, keepDeleted, keepVersions } from '../lib/keep';
+import { hideNow, preparePad, showHidden, vaultOpen } from '../lib/vault';
+import { APP_VERSION } from '../lib/version';
 
 // One workspace store for the whole app. Every change is saved to the device
 // at once (debounced).
@@ -43,8 +46,9 @@ export async function loadWorkspace(): Promise<boolean> {
       saved = undefined;
     }
   }
-  ws = saved ? normalizeWorkspace(saved) : emptyWorkspace();
-  const rescued = takeJournal(saved ? ws.updatedAt : '');
+  ws = saved ? dropOrphanVersions(normalizeWorkspace(saved)) : emptyWorkspace();
+  const asSaved = ws;
+  const rescued = await takeJournal(saved ? ws.updatedAt : '');
   if (rescued) ws = normalizeWorkspace(applyDelta(ws, rescued));
   loaded = true;
   // Save pending edits straight away when the app is closed or hidden. The
@@ -58,7 +62,12 @@ export async function loadWorkspace(): Promise<boolean> {
   window.addEventListener('beforeunload', flushNow);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushNow());
   onHandOver(flush);
+  // What this version saved is as it should be; anything older is written once in full.
+  const by = `${APP_VERSION}${vaultOpen() ? '+' : ''}`;
+  if (saved && (await dbGet<string>(SAVED_BY).catch(() => undefined)) === by) stored = asSaved;
   if (saved) await persist();
+  await dbSet(SAVED_BY, by).catch(() => undefined);
+  void preparePad();
   void requestPersistence();
   emit();
   return true;
@@ -67,20 +76,24 @@ export async function loadWorkspace(): Promise<boolean> {
 // Edits made in the last moments before the app closed ----------------------
 
 const JOURNAL = ownKey('dtp-unsaved-edits');
+const SAVED_BY = 'saved-by';
 
 function writeJournal(): void {
   if (stored === ws) return;
   try {
-    localStorage.setItem(JOURNAL, JSON.stringify(diffWorkspace(stored, ws)));
+    const text = JSON.stringify(diffWorkspace(stored, ws));
+    // With a PIN, never in readable form.
+    const note = vaultOpen() ? hideNow(text) : text;
+    if (note) localStorage.setItem(JOURNAL, note);
   } catch {
     // Too large for localStorage: the save that is already running has to do.
   }
 }
 
 /** Edits that never reached the storage, if they are newer than what it holds. */
-function takeJournal(storedAt: string): WorkspaceDelta | null {
+async function takeJournal(storedAt: string): Promise<WorkspaceDelta | null> {
   try {
-    const delta = JSON.parse(localStorage.getItem(JOURNAL) ?? 'null') as WorkspaceDelta | null;
+    const delta = JSON.parse((await showHidden(localStorage.getItem(JOURNAL) ?? 'null')) ?? 'null') as WorkspaceDelta | null;
     return delta && delta.updatedAt > storedAt ? delta : null;
   } catch {
     return null;
@@ -116,6 +129,18 @@ function persist(): Promise<void> {
   return saving;
 }
 
+/** Store everything again: after encryption was switched on or off. */
+export async function resave(): Promise<void> {
+  if (!loaded) return;
+  await flush();
+  stored = null;
+  await persist();
+  if (saveError) return;
+  await dbSet(SAVED_BY, `${APP_VERSION}${vaultOpen() ? '+' : ''}`);
+  await afterSealing();
+  await preparePad();
+}
+
 /**
  * Time-stamp edited items and record deleted ids, so that combining this
  * device's copy with another device's keeps the newest edit of every field.
@@ -137,6 +162,13 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
         changed = true;
         return { ...item, updatedAt: item.updatedAt === was.updatedAt ? t : item.updatedAt, edits: stampEdits(was, item, `${t}|${deviceId()}`) };
       }
+      if (!was && next.deleted[item.id]) {
+        // Put back after it was deleted: newer than the deletion, on every device.
+        changed = true;
+        if (deleted === next.deleted) deleted = { ...deleted };
+        delete deleted[item.id];
+        return { ...item, updatedAt: t };
+      }
       return item;
     });
     if (changed) out = { ...out, [key]: stamped };
@@ -156,11 +188,41 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
 }
 
 /** Apply a change. The updater must return a new object (never mutate). */
-export function update(fn: (w: Workspace) => Workspace): void {
+export function update(fn: (w: Workspace) => Workspace, opts: { keep?: boolean } = {}): void {
   const t = now();
-  ws = { ...stampChanges(ws, fn(ws), t), updatedAt: t };
+  const changed = fn(ws);
+  const kept = opts.keep === false ? changed : keepVersions(ws, keepDeleted(ws, changed, t), t);
+  ws = { ...stampChanges(ws, kept, t), updatedAt: t };
   emit();
   save();
+}
+
+/** Apply a change that can be taken back: the answer does that, for everything nobody has changed since. */
+export function undoable(fn: (w: Workspace) => Workspace): () => void {
+  const before = ws;
+  update(fn, { keep: false });
+  const after = ws;
+  return () =>
+    update(
+      (w) => {
+        const out = { ...w } as Workspace;
+        for (const key of COLLECTIONS) {
+          const [was, is] = [before[key], after[key]] as { id: string }[][];
+          if (was === is) continue;
+          const [old, made] = [new Map(was.map((x) => [x.id, x])), new Map(is.map((x) => [x.id, x]))];
+          const list = (w[key] as { id: string }[]).flatMap((x) => {
+            const m = made.get(x.id);
+            if (!m || m !== x || old.get(x.id) === m) return [x];
+            const o = old.get(x.id);
+            return o ? [o] : [];
+          });
+          const there = new Set(list.map((x) => x.id));
+          (out as unknown as Record<string, unknown>)[key] = [...list, ...was.filter((x) => !made.has(x.id) && !there.has(x.id))];
+        }
+        return before.settings !== after.settings && w.settings === after.settings ? { ...out, settings: before.settings } : out;
+      },
+      { keep: false },
+    );
 }
 
 const save = () => {

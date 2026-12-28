@@ -71,6 +71,8 @@ describe('gradeFor', () => {
   });
 });
 
+const SCHEME = { components: DEFAULT_COMPONENTS, bands: DEFAULT_BANDS, passMark: 50 };
+
 describe('unitResult', () => {
   const marks = [
     mark('s1', 'u1', 'cat1', 100),
@@ -81,7 +83,7 @@ describe('unitResult', () => {
     mark('s2', 'u1', 'exam', 10), // other student — ignored
   ];
   it('combines the student marks for one unit', () => {
-    const r = unitResult(marks, 's1', 'u1', DEFAULT_COMPONENTS, DEFAULT_BANDS, 50);
+    const r = unitResult(marks, 's1', 'u1', SCHEME);
     expect(r.weighted).toBe(58);
     expect(r.complete).toBe(true);
     expect(r.grade).toBe('C+');
@@ -90,10 +92,10 @@ describe('unitResult', () => {
     expect(r.scores).toEqual({ cat1: 100, cat2: 100, assign: 100, exam: 30 });
   });
   it('reports failure and no result correctly', () => {
-    const fail = unitResult(marks, 's2', 'u1', DEFAULT_COMPONENTS, DEFAULT_BANDS, 50);
-    expect(fail.complete).toBe(false);
-    expect(fail.passed).toBe(false);
-    const none = unitResult(marks, 's3', 'u1', DEFAULT_COMPONENTS, DEFAULT_BANDS, 50);
+    const fail = unitResult(marks, 's2', 'u1', SCHEME);
+    // One exam mark is not a result yet: nothing to fail or grade.
+    expect(fail).toMatchObject({ state: 'progress', complete: false, weighted: null, grade: '', passed: null, soFar: { earned: 6, of: 60 } });
+    const none = unitResult(marks, 's3', 'u1', SCHEME);
     expect(none).toMatchObject({ weighted: null, passed: null, grade: '', points: 0 });
   });
   it('scoresFor keeps null scores (entered as blank)', () => {

@@ -1,0 +1,103 @@
+import type { Collection, NoteVersion, TrashEntry, Workspace } from './model';
+import { COLLECTIONS } from './model';
+import { fullName, normalizeWorkspace, uid } from './workspace';
+
+// Nothing the tutor made disappears at once: what is deleted goes to the
+// recycle bin, and the text of a note that is replaced is kept as a version.
+// Both stay on this device.
+
+const NOT_KEPT = new Set<Collection>(['trash', 'versions']);
+/** Changes closer together than this are one version. */
+const PAUSE = 10 * 60_000;
+export const VERSIONS = 20;
+
+/** The collection a deletion is named after, most telling first. */
+const TELLING: Collection[] = ['programmes', 'classes', 'units', 'students', 'references', 'papers', 'notes', 'formats', 'results', 'bank', 'chats', 'lessons', 'attendance', 'marks'];
+export const KIND_NAME: Record<Collection, [string, string]> = {
+  programmes: ['programme', 'programmes'],
+  classes: ['class', 'classes'],
+  units: ['course unit', 'course units'],
+  notes: ['note', 'notes'],
+  references: ['document', 'documents'],
+  papers: ['paper', 'papers'],
+  formats: ['exam format', 'exam formats'],
+  bank: ['question', 'questions'],
+  students: ['student', 'students'],
+  marks: ['mark', 'marks'],
+  chats: ['conversation', 'conversations'],
+  lessons: ['weekly lesson', 'weekly lessons'],
+  results: ['approved results', 'approved results'],
+  attendance: ['attendance list', 'attendance lists'],
+  trash: ['', ''],
+  versions: ['version', 'versions'],
+};
+
+type Named = { title?: string; name?: string; prompt?: string; className?: string; firstName?: string; lastName?: string; otherNames?: string };
+function label(items: TrashEntry['items']): string {
+  const kind = TELLING.find((k) => items[k]?.length);
+  if (!kind) return 'Deleted';
+  const list = items[kind]!;
+  const x = list[0] as Named;
+  const name = kind === 'students' ? fullName({ firstName: x.firstName ?? '', lastName: x.lastName ?? '', otherNames: x.otherNames ?? '' }) : (x.title ?? x.name ?? x.className ?? x.prompt ?? '').replace(/\s+/g, ' ').slice(0, 90);
+  if (list.length > 1) return `${list.length} ${KIND_NAME[kind][1]}${name ? `: ${name}…` : ''}`;
+  return name || KIND_NAME[kind][0];
+}
+
+/** Put what this change deleted into the recycle bin. */
+export function keepDeleted(prev: Workspace, next: Workspace, t: string): Workspace {
+  const items: TrashEntry['items'] = {};
+  for (const key of COLLECTIONS) {
+    if (NOT_KEPT.has(key) || prev[key] === next[key]) continue;
+    const ids = new Set((next[key] as { id: string }[]).map((x) => x.id));
+    const gone = (prev[key] as { id: string }[]).filter((x) => !ids.has(x.id));
+    if (gone.length) items[key] = gone;
+  }
+  if (!Object.keys(items).length) return next;
+  return { ...next, trash: [...next.trash, { id: uid('tr-'), label: label(items), items, createdAt: t }] };
+}
+
+/** Everything of one deletion that is not there again already. Older entries are checked like a backup. */
+export function restoreTrash(ws: Workspace, id: string): Workspace {
+  const entry = ws.trash.find((x) => x.id === id);
+  if (!entry) return ws;
+  const checked = normalizeWorkspace({ ...entry.items, settings: ws.settings });
+  const out = { ...ws, trash: ws.trash.filter((x) => x !== entry) } as Workspace;
+  for (const key of COLLECTIONS) {
+    if (NOT_KEPT.has(key) || !entry.items[key]?.length) continue;
+    const wanted = new Set(entry.items[key]!.map((x) => x.id));
+    const there = new Set((ws[key] as { id: string }[]).map((x) => x.id));
+    const back = (checked[key] as { id: string }[]).filter((x) => wanted.has(x.id) && !there.has(x.id));
+    (out as unknown as Record<string, unknown>)[key] = [...(ws[key] as { id: string }[]), ...back];
+  }
+  return out;
+}
+
+/** Keep the text of notes this change replaced. */
+export function keepVersions(prev: Workspace, next: Workspace, t: string): Workspace {
+  if (prev.notes === next.notes) return next;
+  const before = new Map(prev.notes.map((n) => [n.id, n]));
+  const added: NoteVersion[] = [];
+  for (const n of next.notes) {
+    const was = before.get(n.id);
+    if (!was || was === n || was.markdown === n.markdown || !was.markdown.trim()) continue;
+    const last = next.versions.filter((v) => v.noteId === n.id).reduce((m, v) => (v.createdAt > m ? v.createdAt : m), '');
+    // Typing makes one version now and then; a text from AI always leaves the one before it.
+    const byAi = n.written !== was.written;
+    if (!byAi && last && Date.parse(t) - Date.parse(last) < PAUSE) continue;
+    added.push({ id: uid('v-'), noteId: n.id, title: was.title, markdown: was.markdown, createdAt: t });
+  }
+  if (!added.length) return next;
+  const touched = new Set(added.map((v) => v.noteId));
+  const kept = [...next.versions, ...added];
+  const drop = new Set<string>();
+  for (const id of touched) kept.filter((v) => v.noteId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(VERSIONS).forEach((v) => drop.add(v.id));
+  return { ...next, versions: kept.filter((v) => !drop.has(v.id)) };
+}
+
+/** Versions of notes that are gone for good. */
+export function dropOrphanVersions(ws: Workspace): Workspace {
+  if (!ws.versions.length) return ws;
+  const alive = new Set([...ws.notes, ...ws.trash.flatMap((x) => x.items.notes ?? [])].map((n) => n.id));
+  const versions = ws.versions.filter((v) => alive.has(v.noteId));
+  return versions.length === ws.versions.length ? ws : { ...ws, versions };
+}

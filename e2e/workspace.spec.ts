@@ -67,9 +67,9 @@ test('marks sheet: arrow keys, Enter, Escape, Excel paste, undo and redo', async
 
   // Missing marks are listed (one of the twelve students has left) before anything leaves the app.
   await page.getByRole('button', { name: 'Export Excel' }).click();
-  await expect(page.getByRole('dialog', { name: 'Check the marks before exporting' })).toContainText('Missing marks (11 students)');
+  await expect(page.getByRole('dialog', { name: 'Check the marks first' })).toContainText('Missing marks (11 students)');
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export anyway' }).click();
+  await page.getByRole('button', { name: 'Continue anyway' }).click();
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
 
   await page.waitForTimeout(600);

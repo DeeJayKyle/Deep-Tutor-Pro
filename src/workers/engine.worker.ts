@@ -65,7 +65,7 @@ async function open(waitMs: number, profile: string, report: Report): Promise<Op
     // Room for this database and its journal, next to those of other accounts.
     await pool.reserveMinimumCapacity(pool.getFileCount() + 4);
     db = new pool.OpfsSAHPoolDb(fileOf(profile));
-    db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA synchronous = FULL; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;');
+    db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA synchronous = FULL; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY; PRAGMA secure_delete = ON;');
     prepareDatabase(db);
     const migrated = await migrate(database(), profile, report);
     return { status: 'ready', storage: 'opfs', migrated, sqlite };
@@ -110,11 +110,11 @@ async function migrate(target: Database, profile: string, report: Report): Promi
 let hostCalls = 0;
 const waiting = new Map<number, { resolve: (t: string) => void; reject: (e: Error) => void }>();
 /** Read an image with the device's own OCR or with AI, which only the page can reach. */
-const hostOcr = (by: OcrBy) => (image: Blob): Promise<string> =>
+const hostOcr = (by: OcrBy) => (image: Blob, said?: string): Promise<string> =>
   new Promise((resolve, reject) => {
     const hostId = ++hostCalls;
     waiting.set(hostId, { resolve, reject });
-    scope.postMessage({ hostId, ocr: image, by } satisfies EngineReply);
+    scope.postMessage({ hostId, ocr: image, by, said } satisfies EngineReply);
   });
 
 const handlers: Handlers = {
@@ -134,6 +134,7 @@ const handlers: Handlers = {
     return null;
   },
   load: () => loadStored(database()) ?? null,
+  compact: () => (database().exec('VACUUM'), null),
   save: ({ delta }) => (saveDelta(database(), delta), null),
   kvGet: ({ key }) => kvGet(database(), key),
   kvSet: ({ key, value }) => (kvSet(database(), key, value), null),

@@ -5,7 +5,7 @@ import type { CancelRequest, EngineMethod, EngineMethods, EngineProgress, Engine
 // a 300-page scan never holds up saving or searching.
 
 type ProgressListener = (p: EngineProgress) => void;
-type OcrHandler = (image: Blob, by: OcrBy) => Promise<string>;
+type OcrHandler = (image: Blob, by: OcrBy, said?: string) => Promise<string>;
 type Lane = 'data' | 'tasks';
 
 interface TaskOptions {
@@ -45,7 +45,7 @@ class Engine {
       const handler = [...this.pending.values()].find((p) => p.ocr)?.ocr;
       const answer = (reply: HostReply) => this.worker.postMessage(reply);
       if (!handler) return answer({ hostId: msg.hostId, error: 'Device OCR is not available.' });
-      handler(msg.ocr, msg.by).then(
+      handler(msg.ocr, msg.by, msg.said).then(
         (text) => answer({ hostId: msg.hostId, text }),
         (err: Error) => answer({ hostId: msg.hostId, error: err.message || String(err) }),
       );

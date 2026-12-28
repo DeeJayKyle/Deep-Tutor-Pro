@@ -376,6 +376,22 @@ jobs:
           lines = ''.join(f'    <uses-permission android:name="{p}" />\n' for p in wanted if p not in xml)
           if lines:
               xml = xml.replace('</manifest>', lines + '</manifest>', 1)
+          # Students and marks stay on the device: no copy to the owner's Google
+          # account, and none to a new phone (the tutor's own backup file does that).
+          xml, n = re.subn(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', xml, count=1)
+          if n == 0:
+              xml, n = re.subn(r'<application\b', '<application android:allowBackup="false"', xml, count=1)
+          assert n == 1, 'allowBackup could not be set'
+          xml = re.sub(r'\s+android:(fullBackupContent|dataExtractionRules)="[^"]*"', '', xml)
+          xml = xml.replace('<application', '<application\n        android:fullBackupContent="false"\n        android:dataExtractionRules="@xml/data_extraction_rules"', 1)
+          domains = ('root', 'file', 'database', 'sharedpref', 'external')
+          rules = ''.join(f'        <exclude domain="{d}" path="." />\n' for d in domains)
+          res = Path('app/src/main/res/xml')
+          res.mkdir(parents=True, exist_ok=True)
+          (res / 'data_extraction_rules.xml').write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n'
+              f'    <cloud-backup>\n{rules}    </cloud-backup>\n    <device-transfer>\n{rules}    </device-transfer>\n'
+              '</data-extraction-rules>\n')
           manifest.write_text(xml)
           for p in wanted:
               assert p in xml, p

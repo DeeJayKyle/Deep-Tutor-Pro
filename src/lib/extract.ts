@@ -22,7 +22,7 @@ export const ACCEPT =
   '.pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.rtf,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff,image/*,application/pdf';
 
 /** Reads text in an image with the device's own OCR (Android ML Kit, Windows OCR). */
-export type ImageReader = (image: Blob) => Promise<string>;
+export type ImageReader = (image: Blob, said?: string) => Promise<string>;
 interface Environment {
   baseUrl: string;
   nativeOcr?: ImageReader;
@@ -151,10 +151,10 @@ function createOcrEngine(onProgress?: (p: number) => void): OcrEngine {
         // A drawn page with nothing on it is a very small picture.
         if (!own?.text && !(image instanceof Blob) && picture.size < BLANK) return { text: '' };
         try {
-          const text = (await expert.read(picture)).trim();
+          const text = (await expert.read(picture, own?.text)).trim();
           if (text) return { text, byAi: true, score: /\[illegible\]|\(\?\)/i.test(text) ? 0 : 1 };
         } catch {
-          expert = undefined; // no key, no connection or no requests left: the device goes on alone
+          expert = undefined; // no key, no connection, no requests left, or it names students: the device goes on alone
         }
       }
       if (own) return own;

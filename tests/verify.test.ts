@@ -68,7 +68,7 @@ describe('grading set-up and audit', () => {
     const all = (s: string, v: number) => DEFAULT_COMPONENTS.map((c) => mark(s, c.id, v));
     const audit = auditMarks({
       students: [{ id: 's1', status: 'Active' }, { id: 's2', status: 'Active' }, { id: 's3', status: 'Discontinued' }],
-      units: [{ id: 'u' }], marks: [...all('s1', 49), mark('s2', DEFAULT_COMPONENTS[0].id, 40)], components: DEFAULT_COMPONENTS, bands: DEFAULT_BANDS, passMark: 50,
+      units: [{ id: 'u' }], marks: [...all('s1', 49), mark('s2', DEFAULT_COMPONENTS[0].id, 40)], scheme: () => ({ components: DEFAULT_COMPONENTS, bands: DEFAULT_BANDS, passMark: 50 }),
     });
     expect(audit.missing).toEqual([{ studentId: 's2', unitId: 'u', components: DEFAULT_COMPONENTS.slice(1).map((c) => c.name) }]);
     expect(audit.borderline).toEqual([{ studentId: 's1', unitId: 'u', total: 49, side: 'below' }]);

@@ -3,7 +3,8 @@ import { CheckCircle2, PencilLine, Sparkles } from 'lucide-react';
 import type { Reference, Student } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
-import { meanOf, unitResult } from '../lib/grading';
+import { meanOf } from '../lib/grading';
+import { resultOf } from '../lib/results';
 import { tagIds } from '../lib/schemas';
 import { fullName } from '../lib/workspace';
 import { CATEGORY_LABEL } from '../state/library';
@@ -117,9 +118,8 @@ export function SourceTag({ tag, citations, claim }: { tag: string; citations?: 
 
 function StudentPreview({ student: s }: { student: Student }) {
   const ws = store.get();
-  const { components, bands, passMark } = ws.settings;
   const mine = ws.marks.filter((m) => m.studentId === s.id);
-  const finals = [...new Set(mine.map((m) => m.unitId))].map((u) => unitResult(mine, s.id, u, components, bands, passMark)).filter((r) => r.weighted !== null);
+  const finals = [...new Set(mine.map((m) => m.unitId))].flatMap((id) => ws.units.find((u) => u.id === id) ?? []).map((u) => resultOf(ws, s.id, u)).filter((r) => r.weighted !== null);
   const failed = finals.filter((r) => r.passed === false).length;
   return (
     <>

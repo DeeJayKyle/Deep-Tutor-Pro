@@ -2,13 +2,14 @@ import type { Database, SqlValue } from '@sqlite.org/sqlite-wasm';
 import type { Collection, MarkEntry, Reference } from '../model';
 import { COLLECTIONS } from '../model';
 import { fromScaled, toScaled } from '../grading';
+import { isSealed } from '../vault';
 import { chunkText, ftsTerms } from './text';
 import type { QueuedJob, QueuedJobStatus, SearchHit, WorkspaceDelta } from './protocol';
 
 // The SQL behind the app's storage. Works on any open SQLite database, so the
 // same code runs in the browser engine and in the tests.
 
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 const DDL = `
 CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -17,7 +18,7 @@ CREATE TABLE item_order (collection TEXT PRIMARY KEY, ids TEXT NOT NULL) WITHOUT
 CREATE TABLE marks (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, unit_id TEXT NOT NULL, component_id TEXT NOT NULL,
   score_x100 INTEGER CHECK (score_x100 IS NULL OR typeof(score_x100) = 'integer'),
-  paper_id TEXT, remark TEXT NOT NULL, updated_at TEXT NOT NULL, edits TEXT
+  paper_id TEXT, remark TEXT NOT NULL, updated_at TEXT NOT NULL, edits TEXT, more TEXT
 ) WITHOUT ROWID;
 CREATE INDEX marks_by_unit ON marks (unit_id, student_id);
 CREATE TABLE ref_index (ref_id TEXT PRIMARY KEY, signature TEXT NOT NULL) WITHOUT ROWID;
@@ -39,7 +40,9 @@ export function prepareDatabase(db: Database): void {
   if (version > DB_VERSION) throw new Error('This data was saved by a newer version of Deep Tutor Pro. Update the app to open it.');
   if (version === DB_VERSION) return;
   db.transaction(() => {
-    db.exec(DDL);
+    if (!version) db.exec(DDL);
+    // 2: resits, absence, year and history of a mark.
+    else if (version < 2) db.exec('ALTER TABLE marks ADD COLUMN more TEXT');
     db.exec(`PRAGMA user_version = ${DB_VERSION}`);
   });
 }
@@ -93,6 +96,11 @@ function unindexReference(db: Database, id: string): void {
   run(db, 'DELETE FROM ref_index WHERE ref_id = ?', [id]);
 }
 
+/** The rarer fields of a mark. */
+function more({ special, attempt, year, history }: MarkEntry): string | null {
+  return special || attempt || year || history ? JSON.stringify({ special, attempt, year, history }) : null;
+}
+
 /** Save changes as one unit: either everything is stored or nothing is. */
 export function saveDelta(db: Database, delta: WorkspaceDelta): void {
   db.savepoint(() => {
@@ -105,12 +113,17 @@ export function saveDelta(db: Database, delta: WorkspaceDelta): void {
       const gone = delta.removes[key] ?? [];
       const items = delta.upserts[key] ?? [];
       if (key === 'marks') {
-        each(db, 'DELETE FROM marks WHERE id = ?', gone, (id) => [id]);
+        // Encrypted marks cannot be told apart in columns: they are kept as records.
+        const [sealed, open] = [items.filter(isSealed), items.filter((m) => !isSealed(m))];
+        const both = [...gone, ...items.map((m) => m.id)];
+        each(db, 'DELETE FROM marks WHERE id = ?', both, (id) => [id]);
+        each(db, 'DELETE FROM records WHERE collection = ? AND id = ?', both, (id) => [key, id]);
+        each(db, 'INSERT OR REPLACE INTO records (collection, id, json) VALUES (?, ?, ?)', sealed, (x) => [key, x.id, JSON.stringify(x)]);
         each(
           db,
-          `INSERT OR REPLACE INTO marks (id, student_id, unit_id, component_id, score_x100, paper_id, remark, updated_at, edits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          items as MarkEntry[],
-          (m) => [m.id, m.studentId, m.unitId, m.componentId, m.score === null ? null : toScaled(m.score), m.paperId ?? null, m.remark, m.updatedAt, m.edits ? JSON.stringify(m.edits) : null],
+          `INSERT OR REPLACE INTO marks (id, student_id, unit_id, component_id, score_x100, paper_id, remark, updated_at, edits, more) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          open as MarkEntry[],
+          (m) => [m.id, m.studentId, m.unitId, m.componentId, m.score === null ? null : toScaled(m.score), m.paperId ?? null, m.remark, m.updatedAt, m.edits ? JSON.stringify(m.edits) : null, more(m)],
         );
       } else {
         each(db, 'DELETE FROM records WHERE collection = ? AND id = ?', gone, (id) => [key, id]);
@@ -148,6 +161,7 @@ export function loadStored(db: Database): Record<string, unknown> | undefined {
       ...(m.paper_id === null ? {} : { paperId: String(m.paper_id) }),
       remark: String(m.remark),
       updatedAt: String(m.updated_at),
+      ...(typeof m.more === 'string' ? (JSON.parse(m.more) as Partial<MarkEntry>) : {}),
       ...(m.edits === null ? {} : { edits: JSON.parse(String(m.edits)) }),
     };
     items.get('marks')!.set(entry.id, entry);

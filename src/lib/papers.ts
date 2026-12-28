@@ -169,13 +169,13 @@ export function blankQuestion(type: QuestionType = 'short'): Question {
 }
 
 export function toBank(q: Question, unitId: string, source: BankQuestion['source'], topicId?: string): BankQuestion {
-  return { ...q, id: uid('bq-'), unitId, topicId, source, createdAt: new Date().toISOString() };
+  return { ...q, id: uid('bq-'), unitId, topicId, source, status: source === 'manual' ? 'final' : 'draft', createdAt: new Date().toISOString() };
 }
 
 /** Pick questions from the bank for a section, preferring the chosen topics and unused items. */
 /** A bank question as a paper question: only the question itself, not where the bank keeps it. */
 export function fromBank(b: BankQuestion): Question {
-  const { unitId: _u, topicId: _t, source: _s, createdAt: _c, updatedAt: _d, edits: _e, ...q } = b;
+  const { unitId: _u, topicId: _t, source: _s, status: _st, usedAt: _us, createdAt: _c, updatedAt: _d, edits: _e, ...q } = b;
   return q;
 }
 

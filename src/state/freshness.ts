@@ -1,5 +1,6 @@
 import type { Note, Reference, Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
+import { aiMayRead } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
 import { fingerprint, now } from '../lib/workspace';
 import { unitCtx, unitReferences } from './helpers';
@@ -22,7 +23,7 @@ const isAsWritten = (n: Note) => n.status === 'draft' && !!n.written && n.writte
 export function newReferences(ws: Workspace, note: Note, unit: Unit | undefined = unitOf(ws, note)): Reference[] {
   if (!unit) return [];
   const seen = new Set([...(note.weighed ?? []), ...note.sourceIds]);
-  return unitReferences(ws, unit).filter((r) => !seen.has(r.id) && !r.recordOnly && r.category !== 'curriculum' && r.category !== 'past_paper' && r.text.trim() && (note.weighed || r.addedAt > note.createdAt));
+  return unitReferences(ws, unit).filter((r) => !seen.has(r.id) && !r.recordOnly && r.category !== 'curriculum' && r.category !== 'past_paper' && r.text.trim() && aiMayRead(r) && (note.weighed || r.addedAt > note.createdAt));
 }
 
 /** Notes to update from the library, and notes to look up on the web, the longest unchecked first. */

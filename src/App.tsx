@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
 import { loadBackups } from './state/backups';
-import { useLocked, watchIdle } from './state/lock';
+import { afterLoad, useLocked, watchIdle } from './state/lock';
 import { loadSharing } from './state/sharing';
 import { LockScreen } from './ui/Lock';
 import { startCloud } from './state/cloudSync';
@@ -301,6 +301,7 @@ export function App() {
     (async () => {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
+        await afterLoad();
         await Promise.all([loadKey(), loadBackups(), loadSharing()]);
         if (cancelled) return;
         setReady(true);

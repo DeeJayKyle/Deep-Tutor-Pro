@@ -78,6 +78,7 @@ export interface Unit extends Tracked {
   hoursEstimated: boolean;
   referenceIds: ID[]; // library documents linked to this unit
   analysed: boolean; // detailed outline extracted
+  grading?: GradingScheme; // its own components, bands and pass mark; otherwise those of the settings
   outlineSuggested?: boolean; // topics proposed by AI, not in the curriculum; until the tutor has checked them
   createdAt: string;
   updatedAt: string;
@@ -139,6 +140,8 @@ export interface Reference extends Tracked {
   citation?: string; // the book named in a curriculum that this is
   recordOnly?: boolean; // only what is known about a book; its text is not here
   handSorted?: boolean; // the tutor chose its category or units: the app does not change them
+  aiOk?: boolean; // the tutor lets AI read it although it seems to name students (lib/private.ts)
+  original?: boolean; // the file itself is kept on this device (lib/originals.ts)
   keepCopy?: boolean; // the tutor wants this copy kept although the same text is there already
   addedAt: string;
   updatedAt?: string;
@@ -232,6 +235,9 @@ export interface BankQuestion extends Question, Tracked {
   unitId: ID;
   topicId?: ID;
   source: 'ai' | 'paper' | 'manual';
+  /** Only the tutor makes a question final; AI questions start as drafts. */
+  status: 'draft' | 'final';
+  usedAt?: string; // when it was last put into a paper
   createdAt: string;
   updatedAt?: string;
 }
@@ -279,15 +285,86 @@ export interface GradeBand {
   remark: string;
 }
 
+/** How the final mark of a unit is made. */
+export interface GradingScheme {
+  components: GradeComponent[];
+  bands: GradeBand[];
+  passMark: number;
+  /** A pass after a resit counts as the pass mark at most. */
+  capResits?: boolean;
+}
+
+/** Instead of a score: absent counts as 0, exempt is left out, withheld holds the result back. */
+export type SpecialMark = 'absent' | 'exempt' | 'withheld';
+export type CellValue = number | null | SpecialMark;
+
+/** An earlier value of a mark. */
+export interface MarkChange {
+  at: string;
+  from: CellValue;
+  to: CellValue;
+}
+
 export interface MarkEntry extends Tracked {
   id: ID;
   studentId: ID;
   unitId: ID;
   componentId: ID;
   score: number | null; // at most two decimals; stored and graded as score × 100
+  special?: SpecialMark; // then score is null
+  attempt?: number; // 2 = first resit; left out for the first sitting
+  year?: string; // academic year it was given in
+  history?: MarkChange[];
   paperId?: ID;
   remark: string;
   updatedAt: string;
+}
+
+/** Results of a class in a unit that the tutor approved: the marks are read-only and graded as they were then. */
+export interface ResultSheet extends Tracked {
+  id: ID;
+  classId: ID;
+  className: string;
+  unitId: ID;
+  academicYear: string;
+  status: 'approved' | 'published';
+  grading: GradingScheme;
+  attempt: number; // sittings up to this one are locked
+  studentIds: ID[];
+  approvedBy: string;
+  createdAt: string; // when it was approved
+  publishedAt?: string;
+  updatedAt?: string;
+}
+
+/** Who missed a lesson. */
+export interface Attendance extends Tracked {
+  id: ID;
+  unitId: ID;
+  classId: ID;
+  date: string; // "2026-08-17"
+  lessonId?: ID;
+  absent: ID[];
+  excused: ID[];
+  createdAt: string;
+  updatedAt?: string;
+}
+
+/** Deleted together, and kept for a while so that it can be put back. */
+export interface TrashEntry extends Tracked {
+  id: ID;
+  label: string;
+  items: Partial<Record<Collection, { id: string }[]>>;
+  createdAt: string;
+}
+
+/** An earlier text of a note. */
+export interface NoteVersion extends Tracked {
+  id: ID;
+  noteId: ID;
+  title: string;
+  markdown: string;
+  createdAt: string; // when it was replaced
 }
 
 /** One thing the assistant can do; checked again (state/assistant.ts) before it is done. */
@@ -307,7 +384,8 @@ export interface ChatMessage {
   id: ID;
   role: 'user' | 'assistant';
   content: string;
-  attachments: { kind: 'image' | 'document' | 'voice'; name: string }[];
+  /** `text` is what a document says, for follow-up questions; `image` a photo made small. */
+  attachments: { kind: 'image' | 'document' | 'voice'; name: string; text?: string; image?: string }[];
   model?: string;
   sources?: { title: string; url: string; provider?: string }[];
   error?: boolean;
@@ -320,6 +398,7 @@ export interface Chat extends Tracked {
   kind: 'solve' | 'tutor' | 'research';
   title: string;
   unitId?: ID;
+  mode?: 'solve' | 'tutor' | 'mark';
   messages: ChatMessage[];
   createdAt: string;
   updatedAt: string;
@@ -359,6 +438,9 @@ export interface Settings extends Tracked {
   components: GradeComponent[];
   bands: GradeBand[];
   passMark: number;
+  capResits: boolean;
+  holidays: string[]; // days without lessons, for the whole timetable
+  attendanceMin: number; // percent of lessons a student has to attend; 0 = not checked
   theme: 'dark' | 'light' | 'system';
   updatedAt?: string; // when settings last changed (used when combining devices)
 }
@@ -377,6 +459,10 @@ export interface Workspace {
   marks: MarkEntry[];
   chats: Chat[];
   lessons: Lesson[];
+  results: ResultSheet[];
+  attendance: Attendance[];
+  trash: TrashEntry[];
+  versions: NoteVersion[];
   settings: Settings;
   /** Deleted item ids → when, so a deletion is not undone when two devices are combined. */
   deleted: Record<ID, string>;
@@ -385,4 +471,4 @@ export interface Workspace {
 
 export type Collection = Exclude<keyof Workspace, 'schema' | 'settings' | 'updatedAt' | 'deleted'>;
 
-export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons'];
+export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'results', 'attendance', 'trash', 'versions'];

@@ -185,7 +185,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 
 const inputCls = 'w-full rounded-lg border border-line bg-panel2 px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25';
 
-export function Field({ label, hint, children, className }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactElement<{ id?: string }>; className?: string }) {
+export function Field({ label, hint, error, children, className }: { label: React.ReactNode; hint?: React.ReactNode; error?: string; children: React.ReactElement<{ id?: string }>; className?: string }) {
   const id = useId();
   return (
     <div className={className}>
@@ -193,6 +193,7 @@ export function Field({ label, hint, children, className }: { label: React.React
         {label}
       </label>
       {React.cloneElement(children, { id })}
+      {error && <div role="alert" className="mt-1 text-[11px] text-bad">{error}</div>}
       {hint && <div className="mt-1 text-[11px] text-muted">{hint}</div>}
     </div>
   );
@@ -215,13 +216,14 @@ export function Select({ className, children, ...p }: React.SelectHTMLAttributes
 }
 
 /** Text input that commits on blur / Enter (avoids saving on every keystroke). */
-export function EditableText({ value, onCommit, placeholder, className, multiline, ariaLabel, type = 'text', id }: { value: string; onCommit: (v: string) => void; placeholder?: string; className?: string; multiline?: boolean; ariaLabel?: string; type?: string; id?: string }) {
+/** `onCommit` may answer false, also later: then the old value comes back. */
+export function EditableText({ value, onCommit, placeholder, className, multiline, ariaLabel, type = 'text', id }: { value: string; onCommit: (v: string) => unknown; placeholder?: string; className?: string; multiline?: boolean; ariaLabel?: string; type?: string; id?: string }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => {
     setDraft(value);
   }, [value]);
   const commit = () => {
-    if (draft !== value) onCommit(draft);
+    if (draft !== value) void Promise.resolve(onCommit(draft)).then((ok) => ok === false && setDraft(value));
   };
   if (multiline)
     return <Textarea id={id} aria-label={ariaLabel} className={className} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />;
@@ -308,9 +310,9 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
 
 // ------------------------------------------------------------------ Toasts --
 
-type Toast = { id: number; tone: 'good' | 'bad' | 'info'; text: string };
+type Toast = { id: number; tone: 'good' | 'bad' | 'info'; text: string; action?: { label: string; run: () => void } };
 type Confirm = { text: string; detail?: string; danger?: boolean; ok: string; resolve: (v: boolean) => void };
-const UiCtx = createContext<{ toast: (text: string, tone?: Toast['tone']) => void; confirm: (text: string, opts?: { detail?: string; danger?: boolean; ok?: string }) => Promise<boolean> }>({
+const UiCtx = createContext<{ toast: (text: string, tone?: Toast['tone'], action?: Toast['action']) => void; confirm: (text: string, opts?: { detail?: string; danger?: boolean; ok?: string }) => Promise<boolean> }>({
   toast: () => undefined,
   confirm: async () => false,
 });
@@ -318,10 +320,11 @@ const UiCtx = createContext<{ toast: (text: string, tone?: Toast['tone']) => voi
 export function UiProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirmState, setConfirm] = useState<Confirm | null>(null);
-  const toast = useCallback((text: string, tone: Toast['tone'] = 'good') => {
+  const toast = useCallback((text: string, tone: Toast['tone'] = 'good', action?: Toast['action']) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-3), { id, tone, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'bad' ? 9000 : 4500);
+    setToasts((t) => [...t.slice(-3), { id, tone, text, action }]);
+    // A problem stays until it was read.
+    if (tone !== 'bad') setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 12_000 : 4500);
   }, []);
   const confirm = useCallback(
     (text: string, opts: { detail?: string; danger?: boolean; ok?: string } = {}) => new Promise<boolean>((resolve) => setConfirm({ text, detail: opts.detail, danger: opts.danger, ok: opts.ok ?? 'OK', resolve })),
@@ -338,7 +341,22 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div key={t.id} role={t.tone === 'bad' ? 'alert' : 'status'} className={cx('pointer-events-auto flex items-start gap-2 rounded-xl border bg-panel px-3 py-2.5 text-sm shadow-xl', t.tone === 'bad' ? 'border-bad/50' : t.tone === 'good' ? 'border-good/40' : 'border-line')}>
             {t.tone === 'bad' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-bad" /> : t.tone === 'good' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-good" /> : <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />}
-            <span>{t.text}</span>
+            <span className="min-w-0 flex-1 break-words">{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="shrink-0 font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => {
+                  t.action!.run();
+                  setToasts((all) => all.filter((x) => x.id !== t.id));
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
+            <button type="button" aria-label="Dismiss" className="-m-1 shrink-0 rounded p-1 text-muted hover:text-ink" onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))}>
+              <X className="h-4 w-4" />
+            </button>
           </div>
         ))}
       </div>

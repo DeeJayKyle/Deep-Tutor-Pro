@@ -1,4 +1,4 @@
-import type { GradeBand, GradeComponent, MarkEntry, Student, Unit } from './model';
+import type { CellValue, GradeBand, GradeComponent, GradingScheme, MarkEntry, SpecialMark, Student, Unit } from './model';
 
 // Deterministic grading. Every score, weight, maximum and grade boundary is
 // converted to a whole number of hundredths before any arithmetic, and sums of
@@ -16,9 +16,15 @@ export const fromScaled = (n: number): number => n / SCALE;
 const divRound = (num: bigint, den: bigint): number => Number((num * 2n + den) / (den * 2n));
 
 export interface UnitResult {
-  scores: Record<string, number | null>; // componentId → raw score
-  weighted: number | null; // final percentage, null when nothing entered
-  complete: boolean; // every component has a score
+  scores: Record<string, CellValue>; // componentId → what counts: the latest sitting
+  /** Final percentage; null until every component that counts is marked. */
+  weighted: number | null;
+  complete: boolean; // there is a final percentage
+  state: 'none' | 'progress' | 'withheld' | 'exempt' | 'final';
+  /** Points of the final mark earned until now, and how many could be ("36 of 40"). */
+  soFar: { earned: number; of: number } | null;
+  resit: boolean; // a later sitting counts
+  capped: boolean; // held at the pass mark because of a resit
   grade: string;
   points: number;
   remark: string;
@@ -59,32 +65,70 @@ export function gradeFor(percent: number | null, bands: GradeBand[]): GradeBand 
   return sorted.find((b) => p >= toScaled(b.min)) ?? sorted[sorted.length - 1] ?? null;
 }
 
-export function scoresFor(marks: MarkEntry[], studentId: string, unitId: string): Record<string, number | null> {
-  const out: Record<string, number | null> = {};
-  for (const m of marks) if (m.studentId === studentId && m.unitId === unitId) out[m.componentId] = m.score;
+const cells = new WeakMap<MarkEntry[], Map<string, MarkEntry[]>>();
+/** The marks of a student in a unit, without reading every mark there is. */
+export function marksOf(marks: MarkEntry[], studentId: string, unitId: string): MarkEntry[] {
+  let index = cells.get(marks);
+  if (!index) {
+    index = new Map();
+    for (const m of marks) {
+      const key = `${m.studentId}|${m.unitId}`;
+      const list = index.get(key);
+      if (list) list.push(m);
+      else index.set(key, [m]);
+    }
+    cells.set(marks, index);
+  }
+  return index.get(`${studentId}|${unitId}`) ?? [];
+}
+
+export const cellOf = (m: Pick<MarkEntry, 'score' | 'special'>): CellValue => m.special ?? m.score;
+export const latestAttempt = (marks: MarkEntry[], studentId: string, unitId: string): number => Math.max(1, ...marksOf(marks, studentId, unitId).filter((m) => cellOf(m) !== null).map((m) => m.attempt ?? 1));
+
+/** What was entered for one sitting. */
+export function scoresFor(marks: MarkEntry[], studentId: string, unitId: string, attempt = 1): Record<string, CellValue> {
+  const out: Record<string, CellValue> = {};
+  for (const m of marksOf(marks, studentId, unitId)) if ((m.attempt ?? 1) === attempt) out[m.componentId] = cellOf(m);
   return out;
 }
 
-export function unitResult(
-  marks: MarkEntry[],
-  studentId: string,
-  unitId: string,
-  components: GradeComponent[],
-  bands: GradeBand[],
-  passMark: number,
-): UnitResult {
-  const scores = scoresFor(marks, studentId, unitId);
-  const { total, complete } = weightedTotal(components, scores);
-  const band = gradeFor(total, bands);
-  return {
-    scores,
-    weighted: total,
-    complete,
-    grade: band?.grade ?? '',
-    points: band?.points ?? 0,
-    remark: band?.remark ?? '',
-    passed: total === null ? null : toScaled(total) >= toScaled(passMark),
+/** The result in a unit. A component that was sat again counts with its latest sitting. */
+export function unitResult(marks: MarkEntry[], studentId: string, unitId: string, scheme: GradingScheme): UnitResult {
+  const { components, bands, passMark } = scheme;
+  const scores: Record<string, CellValue> = {};
+  const from: Record<string, number> = {};
+  for (const m of marksOf(marks, studentId, unitId)) {
+    const attempt = m.attempt ?? 1;
+    if (from[m.componentId] !== undefined && (cellOf(m) === null || attempt <= from[m.componentId])) continue;
+    scores[m.componentId] = cellOf(m);
+    if (cellOf(m) !== null) from[m.componentId] = attempt;
+  }
+  const resit = components.some((c) => (from[c.id] ?? 1) > 1);
+  const none = { scores, weighted: null, complete: false, soFar: null, resit, capped: false, grade: '', points: 0, remark: '', passed: null };
+  const has = components.filter((c) => (scores[c.id] ?? null) !== null);
+  if (!has.length) return { ...none, state: 'none' };
+  if (has.some((c) => scores[c.id] === 'withheld')) return { ...none, state: 'withheld' };
+  const counted = components.filter((c) => scores[c.id] !== 'exempt');
+  if (!counted.some((c) => c.weight > 0)) return { ...none, state: 'exempt' };
+  const value = (c: GradeComponent): number | null => {
+    const v = scores[c.id] ?? null;
+    return v === 'absent' ? 0 : typeof v === 'number' && Number.isFinite(v) ? v : null;
   };
+  const numbers = Object.fromEntries(counted.map((c) => [c.id, value(c)]));
+  const { total } = weightedTotal(counted, numbers);
+  const soFar = { earned: total ?? 0, of: fromScaled(share(counted.filter((c) => numbers[c.id] !== null), counted)) };
+  if (total === null || counted.some((c) => c.weight > 0 && numbers[c.id] === null)) return { ...none, soFar, state: 'progress' };
+  const capped = Boolean(scheme.capResits && resit && toScaled(total) > toScaled(passMark));
+  const weighted = capped ? passMark : total;
+  const band = gradeFor(weighted, bands);
+  return { ...none, soFar, state: 'final', weighted, complete: true, capped, grade: band?.grade ?? '', points: band?.points ?? 0, remark: band?.remark ?? '', passed: toScaled(weighted) >= toScaled(passMark) };
+}
+
+/** How much of the final mark these components make, in hundredths of a percent. */
+function share(part: GradeComponent[], whole: GradeComponent[]): number {
+  const sum = (list: GradeComponent[]) => list.reduce((s, c) => s + BigInt(Math.max(0, toScaled(c.weight))), 0n);
+  const all = sum(whole);
+  return all === 0n ? 0 : divRound(sum(part) * 1000n, all) * 10;
 }
 
 /** Competition ranking ("1, 2, 2, 4"): equal scores share a position. */
@@ -156,12 +200,30 @@ export function gpa(results: { unit: Unit; result: UnitResult }[]): number | nul
 export function parseScore(input: string, max: number): { ok: true; value: number | null } | { ok: false; error: string } {
   const text = input.trim();
   if (text === '') return { ok: true, value: null };
+  // Written as people write marks: 0x10 or 1e1 is a slip, not 16 or 10.
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(text)) return { ok: false, error: 'Enter a number' };
   const value = Number(text.replace(',', '.'));
-  if (!Number.isFinite(value)) return { ok: false, error: 'Enter a number' };
   if (value < 0) return { ok: false, error: 'Marks cannot be negative' };
   if (value > max) return { ok: false, error: `Maximum is ${max}` };
   return { ok: true, value: fromScaled(toScaled(value)) };
 }
+
+export const SPECIAL_LABEL: Record<SpecialMark, { short: string; label: string }> = {
+  absent: { short: 'ABS', label: 'Absent: counts as 0' },
+  exempt: { short: 'EX', label: 'Exempt: left out of the final mark' },
+  withheld: { short: 'WH', label: 'Withheld: no result is shown' },
+};
+const SPECIAL_WORDS: [RegExp, SpecialMark][] = [
+  [/^(abs?|absent)\.?$/i, 'absent'],
+  [/^(ex|exe|exempt(ed)?)\.?$/i, 'exempt'],
+  [/^(wh|withheld)\.?$/i, 'withheld'],
+];
+/** A cell of the marks sheet: a score, or ABS, EX or WH. */
+export function parseCell(input: string, max: number): { ok: true; value: CellValue } | { ok: false; error: string } {
+  const special = SPECIAL_WORDS.find(([re]) => re.test(input.trim()))?.[1];
+  return special ? { ok: true, value: special } : parseScore(input, max);
+}
+export const cellText = (v: CellValue | undefined): string => (v === null || v === undefined ? '' : typeof v === 'number' ? String(v) : SPECIAL_LABEL[v].short);
 
 // -------------------------------------------------------------- validation --
 
@@ -237,34 +299,34 @@ export interface MarksAudit {
 const EXEMPT = new Set<Student['status']>(['Deferred', 'Discontinued', 'Suspended']);
 
 /** Everything worth checking before marks leave the app: gaps, impossible scores, near-passes. */
-export function auditMarks(input: {
+export function auditMarks<U extends Pick<Unit, 'id'>>(input: {
   students: Pick<Student, 'id' | 'status'>[];
-  units: Pick<Unit, 'id'>[];
+  units: U[];
   marks: MarkEntry[];
-  components: GradeComponent[];
-  bands: GradeBand[];
-  passMark: number;
+  /** The scheme a student's result in a unit is graded with. */
+  scheme: (unit: U, studentId: string) => GradingScheme;
 }): MarksAudit {
-  const { students, units, marks, components, bands, passMark } = input;
-  const byCell = new Map(marks.map((m) => [`${m.studentId}|${m.unitId}|${m.componentId}`, m.score]));
-  const audit: MarksAudit = { missing: [], outOfRange: [], borderline: [], settings: [...validateComponents(components), ...validateBands(bands, passMark)], clean: true };
+  const { students, units, marks, scheme } = input;
+  const audit: MarksAudit = { missing: [], outOfRange: [], borderline: [], settings: [], clean: true };
+  const checked = new Set<GradingScheme | string>();
   for (const unit of units) {
     for (const s of students) {
-      const scores: Record<string, number | null> = {};
-      const missing: string[] = [];
-      const bad: string[] = [];
-      for (const c of components) {
-        const v = byCell.get(`${s.id}|${unit.id}|${c.id}`) ?? null;
-        scores[c.id] = v;
-        if (v === null) {
-          if (c.weight > 0) missing.push(c.name);
-        } else if (v < 0 || toScaled(v) > toScaled(c.maxScore)) bad.push(c.name);
+      const use = scheme(unit, s.id);
+      const same = JSON.stringify([use.components, use.bands, use.passMark]);
+      if (!checked.has(same)) {
+        checked.add(same);
+        for (const i of [...validateComponents(use.components), ...validateBands(use.bands, use.passMark)]) if (!audit.settings.some((x) => x.message === i.message)) audit.settings.push(i);
       }
+      const r = unitResult(marks, s.id, unit.id, use);
+      const missing = r.state === 'withheld' ? [] : use.components.filter((c) => c.weight > 0 && (r.scores[c.id] ?? null) === null).map((c) => c.name);
+      const bad = use.components.filter((c) => {
+        const v = r.scores[c.id];
+        return typeof v === 'number' && (v < 0 || toScaled(v) > toScaled(c.maxScore));
+      }).map((c) => c.name);
       if (missing.length && !EXEMPT.has(s.status)) audit.missing.push({ studentId: s.id, unitId: unit.id, components: missing });
       if (bad.length) audit.outOfRange.push({ studentId: s.id, unitId: unit.id, components: bad });
-      const { total, complete } = weightedTotal(components, scores);
-      const side = complete ? borderline(total, passMark) : null;
-      if (side && total !== null) audit.borderline.push({ studentId: s.id, unitId: unit.id, total, side });
+      const side = r.capped ? null : borderline(r.weighted, use.passMark);
+      if (side && r.weighted !== null) audit.borderline.push({ studentId: s.id, unitId: unit.id, total: r.weighted, side });
     }
   }
   audit.clean = !audit.missing.length && !audit.outOfRange.length && !audit.settings.some((i) => i.level === 'error');

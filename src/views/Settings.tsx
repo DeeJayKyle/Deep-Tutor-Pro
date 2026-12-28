@@ -1,17 +1,20 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Download, KeyRound, Plus, Trash2, Upload } from 'lucide-react';
-import type { GradeBand, GradeComponent, Workspace } from '../lib/model';
+import { Download, KeyRound, Upload } from 'lucide-react';
+import type { Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
 import { keySource, onKey, setOwnKey } from '../lib/ai/key';
 import { backupSaved, useLastBackup } from '../state/backups';
-import { formatDate } from '../state/helpers';
+import { formatDate, plural } from '../state/helpers';
 import { cloudSession } from '../lib/cloud';
 import { saveBlob } from '../lib/exporters';
 import { storageEstimate } from '../lib/db';
 import { mergeWorkspaces } from '../lib/merge';
-import { createBackup, readBackup } from '../lib/backup';
+import { createBackup, NEEDS_PASSWORD, readBackup } from '../lib/backup';
+import { schemeOfSettings } from '../lib/results';
+import { dropSafetyCopy, keepSafetyCopy, readSafetyCopy, safetyCopyDate } from '../state/safety';
+import { GradingEditor, useGradingChange } from '../ui/GradingEditor';
 import { runTask } from '../lib/engine/client';
-import { DEFAULT_BANDS, DEFAULT_COMPONENTS, normalizeWorkspace, uid } from '../lib/workspace';
+import { normalizeWorkspace } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
@@ -21,8 +24,7 @@ import { SHARED_DAILY } from '../state/steward';
 import { AccountSettings } from '../ui/Accounts';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
-import { fromScaled, toScaled, validateBands, validateComponents, type GradingIssue } from '../lib/grading';
-import { Badge, Button, Card, EditableText, Field, FileButton, Input, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
+import { Badge, Button, Card, EditableText, Field, FileButton, Input, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
 
 const TABS = [
   { id: 'ai', label: 'AI & notes' },
@@ -197,141 +199,17 @@ function Institution() {
   );
 }
 
-function Issues({ list }: { list: GradingIssue[] }) {
-  if (!list.length) return null;
-  return (
-    <ul className="mb-3 space-y-1 text-xs">
-      {list.map((i) => (
-        <li key={i.message} className={i.level === 'error' ? 'text-bad' : 'text-warn'}>
-          {i.message}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Grading() {
   const ws = useWorkspace();
-  const { components, bands, passMark } = ws.settings;
-  const total = fromScaled(components.reduce((s, c) => s + toScaled(c.weight), 0));
-  const setC = (i: number, c: Partial<GradeComponent>) => setSettings({ components: components.map((x, j) => (j === i ? { ...x, ...c } : x)) });
-  const setB = (i: number, b: Partial<GradeBand>) => setSettings({ bands: bands.map((x, j) => (j === i ? { ...x, ...b } : x)).sort((a, b2) => b2.min - a.min) });
-  const n = (v: string) => Math.max(0, Number(v) || 0);
+  const change = useGradingChange();
+  const own = ws.units.filter((u) => u.grading);
   return (
-    <div className="grid gap-5 xl:grid-cols-2">
-      <Card
-        title={
-          <>
-            Assessment components — weights total <span className={total === 100 ? 'text-good' : 'text-warn'}>{total}%</span>
-          </>
-        }
-        actions={
-          <>
-            <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSettings({ components: [...components, { id: uid('c-'), name: 'New component', kind: 'coursework', weight: 0, maxScore: 100 }] })}>
-              Add
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setSettings({ components: DEFAULT_COMPONENTS.map((c) => ({ ...c })) })}>
-              Reset
-            </Button>
-          </>
-        }
-      >
-        <Issues list={validateComponents(components)} />
-        <p className="mb-3 text-xs text-muted">Each component is entered out of its own maximum and counts for its weight in the final mark (e.g. two CATs 30%, assignment 10%, exam 60%). Removing a component hides its marks but keeps them.</p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-sm">
-            <thead className="text-left text-xs text-muted">
-              <tr>
-                <th className="p-1">Name</th>
-                <th className="p-1">Kind</th>
-                <th className="p-1">Out of</th>
-                <th className="p-1">Weight %</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {components.map((c, i) => (
-                <tr key={c.id} className="border-t border-line">
-                  <td className="p-1">
-                    <EditableText value={c.name} ariaLabel="Component name" onCommit={(v) => v.trim() && setC(i, { name: v.trim() })} />
-                  </td>
-                  <td className="p-1">
-                    <Select aria-label="Kind" value={c.kind} onChange={(e) => setC(i, { kind: e.target.value as GradeComponent['kind'] })}>
-                      <option value="coursework">Coursework / CAT</option>
-                      <option value="assignment">Assignment</option>
-                      <option value="practical">Practical</option>
-                      <option value="exam">Exam</option>
-                      <option value="other">Other</option>
-                    </Select>
-                  </td>
-                  <td className="w-24 p-1">
-                    <EditableText type="number" ariaLabel="Maximum score" value={String(c.maxScore)} onCommit={(v) => setC(i, { maxScore: Math.max(1, n(v)) })} />
-                  </td>
-                  <td className="w-24 p-1">
-                    <EditableText type="number" ariaLabel="Weight" value={String(c.weight)} onCommit={(v) => setC(i, { weight: n(v) })} />
-                  </td>
-                  <td className="p-1">
-                    <Button size="sm" variant="ghost" aria-label="Remove component" icon={<Trash2 className="h-3.5 w-3.5" />} disabled={components.length < 2} onClick={() => setSettings({ components: components.filter((_, j) => j !== i) })} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <Card
-        title="Grade bands"
-        actions={
-          <>
-            <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSettings({ bands: [...bands, { min: 0, grade: '?', points: 0, remark: '' }].sort((a, b) => b.min - a.min) })}>
-              Add
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setSettings({ bands: DEFAULT_BANDS.map((b) => ({ ...b })) })}>
-              Reset
-            </Button>
-          </>
-        }
-      >
-        <Issues list={validateBands(bands, passMark)} />
-        <div className="mb-3 max-w-[200px]">
-          <Field label="Pass mark (%)">
-            <EditableText type="number" value={String(passMark)} onCommit={(v) => setSettings({ passMark: Math.min(100, n(v)) })} />
-          </Field>
-        </div>
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted">
-            <tr>
-              <th className="p-1">From %</th>
-              <th className="p-1">Grade</th>
-              <th className="p-1">Points</th>
-              <th className="p-1">Remark</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {bands.map((b, i) => (
-              <tr key={`${b.grade}-${i}`} className="border-t border-line">
-                <td className="w-20 p-1">
-                  <EditableText type="number" ariaLabel="Lower bound" value={String(b.min)} onCommit={(v) => setB(i, { min: Math.min(100, n(v)) })} />
-                </td>
-                <td className="w-20 p-1">
-                  <EditableText ariaLabel="Grade" value={b.grade} onCommit={(v) => setB(i, { grade: v })} />
-                </td>
-                <td className="w-20 p-1">
-                  <EditableText type="number" ariaLabel="Grade points" value={String(b.points)} onCommit={(v) => setB(i, { points: Number(v) || 0 })} />
-                </td>
-                <td className="p-1">
-                  <EditableText ariaLabel="Remark" value={b.remark} onCommit={(v) => setB(i, { remark: v })} />
-                </td>
-                <td className="p-1">
-                  <Button size="sm" variant="ghost" aria-label="Remove band" icon={<Trash2 className="h-3.5 w-3.5" />} disabled={bands.length < 2} onClick={() => setSettings({ bands: bands.filter((_, j) => j !== i) })} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-    </div>
+    <>
+      <p className="mb-4 text-sm text-muted">
+        Used for every course unit that has no grading of its own{own.length ? ` (${plural(own.length, 'unit has', 'units have')} one)` : ''}. Give a unit its own under “Details” on its page. Approved results keep the grading they were approved with.
+      </p>
+      <GradingEditor scheme={schemeOfSettings(ws.settings)} onChange={(c) => change((w) => ({ ...w, settings: { ...w.settings, ...c } }))} />
+    </>
   );
 }
 
@@ -345,25 +223,54 @@ function Data() {
   }, [ws]);
 
   const last = useLastBackup();
+  const [incoming, setIncoming] = useState<Workspace | null>(null);
+  const [lockedFile, setLockedFile] = useState<File | null>(null);
+  const [password, setPassword] = useState('');
+  const [secret, setSecret] = useState('');
+  const [safety, setSafety] = useState('');
+  useEffect(() => void safetyCopyDate().then(setSafety), []);
   const { backupDays } = usePrefs();
   const backup = () =>
     run('backup', async () => {
       const workspace = store.get();
-      const blob = await runTask('backup', { workspace, version: APP_VERSION }, () => createBackup(workspace, APP_VERSION));
+      if (secret && secret.length < 8) throw new Error('Use a password of at least 8 characters.');
+      const blob = secret ? await createBackup(workspace, APP_VERSION, secret) : await runTask('backup', { workspace, version: APP_VERSION }, () => createBackup(workspace, APP_VERSION));
       const res = await saveBlob(blob, `deep-tutor-pro-backup-${new Date().toISOString().slice(0, 10)}.json`);
       if (res.saved) await backupSaved();
       if (res.saved) toast(`Backup saved as ${res.name}`);
     });
 
-  const restore = (file: File) =>
+  const open = (file: File, pass = '') =>
     run('restore', async () => {
-      const incoming = normalizeWorkspace(await runTask('readBackup', { file }, () => readBackup(file)));
-      const replace = await confirm('How should the backup be restored?', {
-        ok: 'Replace everything',
-        detail: `The backup holds ${incoming.units.length} units, ${incoming.notes.length} notes, ${incoming.papers.length} papers and ${incoming.students.length} students. “Replace everything” makes this device match the backup. Cancel to combine it with what is here instead (nothing is lost).${cloudSession() ? ' Your cloud copy is combined with the result either way, so work that is only there comes back.' : ''}`,
-      });
-      await replaceWorkspace(replace ? incoming : mergeWorkspaces(store.get(), incoming));
-      toast(replace ? 'Backup restored' : 'Backup combined with this device');
+      try {
+        const raw = pass ? await readBackup(file, pass) : await runTask('readBackup', { file }, () => readBackup(file));
+        setIncoming(normalizeWorkspace(raw));
+        setLockedFile(null);
+      } catch (err) {
+        if (!pass && (err as Error).message === NEEDS_PASSWORD) return setLockedFile(file);
+        throw err;
+      }
+    });
+  const restore = (how: 'combine' | 'replace') =>
+    run('restore', async () => {
+      const from = incoming!;
+      await keepSafetyCopy(store.get());
+      await replaceWorkspace(how === 'replace' ? from : mergeWorkspaces(store.get(), from));
+      setIncoming(null);
+      setSafety(await safetyCopyDate());
+      if (store.saveError()) throw new Error(store.saveError());
+      toast(how === 'replace' ? 'Backup restored' : 'Backup combined with this device');
+    });
+  const takeBack = () =>
+    run('restore', async () => {
+      if (!(await confirm('Go back to before the restore?', { danger: true, ok: 'Go back', detail: 'This device returns to exactly what it held then. Work done since is lost.' }))) return;
+      const kept = await readSafetyCopy();
+      if (!kept) return;
+      await replaceWorkspace(kept.workspace);
+      if (store.saveError()) throw new Error(store.saveError());
+      await dropSafetyCopy();
+      setSafety('');
+      toast('Everything is as it was before the restore');
     });
 
   const counts = [
@@ -385,10 +292,73 @@ function Data() {
           <Button icon={<Download className="h-4 w-4" />} busy={busy === 'backup'} onClick={() => void backup()}>
             Save backup
           </Button>
-          <FileButton accept=".json,application/json" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void restore(f[0])} disabled={busy === 'restore'}>
+          <FileButton accept=".json,application/json" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void open(f[0])} disabled={busy === 'restore'}>
             Restore from file
           </FileButton>
         </div>
+        <div className="mt-3">
+          <Field label="Password (optional)" hint="The file holds students and marks that anyone who gets it can read, unless it has a password. Without the password it cannot be opened, not even by us.">
+            <Input type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} />
+          </Field>
+        </div>
+        {safety && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-panel2 p-3 text-sm">
+            <span className="min-w-0 flex-1">A copy from before the restore on {formatDate(safety)} is kept.</span>
+            <Button size="sm" disabled={busy === 'restore'} onClick={() => void takeBack()}>
+              Undo the restore
+            </Button>
+          </div>
+        )}
+        {lockedFile && (
+          <Modal
+            open
+            onClose={() => setLockedFile(null)}
+            title="This backup has a password"
+            footer={
+              <>
+                <Button onClick={() => setLockedFile(null)}>Cancel</Button>
+                <Button variant="primary" disabled={!password} busy={busy === 'restore'} onClick={() => void open(lockedFile, password)}>
+                  Open
+                </Button>
+              </>
+            }
+          >
+            <Field label="Password">
+              <Input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+          </Modal>
+        )}
+        {incoming && (
+          <Modal
+            open
+            onClose={() => setIncoming(null)}
+            title="How should the backup be restored?"
+            footer={
+              <>
+                <Button onClick={() => setIncoming(null)}>Cancel</Button>
+                <Button variant="danger" disabled={busy === 'restore'} onClick={() => void restore('replace')}>
+                  Replace everything
+                </Button>
+                <Button variant="primary" busy={busy === 'restore'} onClick={() => void restore('combine')}>
+                  Combine
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-3 text-sm">
+              <p>
+                The backup holds {plural(incoming.units.length, 'unit')}, {plural(incoming.notes.length, 'note')}, {plural(incoming.papers.length, 'paper')}, {plural(incoming.students.length, 'student')} and {plural(incoming.marks.length, 'mark')}. This device has {plural(ws.units.length, 'unit')}, {plural(ws.notes.length, 'note')}, {plural(ws.papers.length, 'paper')}, {plural(ws.students.length, 'student')} and {plural(ws.marks.length, 'mark')}.
+              </p>
+              <p>
+                <strong>Combine</strong> adds what is missing here and keeps the newest version of everything else.
+              </p>
+              <p>
+                <strong>Replace everything</strong> makes this device match the backup.{cloudSession() ? ' Your cloud copy is combined with the result either way, so work that is only there comes back.' : ''}
+              </p>
+              <p className="text-muted">Either way, a copy of what is here now is kept, so you can undo it.</p>
+            </div>
+          </Modal>
+        )}
         <p className="mt-3 text-sm text-muted">{last?.at ? `Last backup on ${formatDate(last.at)}.` : 'No backup has been saved from this device yet.'}</p>
         <div className="mt-3">
           <Field label="Remind me to save a backup">
@@ -418,5 +388,3 @@ function Data() {
     </div>
   );
 }
-
-/** Accounts existed up to version 2.3; their cloud copy can still be fetched. */

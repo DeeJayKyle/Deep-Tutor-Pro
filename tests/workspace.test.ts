@@ -387,7 +387,7 @@ describe('migrateLegacy', () => {
         deeptutor_student_marks_v2: [{ studentId: 'std-1729000000001', courseUnitId: 'cu1', cat1Score: 14, cat2Score: 13, assignmentScore: 9, practicalScore: 18, finalExamScore: 34 }],
       }),
     )!;
-    const r = unitResult(ws.marks, 'std-1729000000001', 'cu1', ws.settings.components, ws.settings.bands, ws.settings.passMark);
+    const r = unitResult(ws.marks, 'std-1729000000001', 'cu1', ws.settings);
     expect(r.weighted).toBe(88); // 14 + 13 + 9 + 18 + 34, as 1.x computed it
     expect(r.grade).toBe('A');
     expect(r.complete).toBe(true);

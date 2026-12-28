@@ -167,7 +167,7 @@ export function PinCard() {
             });
           }}
         >
-          <p className="text-sm text-muted">Keeps others who use this device away from your students and marks. It locks the app, but does not encrypt its files: somebody skilled with full access to the computer could still read them.</p>
+          <p className="text-sm text-muted">Keeps others who use this device away from your students and marks. Students, marks and conversations are also encrypted on this device, and only the PIN or the recovery code opens them. Use 8 digits or more: a short PIN can be guessed by somebody skilled who copies the files.</p>
           <Field label="New PIN" hint="4 to 12 digits">
             <Input type="password" {...digits} value={pin} onChange={(e) => setPinText(e.target.value)} />
           </Field>

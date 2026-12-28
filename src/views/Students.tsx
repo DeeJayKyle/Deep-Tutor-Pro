@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, GraduationCap, Plus, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
 import { exportDocument, buildXlsx, readXlsxRows, saveBlob, fileName } from '../lib/exporters';
-import { gpa, parseScore, rank, stats, unitResult } from '../lib/grading';
+import { cellText, gpa, parseScore, rank, stats } from '../lib/grading';
+import { resultOf, resultText } from '../lib/results';
 import { parseCsv, parseRoster } from '../lib/roster';
 import { sortUnits } from '../lib/curriculum';
 import { classify, termLabel, termsOf } from '../lib/scope';
@@ -466,17 +467,18 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
   const [term, setTerm] = useState('');
   const chosen = terms.find((t) => t.key === term);
   const units = chosen?.units ?? all;
-  const { components, bands, passMark } = ws.settings;
   const { toast } = useUi();
   const { busy, run } = useAction();
   const openMenu = useContextMenu();
   const gate = useAuditGate();
   const rows = students.map((s) => {
-    const results = units.map((u) => ({ unit: u, result: unitResult(ws.marks, s.id, u.id, components, bands, passMark) }));
+    const results = units.map((u) => ({ unit: u, result: resultOf(ws, s.id, u) }));
     const finals = results.map((r) => r.result.weighted).filter((x): x is number => x !== null);
-    return { s, results, mean: finals.length ? Math.round((finals.reduce((a, b) => a + b, 0) / finals.length) * 10) / 10 : null, gpa: gpa(results), fails: results.filter((r) => r.result.passed === false).length };
+    // A position compares whole results only.
+    const open = results.some((r) => r.result.state === 'progress' || r.result.state === 'withheld');
+    return { s, results, open, mean: finals.length ? Math.round((finals.reduce((a, b) => a + b, 0) / finals.length) * 10) / 10 : null, gpa: gpa(results), fails: results.filter((r) => r.result.passed === false).length };
   });
-  const ranks = rank(rows.map((r) => ({ id: r.s.id, value: r.mean })));
+  const ranks = rank(rows.map((r) => ({ id: r.s.id, value: r.open ? null : r.mean })));
   const exportResults = () =>
     run('export', async () => {
       const blob = await buildXlsx([
@@ -491,8 +493,8 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
             { header: 'Position', key: 'pos' },
             { header: 'Failed units', key: 'fails' },
           ],
-          rows: rows.map((r) => ({ reg: r.s.regNo, name: fullName(r.s), ...Object.fromEntries(r.results.map((x) => [x.unit.id, x.result.weighted === null ? '' : `${x.result.weighted} (${x.result.grade})`])), mean: r.mean, gpa: r.gpa, pos: ranks[r.s.id], fails: r.fails })),
-          notes: [`${cls.name} — ${chosen ? `${chosen.title} — ` : ''}${cls.academicYear || ws.settings.academicYear}. Pass mark ${passMark}%. Weights: ${components.map((c) => `${c.name} ${c.weight}%`).join(', ')}.`],
+          rows: rows.map((r) => ({ reg: r.s.regNo, name: fullName(r.s), ...Object.fromEntries(r.results.map((x) => [x.unit.id, x.result.weighted === null ? (x.result.state === 'none' ? '' : resultText(x.result)) : `${x.result.weighted} (${x.result.grade})`])), mean: r.mean, gpa: r.gpa, pos: ranks[r.s.id], fails: r.fails })),
+          notes: [`${cls.name} — ${chosen ? `${chosen.title} — ` : ''}${cls.academicYear || ws.settings.academicYear}. `, 'Averages and GPA count finished units only. Students with unfinished units have no position.'],
         },
       ]);
       const res = await saveBlob(blob, fileName(`${cls.name}${chosen ? ` ${chosen.title}` : ''} results`, 'xlsx'));
@@ -500,7 +502,7 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
     });
   if (!units.length) return <Empty title={`No Year ${cls.year} course units`}>Results appear once the class has units and marks.</Empty>;
   return (
-    <Card title="Final marks per unit" actions={<><Select aria-label="Semester" className="w-auto py-1 text-xs" value={chosen ? term : ''} onChange={(e) => setTerm(e.target.value)}><option value="">Whole year</option>{terms.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</Select><Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units, marks: ws.marks, components, bands, passMark }, () => void exportResults())}>Export Excel</Button></>} padded={false}>
+    <Card title="Final marks per unit" actions={<><Select aria-label="Semester" className="w-auto py-1 text-xs" value={chosen ? term : ''} onChange={(e) => setTerm(e.target.value)}><option value="">Whole year</option>{terms.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</Select><Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units }, () => void exportResults())}>Export Excel</Button></>} padded={false}>
       {gate.dialog}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-sm">
@@ -527,7 +529,7 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
                 </td>
                 {r.results.map((x) => (
                   <td key={x.unit.id} className={cx('p-2', x.result.passed === false && 'text-bad')}>
-                    {x.result.weighted === null ? <span className="text-muted">—</span> : `${x.result.weighted} ${x.result.grade}`}
+                    {x.result.weighted === null ? <span className="text-xs text-muted">{resultText(x.result)}</span> : resultText(x.result)}
                   </td>
                 ))}
                 <td className="p-2 font-semibold">{r.mean ?? '—'}</td>
@@ -557,10 +559,10 @@ function StudentPage({ id }: { id: string }) {
     );
   const cls = ws.classes.find((c) => c.id === s.classId);
   const set = (c: Partial<Student>) => patch('students', s.id, c);
-  const { components, bands, passMark } = ws.settings;
+  const gate = useAuditGate();
   const markedUnitIds = new Set(ws.marks.filter((m) => m.studentId === s.id).map((m) => m.unitId));
   const unitsWithMarks = sortUnits(ws.units.filter((u) => markedUnitIds.has(u.id) || (cls && u.year === cls.year)));
-  const resultsOf = (units: Unit[]) => units.map((unit) => ({ unit, result: unitResult(ws.marks, s.id, unit.id, components, bands, passMark) }));
+  const resultsOf = (units: Unit[]) => units.map((unit) => ({ unit, result: resultOf(ws, s.id, unit) }));
   const byTerm = termsOf(ws, unitsWithMarks).map((t) => {
     const results = resultsOf(t.units);
     return { ...t, results, gpa: gpa(results) };
@@ -568,9 +570,14 @@ function StudentPage({ id }: { id: string }) {
   const byYear = classify(ws, unitsWithMarks).flatMap((p) => p.years.map((y) => ({ year: y.year, last: `${p.id}|${y.year}|${y.semesters[y.semesters.length - 1].semester}`, gpa: gpa(resultsOf(y.semesters.flatMap((x) => x.units))) })));
   const overall = gpa(resultsOf(unitsWithMarks));
 
+  const allResults = resultsOf(unitsWithMarks).filter((r) => r.result.state !== 'none');
+  const unfinished = allResults.filter((r) => r.result.state === 'progress' || r.result.state === 'withheld').length;
+  const unapproved = allResults.filter((r) => !r.result.approved).length;
   const transcript = () =>
     run('transcript', async () => {
       const lines = [
+        ...(unfinished ? [`> **Not complete.** ${plural(unfinished, 'unit')} still in progress or withheld. They have no grade and do not count in any GPA.`, ''] : []),
+        ...(unapproved && !unfinished ? ['> **Provisional.** Some results have not been approved yet.', ''] : []),
         '| | |',
         '|---|---|',
         `| Name | ${fullName(s)} |`,
@@ -580,13 +587,13 @@ function StudentPage({ id }: { id: string }) {
         '',
       ];
       for (const y of byTerm) {
-        lines.push(`## ${y.title}`, '', `| Code | Course unit | ${components.map((c) => c.name).join(' | ')} | Final % | Grade |`, `|${'---|'.repeat(components.length + 4)}`);
-        for (const { unit, result } of y.results) lines.push(`| ${unit.code} | ${unit.title} | ${components.map((c) => result.scores[c.id] ?? '—').join(' | ')} | ${result.weighted ?? '—'} | ${result.grade || '—'} |`);
+        lines.push(`## ${y.title}`, '', '| Code | Course unit | Marks | Final % | Grade |', '|---|---|---|---|---|');
+        for (const { unit, result } of y.results) lines.push(`| ${unit.code} | ${unit.title} | ${result.scheme.components.map((c) => `${c.name} ${cellText(result.scores[c.id]) || '—'}`).join(', ')} | ${result.weighted ?? resultText(result)} | ${result.grade || '—'}${result.resit ? ' (resit)' : ''} |`);
         const year = byYear.find((x) => x.last === y.key);
         lines.push('', `**${y.title} GPA:** ${y.gpa ?? '—'}`, '', ...(year ? [`**Year ${year.year} GPA:** ${year.gpa ?? '—'}`, ''] : []));
       }
       lines.push(`**Cumulative GPA:** ${overall ?? '—'}`);
-      const res = await exportDocument('pdf', lines.join('\n'), docMeta(ws, `Academic transcript — ${fullName(s)}`, cls?.name ?? '', 'final', false));
+      const res = await exportDocument('pdf', lines.join('\n'), docMeta(ws, `${unfinished || unapproved ? 'Provisional transcript' : 'Academic transcript'} — ${fullName(s)}`, cls?.name ?? '', unfinished || unapproved ? 'draft' : 'final', false));
       if (res.saved) toast(`Saved ${res.name}`);
     });
 
@@ -603,7 +610,7 @@ function StudentPage({ id }: { id: string }) {
       subtitle={`${s.regNo || 'No registration number'} · ${cls?.name ?? 'No class'} · ${s.status}`}
       actions={
         <>
-          <Button icon={<GraduationCap className="h-4 w-4" />} busy={busy === 'transcript'} onClick={() => void transcript()}>
+          <Button icon={<GraduationCap className="h-4 w-4" />} busy={busy === 'transcript'} onClick={() => gate.check({ students: [s], units: allResults.map((r) => r.unit) }, () => void transcript())}>
             Transcript (PDF)
           </Button>
           <Button
@@ -619,6 +626,7 @@ function StudentPage({ id }: { id: string }) {
         </>
       }
     >
+      {gate.dialog}
       <div className="grid gap-5 xl:grid-cols-2">
         <Card title="Biodata">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -685,11 +693,7 @@ function StudentPage({ id }: { id: string }) {
                       <thead className="text-left text-muted">
                         <tr>
                           <th className="p-1">Unit</th>
-                          {components.map((c) => (
-                            <th key={c.id} className="p-1">
-                              {c.name}
-                            </th>
-                          ))}
+                          <th className="p-1">Marks</th>
                           <th className="p-1">Final</th>
                           <th className="p-1">Grade</th>
                         </tr>
@@ -706,13 +710,9 @@ function StudentPage({ id }: { id: string }) {
                                 unit.code || unit.title
                               )}
                             </td>
-                            {components.map((c) => (
-                              <td key={c.id} className="p-1">
-                                {result.scores[c.id] ?? '—'}
-                              </td>
-                            ))}
-                            <td className={cx('p-1 font-semibold', result.passed === false && 'text-bad')}>{result.weighted ?? '—'}</td>
-                            <td className="p-1">{result.grade || '—'}</td>
+                            <td className="p-1 text-muted">{result.state === 'none' ? '—' : result.scheme.components.map((c) => `${c.name} ${cellText(result.scores[c.id]) || '—'}`).join(' · ')}</td>
+                            <td className={cx('p-1 font-semibold', result.passed === false && 'text-bad')}>{result.weighted ?? resultText(result)}</td>
+                            <td className="p-1">{result.grade || '—'}{result.resit ? ' (resit)' : ''}</td>
                           </tr>
                         ))}
                       </tbody>

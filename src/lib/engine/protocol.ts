@@ -73,6 +73,8 @@ export interface EngineMethods {
   dropProfile: { args: { profile: string }; result: null };
   close: { args: null; result: null };
   load: { args: null; result: unknown };
+  /** Rewrite the file, so that nothing deleted can be read from it. */
+  compact: { args: null; result: null };
   save: { args: { delta: WorkspaceDelta }; result: null };
   kvGet: { args: { key: string }; result: unknown };
   kvSet: { args: { key: string; value: unknown }; result: null };
@@ -109,4 +111,4 @@ export type EngineReply =
   | { id: number; ok: false; error: string }
   | { id: number; progress: EngineProgress }
   /** The engine asks the app to read an image: with the device's own OCR, or with AI. */
-  | { hostId: number; ocr: Blob; by: OcrBy };
+  | { hostId: number; ocr: Blob; by: OcrBy; /** What the device could read of it. */ said?: string };

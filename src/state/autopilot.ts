@@ -1,3 +1,4 @@
+import { aiMayRead, HELD_BACK } from '../lib/private';
 import { useSyncExternalStore } from 'react';
 import type { ExamFormat, QuestionType, Reference, ReferenceCategory } from '../lib/model';
 import { ai } from '../lib/ai/router';
@@ -257,6 +258,7 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
   };
   /** Removed by the tutor, or turned into something else, while the AI was working. */
   const gone = () => store.get().references.find((r) => r.id === refId)?.category !== ref.category;
+  if (!aiMayRead(ref)) return show({ stage: 'check', message: HELD_BACK, link: `/library/${refId}` });
   try {
     if (ref.category === 'past_paper') {
       say('Learning the format of this paper…');

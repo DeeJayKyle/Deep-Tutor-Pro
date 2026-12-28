@@ -1,11 +1,13 @@
 import type { Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText, TopicCtx, UnitCtx } from '../lib/ai/types';
 import { setGuidance, setLibrary } from '../lib/ai/router';
+import { aiMayRead, setStudents } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
 import { unitTotalHours } from '../lib/curriculum';
 import { store } from './store';
 
 setLibrary(() => store.get().references);
+setStudents(() => store.get().students);
 setGuidance(() => store.get().settings.guidance);
 
 export const unitCtx = (u: Unit): UnitCtx => ({ code: u.code, title: u.title, year: u.year, overview: u.overview.slice(0, 3000), total_hours: unitTotalHours(u) });
@@ -21,7 +23,7 @@ export function unitReferences(ws: Workspace, unit: Unit): Reference[] {
 
 /** Excerpts of the chosen references most relevant to a topic, numbered S1, S2… */
 export function sourcesFor(refs: Reference[], query: string, budget = 48_000): (SourceText & { refId: string })[] {
-  const usable = refs.filter((r) => r.text.trim() && !r.recordOnly);
+  const usable = refs.filter((r) => r.text.trim() && !r.recordOnly && aiMayRead(r));
   if (!usable.length) return [];
   const per = Math.max(4000, Math.floor(budget / usable.length));
   return usable.slice(0, 10).map((r, i) => ({ id: `S${i + 1}`, title: r.name, text: relevantExcerpt(r.text, query, per), refId: r.id }));

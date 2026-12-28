@@ -1,5 +1,5 @@
-import type { GradeComponent, MarkEntry } from './model';
-import { parseScore } from './grading';
+import type { CellValue, GradeComponent, MarkEntry } from './model';
+import { cellOf, parseCell } from './grading';
 import { now, uid } from './workspace';
 
 // Marks sheet editing: every change to the sheet is a list of cell changes, so
@@ -8,8 +8,8 @@ import { now, uid } from './workspace';
 export interface CellChange {
   studentId: string;
   componentId: string;
-  before: number | null;
-  after: number | null;
+  before: CellValue;
+  after: CellValue;
 }
 
 export const cellKey = (studentId: string, componentId: string) => `${studentId}|${componentId}`;
@@ -59,7 +59,9 @@ export function planPaste(
   at: { row: number; col: number },
   studentIds: string[],
   components: GradeComponent[],
-  current: (studentId: string, componentId: string) => number | null,
+  current: (studentId: string, componentId: string) => CellValue,
+  /** Cells of approved results: refused. */
+  locked: (studentId: string) => boolean = () => false,
 ): PastePlan {
   const plan: PastePlan = { changes: [], errors: {}, blank: 0, outside: 0 };
   block.forEach((cells, r) =>
@@ -69,8 +71,10 @@ export function planPaste(
       if (!text) plan.blank += 1;
       else if (!studentId || !comp) plan.outside += 1;
       else {
-        const parsed = parseScore(text.replace(/%$/, ''), comp.maxScore);
-        if (!parsed.ok) plan.errors[cellKey(studentId, comp.id)] = `${parsed.error} (pasted “${text.slice(0, 20)}”)`;
+        const parsed = parseCell(text.replace(/%$/, ''), comp.maxScore);
+        if (parsed.ok && locked(studentId)) {
+          if (current(studentId, comp.id) !== parsed.value) plan.errors[cellKey(studentId, comp.id)] = 'Approved: unlock the results first';
+        } else if (!parsed.ok) plan.errors[cellKey(studentId, comp.id)] = `${parsed.error} (pasted “${text.slice(0, 20)}”)`;
         else {
           const before = current(studentId, comp.id);
           if (before !== parsed.value) plan.changes.push({ studentId, componentId: comp.id, before, after: parsed.value });
@@ -81,22 +85,26 @@ export function planPaste(
   return plan;
 }
 
-/** Write cell changes into the marks of one unit. */
-export function applyCells(marks: MarkEntry[], unitId: string, changes: CellChange[], t = now()): MarkEntry[] {
+const HISTORY = 30;
+/** Write cell changes into the marks of one unit and sitting. Every change of a mark is noted in it. */
+export function applyCells(marks: MarkEntry[], unitId: string, changes: CellChange[], t = now(), { attempt = 1, year = '' }: { attempt?: number; year?: string } = {}): MarkEntry[] {
   const todo = new Map(changes.map((c) => [cellKey(c.studentId, c.componentId), c]));
+  const values = (v: CellValue) => (typeof v === 'string' ? { score: null, special: v } : { score: v, special: undefined });
   const out = marks.map((m) => {
-    if (m.unitId !== unitId) return m;
+    if (m.unitId !== unitId || (m.attempt ?? 1) !== attempt) return m;
     const c = todo.get(cellKey(m.studentId, m.componentId));
     if (!c) return m;
     todo.delete(cellKey(m.studentId, m.componentId));
-    return m.score === c.after ? m : { ...m, score: c.after, updatedAt: t };
+    const from = cellOf(m);
+    if (from === c.after) return m;
+    return { ...m, ...values(c.after), ...(year ? { year } : {}), history: [...(m.history ?? []), { at: t, from, to: c.after }].slice(-HISTORY), updatedAt: t };
   });
-  for (const c of todo.values()) if (c.after !== null) out.push({ id: uid('m-'), studentId: c.studentId, unitId, componentId: c.componentId, score: c.after, remark: '', updatedAt: t });
+  for (const c of todo.values()) if (c.after !== null) out.push({ id: uid('m-'), studentId: c.studentId, unitId, componentId: c.componentId, ...values(c.after), ...(attempt > 1 ? { attempt } : {}), ...(year ? { year } : {}), remark: '', updatedAt: t });
   return out;
 }
 
 /** The step that takes back a change. Cells changed since then (by a sync, say) are left alone. */
-export function invert(changes: CellChange[], current: (studentId: string, componentId: string) => number | null): CellChange[] {
+export function invert(changes: CellChange[], current: (studentId: string, componentId: string) => CellValue): CellChange[] {
   return changes.filter((c) => current(c.studentId, c.componentId) === c.after).map((c) => ({ ...c, before: c.after, after: c.before }));
 }
 

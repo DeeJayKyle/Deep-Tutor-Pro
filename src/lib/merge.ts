@@ -179,7 +179,7 @@ export function mergeWorkspaces(local: Workspace, remote: Workspace): Workspace 
   // Two devices can enter the same mark under different ids: one entry per cell.
   const marks = new Map<string, Workspace['marks'][number]>();
   for (const m of out.marks) {
-    const k = `${m.studentId}|${m.unitId}|${m.componentId}`;
+    const k = `${m.studentId}|${m.unitId}|${m.componentId}|${m.attempt ?? 1}`;
     const prev = marks.get(k);
     marks.set(k, prev ? mergeItem(prev, m) : m);
   }
@@ -215,7 +215,7 @@ export function collisions(local: Workspace, remote: Workspace, since: string): 
     walk('', a, b);
   };
   for (const key of COLLECTIONS) {
-    const cell = (x: Obj) => (key === 'marks' ? `${x.studentId}|${x.unitId}|${x.componentId}` : String(x.id));
+    const cell = (x: Obj) => (key === 'marks' ? `${x.studentId}|${x.unitId}|${x.componentId}|${x.attempt ?? 1}` : String(x.id));
     const theirs = new Map((remote[key] as unknown as Item[]).map((x) => [cell(x), x]));
     for (const item of local[key] as unknown as Item[]) {
       const other = theirs.get(cell(item));

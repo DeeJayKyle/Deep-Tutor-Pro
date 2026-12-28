@@ -1,3 +1,4 @@
+import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
@@ -162,6 +163,9 @@ function Builder() {
   // Analysing a reference exam's format (from ?formatFrom=<library id> or an upload).
   const analyseFormat = (text: string, name: string, refId: string) =>
     run('format', async () => {
+      const ref = ws.references.find((r) => r.id === refId);
+      if (ref) assertAiMayRead(ref);
+      else if (namesStudents(text, name)) throw new Error(HELD_BACK);
       const res = await ai.examFormat(text);
       const f = toExamFormat(res, name, refId);
       upsert('formats', f);

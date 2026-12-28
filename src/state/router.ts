@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 // Hash routes (#/units/abc?tab=notes) work identically on the web, in the
 // Windows app (app:// pages) and in the Android app, and every screen has a
@@ -17,15 +17,18 @@ export function parseHash(hash: string): Route {
   return { path, parts: path.split('/').filter(Boolean).map(decodeURIComponent), query: new URLSearchParams(q) };
 }
 
-export function useRoute(): Route {
-  const [route, setRoute] = useState(() => parseHash(window.location.hash));
-  useEffect(() => {
-    const on = () => setRoute(parseHash(window.location.hash));
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
-  }, []);
-  return route;
-}
+let current = { hash: '', route: parseHash('') };
+/** One reading of the address for the whole app, so that no screen shows an older one. */
+const read = (): Route => {
+  const { hash } = window.location;
+  if (hash !== current.hash) current = { hash, route: parseHash(hash) };
+  return current.route;
+};
+const watch = (l: () => void) => {
+  window.addEventListener('hashchange', l);
+  return () => window.removeEventListener('hashchange', l);
+};
+export const useRoute = (): Route => useSyncExternalStore(watch, read, read);
 
 export function href(path: string, query?: Record<string, string | undefined>): string {
   const q = query ? new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined) as [string, string][]).toString() : '';

@@ -218,6 +218,16 @@ test('students: biodata, marks with weighted grades, persistence after reload', 
   await expect(page.locator('main h1')).toHaveText('New course unit');
   await page.goto('/#/students');
   await page.getByRole('link', { name: 'Marks', exact: true }).first().click();
+  // Phones start with one student at a time.
+  const wholeSheet = async () => {
+    if ((page.viewportSize()?.width ?? 999) < 640) await page.getByRole('button', { name: 'Show the whole sheet' }).click();
+  };
+  if ((page.viewportSize()?.width ?? 999) < 640) {
+    await page.getByLabel('CAT 1 for Amina Nakato').fill('55');
+    await page.getByLabel('CAT 1 for Amina Nakato').press('Tab');
+    await expect(page.getByText('8.3/15 so far').first()).toBeVisible();
+  }
+  await wholeSheet();
   await page.getByLabel('CAT 1 for Amina Nakato').fill('80');
   await page.getByLabel('CAT 2 for Amina Nakato').fill('70');
   await page.getByLabel('Assignment for Amina Nakato').fill('90');
@@ -233,6 +243,7 @@ test('students: biodata, marks with weighted grades, persistence after reload', 
 
   await page.waitForTimeout(600); // let the debounced save finish
   await page.reload();
+  await wholeSheet();
   await expect(page.getByLabel('CAT 1 for Amina Nakato')).toHaveValue('80');
   await expect(page.getByRole('cell', { name: '67.5' })).toBeVisible();
   expect(errors).toEqual([]);

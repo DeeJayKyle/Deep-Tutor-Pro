@@ -2,6 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { makeLock, noteTry, tryLock, waitFor } from '../lib/pin';
 import { currentProfile, profiles, setLock } from '../lib/profiles';
 import { newCode, showCode } from '../lib/share';
+import { closeVault } from '../lib/vault';
+import { dropSafetyCopy, keepSafetyCopy, readSafetyCopy } from './safety';
+import { resave, store } from './store';
 
 // Whether the open account waits for its PIN: when the app is opened, after a
 // time without use, and when the tutor locks it.
@@ -46,18 +49,44 @@ export async function check(typed: string): Promise<'pin' | 'recovery'> {
 }
 /** The recovery code takes the PIN away, so that a new one can be set. */
 export async function unlock(typed: string): Promise<void> {
-  if ((await check(typed)) === 'recovery') setLock(currentProfile(), undefined);
+  const how = await check(typed);
+  if (how === 'recovery') {
+    if (store.isLoaded()) await takeOff();
+    else dropAfterLoad = true;
+  }
   set(false);
+}
+let dropAfterLoad = false;
+/** After the workspace was read: a PIN that was opened with the recovery code goes. */
+export async function afterLoad(): Promise<void> {
+  if (dropAfterLoad) await takeOff();
+  dropAfterLoad = false;
+}
+/** First everything is stored without encryption, then the key is let go: the other way round would lose it. */
+async function takeOff(): Promise<void> {
+  const kept = await readSafetyCopy().catch(() => null);
+  closeVault();
+  await resave();
+  if (store.saveError()) throw new Error(store.saveError());
+  await sealAgain(kept);
+  setLock(currentProfile(), undefined);
+}
+async function sealAgain(kept: Awaited<ReturnType<typeof readSafetyCopy>>): Promise<void> {
+  if (kept) await keepSafetyCopy(kept.workspace, kept.at);
+  else await dropSafetyCopy();
 }
 /** Returns the recovery code, shown once. */
 export async function setPin(pin: string): Promise<string> {
   const code = newCode();
+  const kept = await readSafetyCopy().catch(() => null);
   setLock(currentProfile(), await makeLock(pin, code));
+  await resave();
+  await sealAgain(kept);
   return showCode(code);
 }
 export async function removePin(typed: string): Promise<void> {
   await check(typed);
-  setLock(currentProfile(), undefined);
+  await takeOff();
 }
 
 let watching = false;

@@ -7,6 +7,7 @@ import { Snippet } from '../ui/previews';
 import { lookAlikes, replaceWith } from '../lib/duplicates';
 import { fromDrop } from '../lib/folders';
 import { extractTextFromMedia } from '../lib/ocr';
+import { aboutStudents, aiMayRead } from '../lib/private';
 import { inScope, termsOf, type Scope } from '../lib/scope';
 import { autopilotAdd } from '../state/autopilot';
 import { forgetTidied, restoreDuplicates, useTidied } from '../state/tidy';
@@ -272,6 +273,9 @@ export default function LibraryView() {
                 {r.pages ? ` · ${r.pages} page${r.pages === 1 ? '' : 's'}` : ''}
                 {r.ocrPages ? ` · ${r.ocrPages} by OCR` : ''} · {formatDate(r.addedAt)}
               </div>
+              {!aiMayRead(r) && (
+                <div className="mb-2 text-xs text-warn">Seems to name students: not sent to the AI or the cloud</div>
+              )}
               {r.folder && (
                 <div className="mb-2 truncate text-xs text-muted" title={r.folder}>
                   <FolderOpen className="mr-1 inline h-3.5 w-3.5" />
@@ -331,13 +335,19 @@ export default function LibraryView() {
 
 function ReferenceDialog({ reference: r }: { reference: Reference }) {
   const ws = useWorkspace();
-  const close = () => (window.location.hash = '#/library');
+  const { confirm } = useUi();
   const [text, setText] = useState(r.text);
+  const leave = () => (window.location.hash = '#/library');
+  const close = async () => {
+    if (text !== r.text && !(await confirm('Leave without saving the text?', { danger: true, ok: 'Discard changes', detail: 'Your corrections to the text are lost.' }))) return;
+    leave();
+  };
   const { busy, run } = useAction();
   const [step, setStep] = useState('');
   /** The file itself is not kept, only its text, so it is picked again. */
   const readAgain = (file: File) =>
     run('read', async () => {
+      if (!aiMayRead(r) && !(await confirm('Send this file to the AI?', { ok: 'Send it', detail: 'It seems to hold students’ details. Its scanned pages are sent to Google Gemini.' }))) return;
       await requireAi();
       try {
         const ex = await extractTextFromMedia(file, (m) => setStep(m), undefined, 'all');
@@ -353,17 +363,17 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
     <Modal
       open
       wide
-      onClose={close}
+      onClose={() => void close()}
       title={r.name}
       footer={
         <>
-          <Button onClick={close}>Close</Button>
+          <Button onClick={() => void close()}>Close</Button>
           <Button
             variant="primary"
             disabled={text === r.text}
             onClick={() => {
               patch('references', r.id, { text });
-              close();
+              leave();
             }}
           >
             Save text
@@ -391,6 +401,23 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
             </div>
             <UnitChecklist units={ws.units} value={r.unitIds} onChange={(unitIds) => patch('references', r.id, { unitIds, handSorted: true })} />
           </div>
+          {aboutStudents(r) && (
+            <div className="rounded-lg bg-warn/10 p-3 text-xs">
+              <p>This document seems to hold students’ details. It stays on this device, and AI does not read it unless you allow that.</p>
+              <label className="mt-2 flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!!r.aiOk}
+                  onChange={async (e) => {
+                    if (!e.target.checked) return patch('references', r.id, { aiOk: undefined });
+                    if (await confirm('Let AI read this document?', { ok: 'Allow', detail: 'Parts of its text are then sent to Google Gemini, with any names, numbers and marks in them. Allow it only when it is not really about students, or you may share it.' })) patch('references', r.id, { aiOk: true });
+                  }}
+                />
+                AI may read it
+              </label>
+            </div>
+          )}
           {r.unitIds.length > 0 && (
             <div className="text-xs text-muted">
               Open: {r.unitIds.map((id, i) => {

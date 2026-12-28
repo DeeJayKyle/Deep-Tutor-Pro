@@ -1,3 +1,4 @@
+import { aiMayRead } from '../private';
 import { ApiError, isOnline } from '../net';
 import { searchLibrary } from '../db';
 import type { Guidance, Reference } from '../model';
@@ -57,7 +58,7 @@ type LibrarySource = { title: string; url: string };
 
 /** Library passages that match a question, with the documents they come from. */
 async function libraryFor(query: string): Promise<{ passages: { label: string; text: string }[]; sources: LibrarySource[] }> {
-  const refs = libraryOf().filter((r) => !r.recordOnly);
+  const refs = libraryOf().filter((r) => !r.recordOnly && aiMayRead(r));
   const names = new Map(refs.map((r) => [r.id, r.name]));
   const hits = (await searchLibrary(query, refs, { limit: 10 })).filter((h) => names.has(h.refId)).slice(0, 6);
   const ids = [...new Set(hits.map((h) => h.refId))];

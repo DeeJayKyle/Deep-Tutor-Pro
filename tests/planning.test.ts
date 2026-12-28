@@ -136,6 +136,9 @@ describe('PIN', () => {
     expect(lock.isLocked()).toBe(false);
     lock.lockNow();
     await lock.unlock('ABCD-EFGH-2345');
+    // The key goes only after the workspace was read with it, or the encrypted part would be lost.
+    expect(lock.hasPin()).toBe(true);
+    await lock.afterLoad();
     expect(lock.hasPin()).toBe(false);
   });
 });

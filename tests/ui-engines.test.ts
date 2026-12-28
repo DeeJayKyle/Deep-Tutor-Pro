@@ -17,7 +17,7 @@ describe('marks sheet paste', () => {
 
   it('refuses bad cells one by one and counts what falls outside', () => {
     const none = () => null;
-    const plan = planPaste([['70', '101'], ['', 'ABS'], ['9', '9']], { row: 0, col: 0 }, ['s1', 's2'], DEFAULT_COMPONENTS.slice(0, 2), none);
+    const plan = planPaste([['70', '101'], ['', 'n/a'], ['9', '9']], { row: 0, col: 0 }, ['s1', 's2'], DEFAULT_COMPONENTS.slice(0, 2), none);
     expect(plan.changes).toEqual([{ studentId: 's1', componentId: DEFAULT_COMPONENTS[0].id, before: null, after: 70 }]);
     expect(Object.keys(plan.errors)).toHaveLength(2);
     expect(plan).toMatchObject({ blank: 1, outside: 2 });

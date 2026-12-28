@@ -1,4 +1,5 @@
 import type { Workspace } from './model';
+import { keyFrom, openJson, random, sealJson, toBase64 } from './vault';
 
 // Backup files: the workspace as text plus its SHA-256 checksum, so a damaged
 // file is refused instead of being restored.
@@ -8,15 +9,20 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function createBackup(workspace: Workspace, version: string): Promise<Blob> {
+export async function createBackup(workspace: Workspace, version: string, password = ''): Promise<Blob> {
   const payload = JSON.stringify({ app: 'deep-tutor-pro', version, exportedAt: new Date().toISOString(), workspace });
+  if (password) {
+    const salt = toBase64(random(16));
+    return new Blob([JSON.stringify({ app: 'deep-tutor-pro', encrypted: 1, salt, data: await sealJson(await keyFrom(password, salt), payload) })], { type: 'application/json' });
+  }
   return new Blob([JSON.stringify({ checksum: await sha256(payload), payload })], { type: 'application/json' });
 }
 
+export const NEEDS_PASSWORD = 'This backup has a password.';
 const NOT_A_BACKUP = 'This file is not a Deep Tutor Pro backup.';
 
 /** The workspace inside a backup file; pass it through normalizeWorkspace. */
-export async function readBackup(file: Blob): Promise<unknown> {
+export async function readBackup(file: Blob, password = ''): Promise<unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await file.text());
@@ -25,6 +31,17 @@ export async function readBackup(file: Blob): Promise<unknown> {
   }
   const outer = (parsed ?? {}) as { checksum?: string; payload?: string };
   let inner = outer as { app?: string; workspace?: unknown };
+  const sealed = outer as { encrypted?: number; salt?: string; data?: string };
+  if (sealed.encrypted && sealed.salt && sealed.data) {
+    if (!password) throw new Error(NEEDS_PASSWORD);
+    let payload: unknown;
+    try {
+      payload = await openJson(await keyFrom(password, sealed.salt), sealed.data);
+    } catch {
+      throw new Error('This is not the password of the backup, or the file is damaged. Nothing was changed.');
+    }
+    inner = JSON.parse(String(payload));
+  }
   if (outer.payload && outer.checksum) {
     if ((await sha256(outer.payload)) !== outer.checksum) throw new Error('The backup file is damaged (checksum does not match). Nothing was changed.');
     inner = JSON.parse(outer.payload);

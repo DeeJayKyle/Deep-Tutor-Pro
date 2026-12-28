@@ -6,6 +6,7 @@ import { aiKey, keySource, onKey } from '../lib/ai/key';
 import { needsOutline, sortUnits } from '../lib/curriculum';
 import { dbGet, dbSet } from '../lib/db';
 import { isOnline } from '../lib/net';
+import { aiMayRead } from '../lib/private';
 import { getPrefs, setPrefs, writesAlone, type DevicePrefs } from '../lib/prefs';
 import { unitLabel } from '../lib/workspace';
 import { listsNoTopics, readUnit, suggestOutline, writeNote } from './curriculumJobs';
@@ -73,7 +74,7 @@ export const isUntouched = (x: { id: string; createdAt: string; updatedAt?: stri
 const inCare = (ws: Workspace) => {
   const documents = new Set(ws.references.map((r) => r.id));
   const programmes = new Set(ws.programmes.filter((p) => p.sourceReferenceId && documents.has(p.sourceReferenceId)).map((p) => p.id));
-  const taught = (u: Unit) => u.topics.some((t) => t.title.trim()) && unitReferences(ws, u).some((r) => r.category !== 'curriculum' && !r.recordOnly && r.text.trim());
+  const taught = (u: Unit) => u.topics.some((t) => t.title.trim()) && unitReferences(ws, u).some((r) => r.category !== 'curriculum' && !r.recordOnly && r.text.trim() && aiMayRead(r));
   return sortUnits(ws.units.filter((u) => (u.programmeId && programmes.has(u.programmeId)) || taught(u)));
 };
 
@@ -83,7 +84,7 @@ export function missing(ws: Workspace, mode: DevicePrefs['autoAi'], isDone: (ite
   const units = inCare(ws);
   const outlines = units.filter(needsOutline).map((u) => `outline:${u.id}`);
   const known = units.some((u) => !needsOutline(u));
-  const documents = writesAlone(mode) && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
+  const documents = writesAlone(mode) && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && aiMayRead(r) && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
   const content = writesAlone(mode) ? units.filter((u) => !needsOutline(u)).flatMap((u) => {
@@ -173,7 +174,7 @@ async function outline(unitId: string, ctx: JobContext): Promise<void> {
 async function match(refId: string, ctx: JobContext): Promise<void> {
   const ws = store.get();
   const ref = ws.references.find((r) => r.id === refId);
-  if (!ref || ref.handSorted || ref.unitIds.length) return;
+  if (!ref || ref.handSorted || ref.unitIds.length || !aiMayRead(ref)) return;
   ctx.step(`Finding the units for ${ref.name}…`);
   const units = inCare(ws).slice(0, 120);
   // The opening with the contents pages, and a look at the middle.

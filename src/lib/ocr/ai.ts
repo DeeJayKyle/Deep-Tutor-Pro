@@ -2,6 +2,7 @@ import { ai } from '../ai/router';
 import { aiKey } from '../ai/key';
 import { imageToDataUrl } from '../extract';
 import { isOnline } from '../net';
+import { HELD_BACK, namesStudents } from '../private';
 
 // Pages the device cannot read with certainty (handwriting, faint copies) are
 // read by Gemini. Only those pages are sent.
@@ -12,7 +13,9 @@ const waiting: (() => void)[] = [];
 
 export const canReadPages = (): boolean => !!aiKey() && isOnline();
 
-export async function readPage(image: Blob, signal?: AbortSignal): Promise<string> {
+export async function readPage(image: Blob, signal?: AbortSignal, about?: { name: string; said?: string }): Promise<string> {
+  // A class list or a student's script is not sent by itself, only when the tutor asks for that file.
+  if (about && namesStudents(about.said ?? '', about.name)) throw new Error(HELD_BACK);
   if (busy >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
   else busy += 1;
   try {

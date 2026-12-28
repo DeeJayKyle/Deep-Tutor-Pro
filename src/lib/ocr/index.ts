@@ -22,6 +22,6 @@ export async function extractTextFromMedia(file: File, onProgress?: Progress, si
     'extract',
     { file, baseUrl: document.baseURI, nativeOcr: !!native && pictures, nativeFirst: !!native?.first, expert },
     () => extractFile(file, onProgress, signal),
-    { onProgress: (p) => onProgress?.(p.message, p.fraction), ocr: (image, by) => (by === 'ai' ? readPage(image, signal) : native ? native.read(image) : Promise.reject(new Error('Device OCR is not available.'))), signal },
+    { onProgress: (p) => onProgress?.(p.message, p.fraction), ocr: (image, by, said) => (by === 'ai' ? readPage(image, signal, aiPages === 'all' ? undefined : { name: file.name, said }) : native ? native.read(image) : Promise.reject(new Error('Device OCR is not available.'))), signal },
   );
 }

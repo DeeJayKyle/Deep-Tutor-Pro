@@ -1,3 +1,4 @@
+import { aiMayRead, assertAiMayRead } from '../lib/private';
 import type { Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { applyUnitDetail, hourRanges, needsOutline, sortUnits, unitSection, unitSurroundings } from '../lib/curriculum';
@@ -27,6 +28,7 @@ export async function readUnit(programmeId: string, unitId: string, ctx: JobCont
   const unit = units.find((u) => u.id === unitId);
   if (!programme || !unit) return true; // deleted since the job was started
   if (!source) throw new Error('The curriculum document for this programme is no longer in the library. Upload it again.');
+  assertAiMayRead(source);
   ctx.step(`Reading ${unitLabel(unit)}…`);
   const section = unitSection(source.text, unit, units.filter((u) => u.id !== unit.id));
   let detail = await ai.unitDetail(programme.title, unitCtx(unit), section, ctx.signal);
@@ -112,7 +114,7 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
   const covered = (w: Workspace) => onlyIfMissing && w.notes.some((n) => n.unitId === unitId && n.topicId === topicId);
   if (covered(ws)) return;
   const refs = referenceIds ? ws.references.filter((r) => referenceIds.includes(r.id)) : await sourcesOf(ws, unit, [topic]);
-  const using = refs.filter((r) => r.text.trim() && !r.recordOnly).length;
+  const using = refs.filter((r) => r.text.trim() && !r.recordOnly && aiMayRead(r)).length;
   ctx.step(`Writing “${topic.title}”${using ? ` from ${plural(using, 'library document')}` : ''}…`);
   const range = hourRanges(unit.topics)[topic.id];
   const at = unit.topics.indexOf(topic);
@@ -149,7 +151,7 @@ export async function writeNote({ unitId, referenceIds, instructions }: NotesPay
       hourStart: range.start,
       hourEnd: range.end,
       status: 'draft' as const,
-      sourceIds: refs.filter((r) => r.text.trim() && !r.recordOnly).slice(0, 10).map((r) => r.id),
+      sourceIds: refs.filter((r) => r.text.trim() && !r.recordOnly && aiMayRead(r)).slice(0, 10).map((r) => r.id),
       written: fingerprint(res.markdown),
       weighed: [...new Set([...refs, ...unitReferences(ws, unit)].map((r) => r.id))],
       checkedAt: undefined,

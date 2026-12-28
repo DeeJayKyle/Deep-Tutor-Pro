@@ -6,6 +6,7 @@ import { ai, isConnectionLoss, requireAi } from '../lib/ai/router';
 import { ACCEPT, imageToDataUrl, isImage } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';
 import { startRecording, toWavBase64, type Recorder } from '../lib/audio';
+import { namesStudents } from '../lib/private';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { PHOTOS_READY, takePhotos } from '../state/photos';
@@ -121,6 +122,9 @@ export default function SolveView() {
   const send = async () => {
     const body = text.trim();
     if (!body && !pending.images.length && !pending.documents.length) return;
+    if (pending.documents.some((d) => namesStudents(d.text, d.name)) || namesStudents(body)) {
+      if (!(await confirm('Send students’ details to the AI?', { ok: 'Send anyway', detail: 'Your question or an attached document seems to name a student or hold a class list. It is sent to Google Gemini. Take the names out if they are not needed.' }))) return;
+    }
     try {
       await requireAi();
     } catch (err) {
@@ -330,7 +334,7 @@ export default function SolveView() {
               <Button variant="primary" aria-label="Send" icon={<Send className="h-4 w-4" />} disabled={!!busy || !!recorder || (!text.trim() && !pending.images.length && !pending.documents.length)} onClick={() => void send()} />
             </div>
             <div className="mt-1 flex items-center gap-1 text-[11px] text-muted">
-              <ImagePlus className="h-3 w-3" /> Photos, PDFs, Word, slides and voice notes are read on your device first; answers need an internet connection.
+              <ImagePlus className="h-3 w-3" /> {mode === 'mark' ? 'The script is sent to Google Gemini. Cover or crop the student’s name and number first.' : 'Your question, photos, recordings and the text of attached documents are sent to Google Gemini to be answered.'}
               {busy === 'reading' && <span className="ml-2">Reading attachment…</span>}
             </div>
           </div>

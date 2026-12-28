@@ -1,6 +1,7 @@
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, QuestionType, Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText } from '../lib/ai/types';
 import { ai } from '../lib/ai/router';
+import { aiMayRead } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
 import { formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, paperToMarkdown, toBank, toPlain } from '../lib/papers';
 import { fingerprint, now, uid } from '../lib/workspace';
@@ -45,7 +46,7 @@ export function noteExamples(ws: Workspace, unit: Unit, topicId?: string): Sourc
 
 /** Approved papers and the unit's past papers: how questions are set here. */
 export function paperExamples(ws: Workspace, unit: Unit, topics: Topic[], kind?: PaperKind): SourceText[] {
-  const past = unitReferences(ws, unit).filter((r) => r.category === 'past_paper' && !r.recordOnly && r.text.trim());
+  const past = unitReferences(ws, unit).filter((r) => r.category === 'past_paper' && !r.recordOnly && r.text.trim() && aiMayRead(r));
   const own = ws.papers.filter((p) => (p.status === 'final' || !p.model) && (!kind || p.kind === kind) && p.sections.some((s) => s.questions.some((q) => q.prompt.trim()))).sort(nearest(ws, unit));
   const query = topics.map((t) => t.title).join(' ');
   return [

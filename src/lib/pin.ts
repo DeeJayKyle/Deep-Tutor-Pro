@@ -1,12 +1,15 @@
 // The PIN of an account: it keeps others who use the same device from opening
-// it. A lock on the door, not encryption: the files of the app stay readable
-// to somebody who can search the device's disk. Only slow hashes are kept.
+// it. Only slow hashes are kept, and the key that seals students and marks,
+// wrapped with the PIN and with the recovery code (lib/vault.ts).
+import { newVault, openVault, type Wrapped } from './vault';
 
 export interface Lock {
   salt: string;
   pin: string;
   /** Of the recovery code, which opens the account when the PIN is forgotten. */
   recovery: string;
+  /** Missing for a PIN that was set before there was encryption. */
+  vault?: Wrapped;
 }
 
 const ROUNDS = 310_000;
@@ -27,13 +30,18 @@ export async function makeLock(pin: string, recovery: string): Promise<Lock> {
   const problem = pinProblem(pin);
   if (problem) throw new Error(problem);
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-  return { salt, pin: await slow(pin, salt), recovery: await slow(plain(recovery), salt) };
+  return { salt, pin: await slow(pin, salt), recovery: await slow(plain(recovery), salt), vault: await newVault(pin, plain(recovery), salt) };
 }
 /** What was typed opens it as the PIN, as the recovery code, or not. */
 export async function tryLock(lock: Lock, typed: string): Promise<'pin' | 'recovery' | null> {
-  if (/^\d{4,12}$/.test(typed.trim()) && (await slow(typed.trim(), lock.salt)) === lock.pin) return 'pin';
+  if (/^\d{4,12}$/.test(typed.trim()) && (await slow(typed.trim(), lock.salt)) === lock.pin) {
+    if (lock.vault) await openVault(lock.vault.pin, typed.trim(), lock.salt);
+    return 'pin';
+  }
   const code = plain(typed);
-  return code.length === 12 && (await slow(code, lock.salt)) === lock.recovery ? 'recovery' : null;
+  if (code.length !== 12 || (await slow(code, lock.salt)) !== lock.recovery) return null;
+  if (lock.vault) await openVault(lock.vault.recovery, code, lock.salt);
+  return 'recovery';
 }
 
 // Wrong tries: after five, each one takes longer. Kept over a restart.

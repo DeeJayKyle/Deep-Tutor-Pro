@@ -16,7 +16,9 @@ import {
   Settings as SettingsIcon,
   Share2,
   Sparkles,
-  Trash2, Users,
+  Table2,
+  Trash2,
+  Users,
   ChartColumn,
   X,
 } from 'lucide-react';
@@ -68,6 +70,7 @@ const SolveView = lazy(() => import('./views/Solve'));
 const ResearchView = lazy(() => import('./views/Research'));
 const StudentsView = lazy(() => import('./views/Students'));
 const TimetableView = lazy(() => import('./views/Timetable'));
+const SchemeView = lazy(() => import('./views/Scheme'));
 const DepartmentView = lazy(() => import('./views/Department'));
 const ShareView = lazy(() => import('./views/Share'));
 const BinView = lazy(() => import('./views/Bin'));
@@ -81,6 +84,7 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/timetable', label: 'Timetable', icon: CalendarDays, group: 'Courses' },
   { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
   { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
+  { to: '/scheme', label: 'Schemes & lesson plans', icon: Table2, group: 'Courses' },
   { to: '/library', label: 'Reference library', short: 'Library', icon: Library, group: 'Courses' },
   { to: '/notes', label: 'Lecture notes', short: 'Notes', icon: FileText, group: 'Create' },
   { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Create' },
@@ -120,6 +124,8 @@ function routeView(first: string | undefined): React.ReactNode {
       return <StudentsView />;
     case 'timetable':
       return <TimetableView />;
+    case 'scheme':
+      return <SchemeView />;
     case 'department':
       return <DepartmentView />;
     case 'share':

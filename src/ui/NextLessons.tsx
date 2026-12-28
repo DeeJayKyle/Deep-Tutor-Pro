@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { unitLabel } from '../lib/workspace';
 import { addDays, between, dayName, readiness, sessionsOf, today } from '../lib/timetable';
 import { useWorkspace } from '../state/store';
+import { LessonPlanLink } from './LessonPlanLink';
 import { TopicState } from './TopicState';
 import { A } from './kit';
 
@@ -34,6 +35,9 @@ export function NextLessons() {
                 <TopicState key={t.id} unitId={s.unit.id} title={t.title} {...readiness(ws, s.unit.id, t.id)} />
               ))}
             </ul>
+            <div className="mt-3">
+              <LessonPlanLink session={s} />
+            </div>
           </li>
         ))}
       </ul>

@@ -75,6 +75,7 @@ const SCREENS: [string, string][] = [
   ['Deep Solve', '/solve'],
   ['Assistant', '/research'],
   ['Timetable', '/timetable'],
+  ['Schemes of work & lesson plans', '/scheme'],
   ['Share with colleagues or students', '/share'],
   ['Department overview', '/department'],
   ['Recycle bin', '/bin'],

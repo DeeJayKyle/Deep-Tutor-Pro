@@ -3,12 +3,12 @@ import { ApiError, isOnline } from '../net';
 import { searchLibrary } from '../db';
 import type { Guidance, Reference } from '../model';
 import type { PlainPaper } from '../papers';
-import { AnswerSchema, BooksSchema, CurriculumSchema, ExamFormatSchema, ExamPaperSchema, LectureNotesSchema, MarkdownSchema, parseAi, QuestionSetSchema, UnitOutlineSchema } from '../schemas';
+import { AnswerSchema, BooksSchema, LessonPlansSchema, MoreBooksSchema, CurriculumSchema, ExamFormatSchema, ExamPaperSchema, LectureNotesSchema, MarkdownSchema, parseAi, QuestionSetSchema, UnitOutlineSchema } from '../schemas';
 import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './gemini';
 import { AI_BY_CLOUD, aiKey } from './key';
-import { normaliseFormat, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
+import { normaliseFormat, normaliseLessons, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
 import * as prompts from './prompts';
-import type { AssessmentBody, CommandBody, MatchBody, NotesBody, QuestionsBody, SolveBody, SuggestBody, Turn, UnitCtx, UpdateBody } from './types';
+import type { AssessmentBody, CommandBody, LessonsBody, MatchBody, NotesBody, QuestionsBody, SolveBody, SuggestBody, SuggestBooksBody, Turn, UnitCtx, UpdateBody } from './types';
 
 export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './types';
 
@@ -202,6 +202,17 @@ export const ai = {
   books: async (citations: string[], signal?: AbortSignal) => {
     const { data } = await askJson({ models: FAST_MODELS, system: prompts.LIBRARIAN_SYSTEM, text: prompts.booksPrompt(citations), signal });
     return parseAi(BooksSchema, data, 'the book list').books.filter((b) => b.entry <= citations.length);
+  },
+
+  /** More books for a unit. They may not exist: state/books.ts looks each up. */
+  suggestBooks: async (body: SuggestBooksBody, signal?: AbortSignal) => {
+    const { data } = await askJson({ models: STRONG_MODELS, system: prompts.LIBRARIAN_SYSTEM, text: prompts.suggestBooksPrompt(body), think: 'medium', signal });
+    return parseAi(MoreBooksSchema, data, 'the book list').books.slice(0, 8);
+  },
+
+  lessonPlans: async (body: LessonsBody, signal?: AbortSignal) => {
+    const { data, model } = await askJson({ models: FAST_MODELS, system: guided(prompts.LESSON_SYSTEM), text: prompts.lessonsPrompt(body), think: 'medium', signal });
+    return { ...parseAi(LessonPlansSchema, normaliseLessons(data), 'the lesson plans'), model };
   },
 
   /** What to do in the app for a request in the tutor's own words. The actions are checked by state/assistant.ts. */

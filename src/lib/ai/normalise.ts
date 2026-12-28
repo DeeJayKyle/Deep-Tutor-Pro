@@ -168,3 +168,16 @@ export function normaliseFormat(data: Raw) {
   }
   return { name: str(data.name, 200) || 'Reference exam format', duration: str(data.duration, 60), instructions: str(data.instructions, 3000), style_notes: str(data.style_notes, 3000), sections };
 }
+
+/** Lesson plans; one without steps is left out, as if it had not been written. */
+export function normaliseLessons(data: Raw) {
+  return {
+    lessons: items(data.lessons).flatMap((raw) => {
+      if (!isObj(raw)) return [];
+      const stages = items(raw.stages).flatMap((s) => (isObj(s) && (str(s.tutor) || str(s.learners)) ? [{ title: str(s.title, 120) || 'Step', minutes: num(s.minutes, 0, 0, 600), tutor: str(s.tutor), learners: str(s.learners) }] : [])).slice(0, 12);
+      if (stages.length < 2) return [];
+      const documents = [...new Set(items(raw.documents).map((d) => int(d)))].filter((d) => d > 0);
+      return [{ lesson: int(raw.lesson), objectives: list(raw.objectives, 8), methods: list(raw.methods, 8, 120), documents, equipment: list(raw.equipment, 12, 200), assessment: str(raw.assessment), homework: str(raw.homework), stages }];
+    }),
+  };
+}

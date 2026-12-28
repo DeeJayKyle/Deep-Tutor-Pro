@@ -30,7 +30,7 @@ const yearOf = (v: unknown) => Number(/\b(1[4-9]\d\d|20\d\d)\b/.exec(String(v ??
 const https = (v: unknown): string => (/^https:\/\//i.test(String(v ?? '')) ? String(v) : '');
 
 const SMALL = new Set(['the', 'and', 'of', 'for', 'in', 'to', 'an', 'with', 'on', 'its', 'their', 'edition', 'ed']);
-const words = (s: string) => (s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? []).filter((w) => w.length > 1 && !SMALL.has(w));
+const words = (s: string) => (s.toLowerCase().replace(/['’]/g, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? []).filter((w) => w.length > 1 && !SMALL.has(w));
 
 /** The same book: the whole title, and one of the authors where both name any. */
 export function sameBook(a: CitedBook, b: Pick<OpenBook, 'title' | 'authors'>): boolean {
@@ -44,6 +44,35 @@ export function sameBook(a: CitedBook, b: Pick<OpenBook, 'title' | 'authors'>): 
   const surnames = a.authors.flatMap(words).filter((w) => w.length > 2);
   const theirs = new Set(b.authors.flatMap(words));
   return !surnames.length || !theirs.size ? wanted.length > 3 : surnames.some((s) => theirs.has(s));
+}
+
+/** The book of a reference list that a document is, told without AI: by its name, or by title and author on its first pages. */
+export function citedBook(citations: string[], name: string, text: string): string | undefined {
+  const file = words(name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ')).filter((w) => !/^(\d+(st|nd|rd|th)?|pdf|vol|volume|book|copy|full|final|by)$/.test(w));
+  const opening = ` ${words(text.slice(0, 6000)).join(' ')} `;
+  return citations.find((c) => {
+    const all = words(c).filter((w) => !/^\d+(st|nd|rd|th)?$/.test(w));
+    const has = new Set(all);
+    // The authors come first in a reference: "Aulton ME, Taylor K. Pharmaceutics …"
+    const [surname] = all.filter((w) => w.length > 3);
+    const named = file.filter((w) => has.has(w));
+    if (named.length === file.length && (file.length >= 3 || (file.length === 2 && file.includes(surname)))) return true;
+    // The title is one of the parts between full stops; short ones count only with the author.
+    return c.split(/[.:;,()]\s*/).some((part) => {
+      const title = words(part);
+      return title.length >= 2 && title.join('').length >= 10 && !title.includes(surname) && opening.includes(` ${title.join(' ')} `) && opening.includes(` ${surname} `);
+    });
+  });
+}
+
+/** Where a book that is not free can be had. These are searches: whether it is there shows on the page. */
+export function whereToGet(book: Pick<CitedBook, 'title' | 'authors'>): { label: string; url: string }[] {
+  const q = encodeURIComponent([book.title, book.authors[0]].filter(Boolean).join(' '));
+  return [
+    { label: 'Borrow online (Open Library)', url: `https://openlibrary.org/search?q=${q}` },
+    { label: 'In a library near you (WorldCat)', url: `https://search.worldcat.org/search?q=${q}` },
+    { label: 'Preview or buy (Google Books)', url: `https://www.google.com/search?tbm=bks&q=${q}` },
+  ];
 }
 
 interface ArchiveDoc {

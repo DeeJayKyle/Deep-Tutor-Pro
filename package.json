@@ -1,7 +1,7 @@
 {
   "name": "deeptutor",
   "private": true,
-  "version": "3.3.0",
+  "version": "3.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -20,6 +20,7 @@
     "@fontsource-variable/inter": "^5.2.8",
     "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@tesseract.js-data/eng": "^1.0.0",
+    "cfb": "^1.2.2",
     "clsx": "^2.1.1",
     "docx": "^9.13.0",
     "exceljs": "^4.4.0",

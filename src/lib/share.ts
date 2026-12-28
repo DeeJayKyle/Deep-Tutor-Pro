@@ -9,7 +9,7 @@ import { emptyWorkspace, normalizeWorkspace, now } from './workspace';
 // conversations, nothing that names a student, and of library documents only
 // what they are called, because their text is often under copyright.
 
-export const SHARED_KINDS = ['programmes', 'units', 'notes', 'bank', 'papers', 'references'] as const;
+export const SHARED_KINDS = ['programmes', 'units', 'notes', 'plans', 'bank', 'papers', 'references'] as const;
 type Kind = (typeof SHARED_KINDS)[number];
 type Item = { id: string } & Record<string, unknown>;
 export type SharedItems = Pick<Workspace, Kind>;
@@ -36,7 +36,8 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
   const mine = new Set(units.map((u) => u.id));
   const bare = <T extends object>(x: T): T => ({ ...x, edits: undefined });
   const notes = free(ws.notes.filter((n) => mine.has(n.unitId))).map((n) => ({ ...bare(n), proposal: undefined, refreshed: undefined }));
-  const used = new Set([...units.flatMap((u) => u.referenceIds), ...notes.flatMap((n) => n.sourceIds)]);
+  const plans = free(ws.plans.filter((p) => mine.has(p.unitId))).map(bare);
+  const used = new Set([...units.flatMap((u) => u.referenceIds), ...notes.flatMap((n) => n.sourceIds), ...plans.flatMap((p) => p.sourceIds)]);
   const references = free(ws.references.filter((r) => used.has(r.id) && r.category !== 'image')).map((r) => ({ ...bare(r), text: '', recordOnly: true, folder: undefined, unitIds: r.unitIds.filter((id) => mine.has(id)) }));
   const known = new Set(references.map((r) => r.id));
   return {
@@ -46,6 +47,7 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
       programmes: free(ws.programmes.filter((p) => units.some((u) => u.programmeId === p.id))).map((p) => ({ ...bare(p), sourceReferenceId: undefined })),
       units: units.map((u) => ({ ...bare(u), proposal: undefined, referenceIds: u.referenceIds.filter((id) => known.has(id)) })),
       notes: notes.map((n) => ({ ...n, sourceIds: n.sourceIds.filter((id) => known.has(id)) })),
+      plans: plans.map((p) => ({ ...p, sourceIds: p.sourceIds.filter((id) => known.has(id)) })),
       bank: free(ws.bank.filter((q) => mine.has(q.unitId))).map(bare),
       papers: opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined })) : [],
       references,
@@ -76,6 +78,7 @@ export function unpackCourse(text: string): SharedCourse {
       programmes: clean.programmes.map((p) => ({ ...bare(p), sourceReferenceId: undefined })),
       units: clean.units.map(bare),
       notes: clean.notes.map((n) => ({ ...bare(n), status: 'draft' as const, proposal: undefined })),
+      plans: clean.plans.map((p) => ({ ...bare(p), status: 'draft' as const })),
       bank: clean.bank.map(bare),
       papers: clean.papers.map((p) => ({ ...bare(p), status: 'draft' as const })),
       references: clean.references.map((r) => ({ ...bare(r), text: '', recordOnly: true })),

@@ -67,7 +67,7 @@ describe('htmlToText / rtfToText', () => {
   });
   it('removes RTF control words and decodes hex escapes', () => {
     const text = rtfToText("{\\rtf1\\ansi{\\fonttbl\\f0 Arial;}{\\*\\generator Writer;}\\f0\\fs24 Caf\\'e9 one\\par Two\\par}");
-    expect(text.split('\n').map((l) => l.trim())).toEqual(['Arial;Café one', 'Two']);
+    expect(text.split('\n').map((l) => l.trim())).toEqual(['Café one', 'Two']);
     expect(text).not.toMatch(/\\|[{}]|generator/);
   });
 });
@@ -111,7 +111,7 @@ describe('extractFile', () => {
   });
 
   it('gives readable errors for old Office and binary files', async () => {
-    await expect(extractFile(new File(['x'], 'old.doc'))).rejects.toThrow(/save it as \.docx/);
+    await expect(extractFile(new File(['x'], 'old.doc'))).rejects.toThrow(/damaged/);
     await expect(extractFile(new File(['ab\u0000cd'], 'blob.bin'))).rejects.toThrow('not a document format');
   });
 

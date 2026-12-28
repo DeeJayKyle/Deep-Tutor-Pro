@@ -255,7 +255,7 @@ export default function LibraryView() {
         }}
         className={`mb-4 rounded-xl border-2 border-dashed p-5 text-center text-sm transition ${dragging ? 'border-accent bg-accent/10' : 'border-line text-muted'}`}
       >
-        Drop files or folders here — PDF (including scanned), Word, PowerPoint, Excel, OpenDocument, text, HTML, photos of pages or handwriting. Pages that are hard to read are read by AI.
+        Drop files or folders here — PDF (including scanned), Word, PowerPoint and Excel (old and new), OpenDocument, e-books, e-mails, web pages, text, photos of pages or handwriting. Pages that are hard to read are read by AI.
       </div>
       <KeepFiles />
       <UploadQueue />

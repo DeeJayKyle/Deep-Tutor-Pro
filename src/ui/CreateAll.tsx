@@ -9,7 +9,7 @@ import { useSourceQuestion } from './SourceQuestion';
 import { ScopeFilter } from './ScopeFilter';
 import { Button, Checkbox, Modal, useUi } from './kit';
 
-const FIRST: Task[] = ['books', 'notes', 'questions', 'test', 'assignment', 'exam'];
+const FIRST: Task[] = ['books', 'plans', 'notes', 'questions', 'test', 'assignment', 'exam'];
 
 /** Everything that is missing, for all courses or a part of them, with one click. */
 export function CreateAllButton({ scope: initial = {}, size, variant = 'primary', children = 'Create everything' }: { scope?: Scope; size?: 'sm'; variant?: 'primary' | 'secondary'; children?: React.ReactNode }) {

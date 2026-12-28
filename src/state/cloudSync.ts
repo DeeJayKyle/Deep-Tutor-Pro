@@ -51,7 +51,7 @@ const PAGE_BYTES = 3_000_000;
 const PUSH_BYTES = 1_000_000;
 const PUSH_ITEMS = 100;
 /** Kinds that came with a later file of supabase/migrations: a project without it lacks them. */
-const NEWER_KINDS: CloudKind[] = ['lessons'];
+const NEWER_KINDS: CloudKind[] = ['lessons', 'plans'];
 const ROUNDS = 5;
 
 let memory: Memory | null = null;

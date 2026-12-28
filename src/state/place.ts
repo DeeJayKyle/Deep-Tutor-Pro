@@ -27,6 +27,7 @@ const SCREEN: Record<string, string> = {
   solve: 'Deep Solve',
   research: 'Assistant',
   timetable: 'Timetable',
+  scheme: 'Schemes & lesson plans',
   share: 'Share',
   department: 'Department overview',
   bin: 'Recycle bin',

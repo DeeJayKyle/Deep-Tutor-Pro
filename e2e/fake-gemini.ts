@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 // prompt and answers the way Gemini does. Document reading, OCR, grading,
 // storage and exports all run for real in the browser.
 
-type Task = 'outline' | 'unit' | 'suggest' | 'match' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve' | 'command' | 'revisePaper' | 'update' | 'advances' | 'books' | 'readPage';
+type Task = 'outline' | 'unit' | 'suggest' | 'match' | 'notes' | 'slides' | 'revise' | 'examFormat' | 'assessment' | 'questions' | 'transcribe' | 'solve' | 'command' | 'revisePaper' | 'update' | 'advances' | 'books' | 'plans' | 'moreBooks' | 'readPage';
 export interface FakeGemini {
   calls: { task: Task; model: string; key: string; prompt: string; web: boolean }[];
   /** Models that answer "used up for today". */
@@ -61,6 +61,8 @@ const q = (type: string, prompt: string, marks: number, extra: Record<string, un
 });
 
 const TASKS: [RegExp, Task][] = [
+  [/^Write a lesson plan for each of these lessons/m, 'plans'],
+  [/more textbooks that lecturers of this unit use/, 'moreBooks'],
   [/^Analyse this curriculum/, 'outline'],
   [/extract this unit's full outline/, 'unit'],
   [/Suggest its outline: topics in teaching order/, 'suggest'],
@@ -112,6 +114,26 @@ function reply(task: Task, prompt: string): unknown {
       }));
       return { title: 'Paper', instructions: 'Answer all questions.', duration: '3 hours', sections };
     }
+    case 'plans':
+      // The minutes do not add up, as with the real one now and then.
+      return {
+        lessons: [...prompt.matchAll(/^Lesson (\d+) \((\d+) minutes\): (.+?)(?:, lesson .*)?$/gm)].map(([, n, , topic]) => ({
+          lesson: Number(n),
+          objectives: [`Explain ${topic.toLowerCase()}`],
+          methods: ['Group discussion'],
+          documents: [1, 99],
+          equipment: ['Whiteboard'],
+          stages: [
+            { title: 'Introduction', minutes: 10, tutor: 'Ask what learners know', learners: 'Answer' },
+            { title: 'Case study', minutes: 30, tutor: 'Hand out the case', learners: 'Solve the case in groups' },
+            { title: 'Conclusion', minutes: 7, tutor: 'Sum up', learners: 'Write a summary' },
+          ],
+          assessment: 'Oral questions',
+          homework: 'Read the notes',
+        })),
+      };
+    case 'moreBooks':
+      return { books: [{ entry: 1, title: 'Pharmacology for Nurses', authors: ['Barbour-Taylor'], year: 2023, topics: 'Pharmacokinetics' }, { entry: 2, title: 'A Book That Does Not Exist', authors: ['Nobody'], year: 2001, topics: '' }] };
     case 'questions':
       return { questions: Array.from({ length: Number(find(/^Write (\d+)/m)) }, (_, i) => q('short', `Bank question ${i + 1} on ${find(/^Topic: (.+)$/m)}`, 5)) };
     case 'transcribe':

@@ -7,16 +7,18 @@ import { booksToFind, findBooks } from './books';
 import { listsNoTopics, readUnit, suggestOutline, writeNote } from './curriculumJobs';
 import { defineJob, startJob } from './jobs';
 import { writePaper, writeQuestions } from './papers';
+import { unplanned, writePlans } from './scheme';
 import { store } from './store';
 
 // One click for everything that is missing: outlines, books, notes, questions
 // and papers, for all courses or a year, semester or unit. It only adds what
 // is not there, so it can be asked for again at any time.
 
-export const TASKS = ['books', 'notes', 'questions', 'quiz', 'test', 'coursework', 'assignment', 'practical', 'exam'] as const;
+export const TASKS = ['books', 'plans', 'notes', 'questions', 'quiz', 'test', 'coursework', 'assignment', 'practical', 'exam'] as const;
 export type Task = (typeof TASKS)[number];
 export const TASK_LABEL: Record<Task, string> = {
   books: 'Reference books of the curriculum',
+  plans: 'Lesson plans',
   notes: 'Lecture notes',
   questions: 'Practice questions',
   quiz: 'Quiz',
@@ -26,7 +28,7 @@ export const TASK_LABEL: Record<Task, string> = {
   practical: 'Practical assessment',
   exam: 'Final exam',
 };
-const isPaper = (t: Task): t is Task & PaperKind => t !== 'books' && t !== 'notes' && t !== 'questions';
+const isPaper = (t: Task): t is Task & PaperKind => t !== 'books' && t !== 'plans' && t !== 'notes' && t !== 'questions';
 
 const titled = (u: Unit) => u.topics.filter((t) => t.title.trim() && t.title !== 'New topic');
 
@@ -37,7 +39,9 @@ function itemsOf(ws: Workspace, unit: Unit, tasks: Task[]): string[] {
   const rest = tasks.filter((t) => t !== 'books');
   if (needsOutline(unit) || !titled(unit).length) return rest.length ? [...out, `outline:${unit.id}:${rest.join('+')}`] : out;
   for (const task of rest) {
-    if (isPaper(task)) {
+    if (task === 'plans') {
+      if (unplanned(ws, unit).length) out.push(`plans:${unit.id}`);
+    } else if (isPaper(task)) {
       if (!ws.papers.some((p) => p.unitId === unit.id && p.kind === task)) out.push(`${task}:${unit.id}`);
     } else {
       const has = new Set((task === 'notes' ? ws.notes : ws.bank).filter((x) => x.unitId === unit.id).map((x) => x.topicId));
@@ -61,6 +65,7 @@ defineJob<null>(JOB, 4, async (_payload, item, ctx) => {
   const unit = store.get().units.find((u) => u.id === unitId);
   if (!unit) return;
   if (task === 'books') return findBooks(unitId, ctx);
+  if (task === 'plans') return void (await writePlans(unitId, ctx));
   if (task === 'notes') return void (await writeNote({ unitId }, topicId, ctx, true));
   if (task === 'questions') {
     ctx.step(`Writing questions on “${unit.topics.find((t) => t.id === topicId)?.title ?? 'a topic'}”…`);

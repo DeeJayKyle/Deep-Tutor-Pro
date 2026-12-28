@@ -15,13 +15,15 @@ import { CATEGORY_LABEL } from '../state/library';
 import { UploadQueue } from '../ui/UploadQueue';
 import { autopilotAdd } from '../state/autopilot';
 import { classesOf, classify, termLabel, unitTerm, type Scope } from '../lib/scope';
-import { lookUpBooks, heldBook } from '../state/books';
 import { completionOf } from '../state/completion';
 import { isAsWritten } from '../state/freshness';
 import { useBinned } from '../ui/binned';
 import { NewUnit } from '../ui/CreateForms';
 import { OutlineReview } from '../ui/OutlineReview';
 import { CompletionBars, overallLabel } from '../ui/Completion';
+import { UnitBooks } from '../ui/UnitBooks';
+import { NotInCurriculum } from '../ui/NotInCurriculum';
+import { SchemeTab } from './Scheme';
 import { CreateAllButton } from '../ui/CreateAll';
 import { GradingEditor, useGradingChange } from '../ui/GradingEditor';
 import { schemeOf } from '../lib/results';
@@ -176,7 +178,7 @@ function UnitList() {
   );
 }
 
-type Tab = 'outline' | 'notes' | 'assessments' | 'references';
+type Tab = 'outline' | 'scheme' | 'notes' | 'assessments' | 'references';
 
 function UnitPage({ id }: { id: string }) {
   const ws = useWorkspace();
@@ -249,7 +251,7 @@ function UnitPage({ id }: { id: string }) {
       }
     >
       <details className="mb-4 rounded-xl border border-line bg-panel px-4 py-2.5">
-        <summary className="cursor-pointer text-sm font-semibold">{overallLabel(completionOf(ws)([unit]))}</summary>
+        <summary className="min-h-6 cursor-pointer text-sm font-semibold">{overallLabel(completionOf(ws)([unit]))}</summary>
         <div className="py-3">
           <CompletionBars units={[unit]} />
         </div>
@@ -259,13 +261,15 @@ function UnitPage({ id }: { id: string }) {
         onChange={(t) => navigate(`/units/${unit.id}`, { tab: t }, true)}
         tabs={[
           { id: 'outline', label: 'Outline & topics', count: unit.topics.length },
+          { id: 'references', label: 'References', count: refs.length },
+          { id: 'scheme', label: 'Scheme & lesson plans' },
           { id: 'notes', label: 'Lecture notes', count: notes.length },
           { id: 'assessments', label: 'Assessments', count: papers.length },
-          { id: 'references', label: 'References', count: refs.length },
         ]}
       />
       {unit.proposal && <OutlineReview key={unit.proposal.createdAt} unit={unit} />}
       {tab === 'outline' && <OutlineTab unit={unit} set={set} />}
+      {tab === 'scheme' && <SchemeTab unit={unit} />}
       {tab === 'notes' && <NotesTab unit={unit} />}
       {tab === 'assessments' && <AssessmentsTab unit={unit} />}
       {tab === 'references' && <ReferencesTab unit={unit} />}
@@ -414,6 +418,7 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
             </Button>
           </div>
         )}
+        <NotInCurriculum unit={unit} />
         {unit.outlineSuggested && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">
             <span className="min-w-0 flex-1 basis-64">These topics and hours were suggested by AI. They are not from your curriculum: check and correct them.</span>
@@ -743,8 +748,6 @@ function ReferencesTab({ unit }: { unit: Unit }) {
   const ws = useWorkspace();
   const refs = unitReferences(ws, unit);
   const others = ws.references.filter((r) => !refs.includes(r) && !r.recordOnly);
-  const { run } = useAction();
-  const looking = useJobs().some((j) => j.id === 'find-books' && j.status === 'running');
   const link = (rid: string, on: boolean) => {
     const r = ws.references.find((x) => x.id === rid);
     if (!r) return;
@@ -783,33 +786,7 @@ function ReferencesTab({ unit }: { unit: Unit }) {
         )}
       </Card>
       <div className="space-y-4">
-      {unit.references.length > 0 && (
-        <Card title="Books named in the curriculum">
-          <ul className="mb-3 space-y-2 text-xs">
-            {unit.references.map((c, i) => {
-              const held = heldBook(ws.references, c);
-              return (
-                <li key={i}>
-                  {c}
-                  <span className={`block ${held && !held.recordOnly ? 'text-good' : 'text-muted'}`}>
-                    {held ? (
-                      <>
-                        <A to={`/library/${held.id}`}>{held.recordOnly ? 'Details found, no free copy added' : 'In your library'}</A>
-                      </>
-                    ) : (
-                      'Not looked up yet'
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <Button size="sm" icon={<Search className="h-3.5 w-3.5" />} busy={looking} onClick={() => void run('books', () => lookUpBooks([unit.id]))}>
-            Look them up online
-          </Button>
-          <p className="mt-2 text-xs text-muted">Only copies that are free to use are downloaded: open-licence books (OpenAlex) and books out of copyright (Internet Archive). Of the others the catalogue details are kept.</p>
-        </Card>
-      )}
+      <UnitBooks unit={unit} />
       <Card title="Link from the library">
         {others.length === 0 ? (
           <p className="text-sm text-muted">

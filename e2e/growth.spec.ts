@@ -41,7 +41,10 @@ test('the department overview lists units, papers and results', async ({ page })
 test('students get a page that opens without the app', async ({ page, context }) => {
   await page.goto('/#/notes/n1');
   const approve = page.getByRole('button', { name: /^Approve/ }).first();
-  if (await approve.isVisible().catch(() => false)) await approve.click();
+  const unlock = page.getByRole('button', { name: /^Unlock/ }).first();
+  await expect(approve.or(unlock).first()).toBeVisible();
+  if (await approve.isVisible()) await approve.click();
+  await expect(unlock).toBeVisible();
   await page.goto('/#/share');
   await expect(page.getByRole('heading', { name: 'Give to students' })).toBeVisible();
   const download = page.waitForEvent('download');

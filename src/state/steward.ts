@@ -16,6 +16,8 @@ import { unitReferences } from './helpers';
 import { writePaper, writeQuestions } from './papers';
 import { CATEGORY_LABEL } from './library';
 import { allJobs, anyRunning, cancelJob, defineJob, startJob, waitFor, type JobContext } from './jobs';
+import { findBooks, booksToFind } from './books';
+import { unplanned, writePlans } from './scheme';
 import { store, update } from './store';
 
 // Does what is still missing in programmes made from a curriculum, without
@@ -102,9 +104,12 @@ export function missing(ws: Workspace, mode: DevicePrefs['autoAi'], isDone: (ite
   const documents = writesAlone(mode) && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && aiMayRead(r) && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
+  // The recommended books first: notes and plans are then written from them.
+  if (writesAlone(mode)) documents.push(...chosen.filter((u) => !needsOutline(u) && booksToFind(ws.references, u).length).map((u) => `books:${u.id}`));
   const content = writesAlone(mode) ? chosen.filter((u) => !needsOutline(u)).flatMap((u) => {
     const topics = u.topics.filter((t) => t.title.trim() && t.title !== 'New topic').map((t) => `${u.id}/${t.id}`);
-    return [...topics.filter((t) => !noted.has(t)).map((t) => `note:${t}`), ...topics.filter((t) => !asked.has(t)).map((t) => `bank:${t}`)];
+    const [next] = unplanned(ws, u);
+    return [...(next ? [`plans:${u.id}/${next.topicId}/${next.part}`] : []), ...topics.filter((t) => !noted.has(t)).map((t) => `note:${t}`), ...topics.filter((t) => !asked.has(t)).map((t) => `bank:${t}`)];
   }) : [];
   // Papers last: they are then set like the notes and questions before them.
   if (mode === 'full') {
@@ -123,9 +128,12 @@ defineJob<null>(JOB, 3, async (_payload, item, ctx) => {
   try {
     if (kind === 'outline') await outline(unitId, ctx);
     else if (kind === 'match') await match(path, ctx);
+    else if (kind === 'books') await findBooks(unitId, ctx);
     else {
       count({ used: 1 });
-      if (kind === 'note') {
+      if (kind === 'plans') {
+        for (const id of await writePlans(unitId, ctx, { limit: 1 })) made.add(id);
+      } else if (kind === 'note') {
         const id = await writeNote({ unitId }, topicId, ctx, true);
         if (id) made.add(id);
       } else if (kind === 'test' || kind === 'exam') {
@@ -143,7 +151,7 @@ defineJob<null>(JOB, 3, async (_payload, item, ctx) => {
   } catch (err) {
     if (ctx.signal.aborted) throw err;
     if (waitFor(err)) {
-      if (kind !== 'outline' && kind !== 'match') count({ used: -1 });
+      if (kind !== 'outline' && kind !== 'match' && kind !== 'books') count({ used: -1 });
     } else miss(item);
     throw err;
   }
@@ -217,7 +225,7 @@ export async function tend(): Promise<boolean> {
       ['Completing course outlines', waiting.outlines],
       ['Matching references to units', waiting.documents],
       ['Updating notes from new references', fresh],
-      [mode === 'full' ? 'Drafting notes, questions and exams' : 'Drafting notes and questions', waiting.content.slice(0, room)],
+      [mode === 'full' ? 'Drafting lesson plans, notes, questions and exams' : 'Drafting lesson plans, notes and questions', waiting.content.slice(0, room)],
       ['Looking for new advances online', web],
     ] as const
   ).find(([, list]) => list.length) ?? ['', []];

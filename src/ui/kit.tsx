@@ -78,7 +78,7 @@ export function Page({ title, subtitle, actions, children, back }: { title: Reac
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
       {back && (
-        <a href={href(back.to)} className="mb-2 inline-block text-xs text-muted hover:text-accent">
+        <a href={href(back.to)} className="mb-2 inline-flex min-h-6 items-center text-xs text-muted hover:text-accent">
           ← {back.label}
         </a>
       )}
@@ -163,8 +163,14 @@ export function Progress({ value, label }: { value: number; label?: string }) {
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: React.ReactNode; count?: number }[]; value: T; onChange: (id: T) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // On a phone the chosen tab can be out of sight.
+  useEffect(() => {
+    const tab = box.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (tab && box.current) box.current.scrollLeft = tab.offsetLeft - box.current.offsetLeft - 24;
+  }, [value]);
   return (
-    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
+    <div ref={box} role="tablist" className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.id}

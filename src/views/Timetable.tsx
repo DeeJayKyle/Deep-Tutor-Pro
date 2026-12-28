@@ -12,6 +12,7 @@ import { saveBlob } from '../lib/exporters';
 import { RegisterDialog } from '../ui/Attendance';
 import { patch, remove, setSettings, upsert, useWorkspace } from '../state/store';
 import { UnitOptions } from '../ui/ScopeFilter';
+import { LessonPlanLink } from '../ui/LessonPlanLink';
 import { TopicState } from '../ui/TopicState';
 import { useBinned } from '../ui/binned';
 import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
@@ -185,6 +186,7 @@ function Row({ s, clash, onEdit, onRegister }: { s: Session; clash: boolean; onE
         <p className="mt-3 text-sm text-muted">{unit.topics.length ? 'All topics are done by then: time for revision.' : 'This unit has no topics yet.'}</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
+        <LessonPlanLink session={s} />
         <Button size="sm" icon={<ClipboardCheck className="h-3.5 w-3.5" />} onClick={onRegister}>
           {ws.attendance.some((a) => a.lessonId === l.id && a.date === date) ? 'Register taken' : 'Register'}
         </Button>

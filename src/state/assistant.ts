@@ -67,7 +67,7 @@ const Action = z.discriminatedUnion('do', [
 export type Action = z.infer<typeof Action>;
 
 /** The same list, for the AI. */
-export const ACTIONS = `{"do":"create","what":["notes","questions","quiz","test","coursework","assignment","practical","exam","books"],"programme":"P1","year":1,"semester":2,"unit":"U1"}: write everything of these kinds that is still missing; leave out programme, year, semester and unit to cover all
+export const ACTIONS = `{"do":"create","what":["plans","notes","questions","quiz","test","coursework","assignment","practical","exam","books"],"programme":"P1","year":1,"semester":2,"unit":"U1"}: write everything of these kinds that is still missing; leave out programme, year, semester and unit to cover all; "plans" are the lesson plans of the scheme of work, which the app lays out by itself from the outline and the timetable
 {"do":"write_notes","unit":"U1","topics":["T1.2"],"instructions":""}: write or rewrite the draft notes of these topics
 {"do":"write_questions","unit":"U1","topics":["T1.2"],"count":10,"instructions":""}: questions with solutions for the question bank, count per topic
 {"do":"write_paper","unit":"U1","kind":"exam|coursework|assignment|test|quiz|practical","topics":["T1.2"],"difficulty":"easy|moderate|hard|mixed","duration":"2 hours","instructions":""}: leave out topics to cover the whole unit
@@ -92,7 +92,7 @@ export const ACTIONS = `{"do":"create","what":["notes","questions","quiz","test"
 {"do":"delete","id":"N1"}: a programme, unit, topic, class, note, paper or library document
 {"do":"settings","noteDetail":"brief|standard|comprehensive","theme":"light|dark|system","institution":"","department":"","academicYear":"","instructions":"","noteInstructions":"","paperInstructions":""}: the three instructions are standing orders to the AI for all work, for notes, and for papers
 {"do":"export","id":"N1","format":"docx|pdf|pptx","scheme":false}: notes or a paper as a file; scheme for the marking scheme
-{"do":"open","id":"U1"}: show it, or one of the screens home, curriculum, units, library, notes, assessments, bank, students, settings`;
+{"do":"open","id":"U1"}: show it, or one of the screens home, curriculum, units, library, scheme, timetable, department, notes, assessments, bank, students, settings`;
 
 // ------------------------------------------------------- what can be meant --
 
@@ -148,7 +148,7 @@ export function describe(ws: Workspace, budget = 60_000): { listing: string; tar
 
 // ------------------------------------------------------------ from words to steps --
 
-const SCREENS: Record<string, string> = { home: '/', curriculum: '/curriculum', units: '/units', library: '/library', notes: '/notes', assessments: '/assessments', bank: '/bank', students: '/students', settings: '/settings' };
+const SCREENS: Record<string, string> = { home: '/', curriculum: '/curriculum', units: '/units', library: '/library', scheme: '/scheme', timetable: '/timetable', department: '/department', notes: '/notes', assessments: '/assessments', bank: '/bank', students: '/students', settings: '/settings' };
 const COMMAND = /\b(creat|mak|writ|generat|add|delet|remov|renam|mov|chang|edit|updat|set|approv|unlock|open|show|export|download|find|look|link|unlink|attach|prepar|draft|writ|draw|search|look|import|tidy|sort|organi[sz]|clean|paus|resum|continu|stop|plan|giv|produc|compos|assign|upload|read|revis|rewrit|shorten|expand|simplif|replac|put|build|suggest|regenerat|refresh|start|run|do|fix|correct|extract|complet|finish|fill|turn|switch|use)(e|es|ed|ing|s|y|ify|te|it)?\b/i;
 /** Whether a message may ask for something to be done; the AI makes the decision. */
 export const soundsLikeCommand = (message: string): boolean => COMMAND.test(message) || Object.values(TASK_LABEL).some((l) => message.toLowerCase().includes(l.toLowerCase()));

@@ -6,7 +6,7 @@ import { fingerprint } from './workspace';
 // else in which a student of this device is named: a class list added to the
 // library, for example. The database refuses the first three as well.
 
-export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons'] as const satisfies readonly Collection[];
+export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'plans'] as const satisfies readonly Collection[];
 export type CloudKind = (typeof CLOUD_KINDS)[number] | 'settings';
 export const isCloudKind = (kind: string): kind is CloudKind => kind === 'settings' || (CLOUD_KINDS as readonly string[]).includes(kind);
 

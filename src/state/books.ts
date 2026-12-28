@@ -1,10 +1,11 @@
 import type { Reference, Unit } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
-import { archiveFile, findOpenCopy, findRecord, sameBook, type OpenBook } from '../lib/books';
+import { archiveFile, findOpenCopy, findRecord, sameBook, type BookRecord, type OpenBook } from '../lib/books';
 import { download, named } from '../lib/download';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { defineJob, startJob, type JobContext } from './jobs';
-import { addReference } from './library';
+import { unitCtx, programmeTitle } from './helpers';
+import { addReference, linkCited } from './library';
 import { store, update, upsert } from './store';
 
 // The books a curriculum names, looked up online: a copy that is free to use
@@ -36,6 +37,7 @@ export async function addOpenBook(book: OpenBook, opts: { unitIds?: string[]; ci
 async function findBooks(unitId: string, ctx: JobContext): Promise<void> {
   const unit = store.get().units.find((u) => u.id === unitId);
   if (!unit) return;
+  linkCited();
   const missing: string[] = [];
   for (const citation of booksToFind(store.get().references, unit)) {
     const held = heldBook(store.get().references, citation);
@@ -104,3 +106,34 @@ export async function lookUpBooks(unitIds: string[]) {
   return startJob({ id: 'find-books', kind: 'find-books', label: 'Looking up reference books', link: '/library', payload: null, items });
 }
 export { findBooks };
+
+export interface Suggestion {
+  record: BookRecord;
+  topics: string;
+  /** A copy that is free to keep. */
+  open?: OpenBook;
+}
+/** More books for a unit. AI names them; only those a library catalogue knows, by title and author, are shown. */
+export async function suggestBooks(unit: Unit, signal: AbortSignal, onStep: (message: string) => void): Promise<{ found: Suggestion[]; dropped: number }> {
+  await requireAi();
+  const ws = store.get();
+  const have = [...unit.references, ...ws.references.filter((r) => r.unitIds.includes(unit.id) && r.category === 'textbook').map((r) => r.name)];
+  onStep('Asking AI which books fit this unit…');
+  const named = await ai.suggestBooks({ programme: programmeTitle(ws, unit), unit: unitCtx(unit), topics: unit.topics.map((t) => t.title), have }, signal);
+  const found: Suggestion[] = [];
+  let failed = 0;
+  for (const b of named) {
+    onStep(`Checking “${b.title}” in the library catalogue…`);
+    const record = b.authors.length ? await findRecord(b, signal).catch(() => void (failed += 1)) : undefined;
+    signal.throwIfAborted();
+    if (!record || found.some((f) => f.record.url === record.url)) continue;
+    const open = await findOpenCopy({ title: record.title, authors: b.authors, year: b.year }, signal).catch(() => undefined);
+    signal.throwIfAborted();
+    found.push({ record, topics: b.topics, open });
+  }
+  if (!found.length && failed) throw new Error('The library catalogue did not answer. Try again later.');
+  return { found, dropped: named.length - found.length };
+}
+/** As it is written in a reading list. */
+export const citationOf = (r: Pick<BookRecord, 'title' | 'authors' | 'year'>): string => `${r.authors.slice(0, 3).join(', ')}. ${r.title}${r.year ? ` (first published ${r.year})` : ''}`;
+

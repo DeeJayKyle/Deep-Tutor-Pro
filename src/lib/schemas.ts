@@ -96,6 +96,25 @@ export const ExamFormatSchema = z.object({
 /** Books read out of a curriculum's reference list; `entry` counts from 1. */
 export const BooksSchema = z.object({ books: z.array(z.object({ entry: z.coerce.number().int().min(1), title: text.min(2), authors: z.array(text).catch([]), year: z.coerce.number().int().catch(0) })) });
 
+/** Books to look for; each is checked against a catalogue before it is shown. */
+export const MoreBooksSchema = z.object({ books: z.array(z.object({ title: text.min(3), authors: z.array(text).catch([]), year: z.coerce.number().int().catch(0), topics: text.catch('') })) });
+
+/** Lesson plans as normaliseLessons leaves them. */
+export const LessonPlansSchema = z.object({
+  lessons: z.array(
+    z.object({
+      lesson: z.number().int(),
+      objectives: z.array(text),
+      methods: z.array(text),
+      documents: z.array(z.number().int()),
+      equipment: z.array(text),
+      assessment: text,
+      homework: text,
+      stages: z.array(z.object({ title: text, minutes: z.number().min(0), tutor: text, learners: text })).min(2),
+    }),
+  ).min(1),
+});
+
 export const AnswerSchema = z.object({ answer: text.min(1) });
 export const MarkdownSchema = z.object({ markdown: text.min(1) });
 

@@ -80,6 +80,7 @@ export interface Unit extends Tracked {
   analysed: boolean; // detailed outline extracted
   grading?: GradingScheme; // its own components, bands and pass mark; otherwise those of the settings
   proposal?: OutlineProposal; // the outline as read again from the curriculum, waiting for the tutor
+  pace?: { minutes: number; perWeek: number }; // lessons where the timetable has none
   outlineSuggested?: boolean; // topics proposed by AI, not in the curriculum; until the tutor has checked them
   createdAt: string;
   updatedAt: string;
@@ -442,6 +443,32 @@ export interface Lesson extends Tracked {
   updatedAt?: string;
 }
 
+export interface LessonStage {
+  title: string;
+  minutes: number;
+  tutor: string;
+  learners: string;
+}
+/** What is written about one lesson of the scheme of work (lib/scheme.ts), found by its topic and place in it. */
+export interface LessonPlan extends Tracked {
+  id: ID;
+  unitId: ID;
+  topicId: ID;
+  part: number; // 1 = the first lesson on this topic
+  minutes: number; // the length it was planned for
+  objectives: string[]; // of this lesson; [] = those of the outline
+  methods: string[];
+  resources: string[];
+  stages: LessonStage[];
+  assessment: string;
+  homework: string;
+  status: 'draft' | 'final';
+  sourceIds: ID[];
+  model: string; // '' = written by the tutor
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Settings extends Tracked {
   institution: string;
   tutorName: string;
@@ -474,6 +501,7 @@ export interface Workspace {
   marks: MarkEntry[];
   chats: Chat[];
   lessons: Lesson[];
+  plans: LessonPlan[];
   results: ResultSheet[];
   attendance: Attendance[];
   trash: TrashEntry[];
@@ -486,4 +514,4 @@ export interface Workspace {
 
 export type Collection = Exclude<keyof Workspace, 'schema' | 'settings' | 'updatedAt' | 'deleted'>;
 
-export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'results', 'attendance', 'trash', 'versions'];
+export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'plans', 'results', 'attendance', 'trash', 'versions'];

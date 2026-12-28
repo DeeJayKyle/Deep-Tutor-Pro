@@ -2,7 +2,7 @@ import type {
   Attendance,
   Collection,
   GradingScheme,
-  Lesson,
+  Lesson, LessonPlan,
   MarkChange,
   NoteVersion,
   ResultSheet,
@@ -149,6 +149,7 @@ export function emptyWorkspace(): Workspace {
     marks: [],
     chats: [],
     lessons: [],
+    plans: [],
     results: [],
     attendance: [],
     trash: [],
@@ -286,6 +287,7 @@ function normUnit(r: Raw): Unit {
     analysed: Boolean(r.analysed),
     ...(normScheme(r.grading) ? { grading: normScheme(r.grading) } : {}),
     ...(isObj(r.proposal) && arr(r.proposal.topics).length ? { proposal: normOutline(r.proposal) } : {}),
+    ...(isObj(r.pace) ? { pace: { minutes: Math.min(600, Math.max(10, Math.round(num(r.pace.minutes, 120)))), perWeek: Math.min(20, Math.max(1, Math.round(num(r.pace.perWeek, 1)))) } } : {}),
     ...(r.outlineSuggested ? { outlineSuggested: true } : {}),
     createdAt: str(r.createdAt, t),
     updatedAt: str(r.updatedAt, t),
@@ -558,6 +560,28 @@ function normalizeFields(input: unknown): Workspace {
         }),
       )
       .filter((l) => !lessonProblem(l)),
+    plans: arr(r.plans)
+      .map(
+        (p): LessonPlan => ({
+          id: id(p.id, 'lp-'),
+          unitId: str(p.unitId),
+          topicId: str(p.topicId),
+          part: Math.max(1, Math.round(num(p.part, 1))),
+          minutes: Math.max(0, Math.round(num(p.minutes, 0))),
+          objectives: strs(p.objectives),
+          methods: strs(p.methods),
+          resources: strs(p.resources),
+          stages: arr(p.stages).map((s) => ({ title: str(s.title), minutes: Math.max(0, Math.round(num(s.minutes, 0))), tutor: str(s.tutor), learners: str(s.learners) })),
+          assessment: str(p.assessment),
+          homework: str(p.homework),
+          status: oneOf(p.status, ['draft', 'final'] as const, 'draft'),
+          sourceIds: strs(p.sourceIds),
+          model: str(p.model),
+          createdAt: str(p.createdAt, t),
+          updatedAt: str(p.updatedAt, t),
+        }),
+      )
+      .filter((p) => p.unitId && p.topicId),
     results: arr(r.results).flatMap((x): ResultSheet[] => {
       const grading = normScheme(x.grading);
       if (!grading || !str(x.unitId)) return [];

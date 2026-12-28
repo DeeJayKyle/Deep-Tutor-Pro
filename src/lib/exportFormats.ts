@@ -10,6 +10,21 @@ export interface DocMeta {
   institution?: string;
   status?: 'draft' | 'final';
   aiAssisted?: boolean;
+  /** Wide pages, for a table with many columns. */
+  landscape?: boolean;
+}
+
+/** How wide each column of a table should be, as shares of 1: no word broken, and more room for long texts. */
+export function columnShares(rows: string[][]): number[] {
+  const weights = rows[0].map((_, c) => {
+    const cells = rows.map((r) => plainText(r[c] ?? ''));
+    const word = Math.max(3, ...cells.flatMap((t) => t.split(/\s+/)).map((w) => Math.min(18, w.length)));
+    const longest = Math.max(...cells.slice(1).map((t) => t.length), 0);
+    // An empty column is there to be written in.
+    return Math.max(word * 1.2 + 3, longest ? Math.min(40, Math.sqrt(longest) * 3) : 12);
+  });
+  const sum = weights.reduce((a, b) => a + b, 0);
+  return weights.map((w) => w / sum);
 }
 
 export const MIME: Record<string, string> = {
@@ -96,17 +111,20 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
     else if (b.type === 'page') children.push(new Paragraph({ children: [new PageBreak()] }));
     else if (b.type === 'code') children.push(...b.text.split('\n').map((line) => new Paragraph({ children: [new TextRun({ text: line, font: 'Consolas', size: 18 })] })));
     else if (b.type === 'hr') children.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } } }));
-    else if (b.type === 'table')
+    else if (b.type === 'table') {
+      const shares = columnShares(b.rows).map((s) => Math.round(s * (meta.landscape ? 15398 : 9026)));
       children.push(
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: shares,
           rows: b.rows.map(
             (row, ri) =>
               new TableRow({
                 tableHeader: ri === 0,
                 children: row.map(
-                  (cell) =>
+                  (cell, ci) =>
                     new TableCell({
+                      width: { size: shares[ci], type: WidthType.DXA },
                       shading: ri === 0 ? { type: ShadingType.CLEAR, fill: 'E8EEF7', color: 'auto' } : undefined,
                       children: [new Paragraph({ children: runsFor(cell, ri === 0 ? { bold: true } : {}) })],
                     }),
@@ -116,6 +134,7 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
         }),
         new Paragraph(''),
       );
+    }
   }
   const doc = new Document({
     creator: meta.author || 'Deep Tutor Pro',
@@ -136,6 +155,7 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
     },
     sections: [
       {
+        ...(meta.landscape ? { properties: { page: { size: { orientation: d.PageOrientation.LANDSCAPE, width: 11906, height: 16838 }, margin: { top: 720, bottom: 720, left: 720, right: 720 } } } } : {}),
         footers: {
           default: new Footer({
             children: [
@@ -278,7 +298,7 @@ export async function readXlsxRows(file: Blob): Promise<string[][]> {
 
 export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: meta.landscape ? 'landscape' : 'portrait' });
   const W = pdf.internal.pageSize.getWidth();
   const H = pdf.internal.pageSize.getHeight();
   const M = 56;
@@ -345,23 +365,23 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
       pdf.line(M, y + 4, W - M, y + 4);
       y += 12;
     } else if (b.type === 'table') {
-      const cols = b.rows[0].length;
-      const cw = width / cols;
+      const widths = columnShares(b.rows).map((s) => s * width);
+      const left = widths.map((_, i) => M + widths.slice(0, i).reduce((a, w) => a + w, 0));
       pdf.setFontSize(9);
       for (const [ri, row] of b.rows.entries()) {
         pdf.setFont('helvetica', ri === 0 ? 'bold' : 'normal');
-        const cells: string[][] = row.map((c) => pdf.splitTextToSize(plainText(c), cw - 8));
+        const cells: string[][] = row.map((c, ci) => pdf.splitTextToSize(plainText(c), widths[ci] - 8));
         const rh = Math.max(...cells.map((c) => c.length)) * 11 + 8;
         ensure(rh);
         cells.forEach((lines, ci) => {
           if (ri === 0) {
             pdf.setFillColor(232, 238, 247);
-            pdf.rect(M + ci * cw, y, cw, rh, 'F');
+            pdf.rect(left[ci], y, widths[ci], rh, 'F');
           }
           pdf.setDrawColor(176, 183, 195);
-          pdf.rect(M + ci * cw, y, cw, rh);
+          pdf.rect(left[ci], y, widths[ci], rh);
           pdf.setTextColor(30, 30, 30);
-          pdf.text(lines, M + ci * cw + 4, y + 12);
+          pdf.text(lines, left[ci] + 4, y + 12);
         });
         y += rh;
       }

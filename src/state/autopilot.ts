@@ -8,7 +8,7 @@ import { analyseUnits } from './curriculumJobs';
 import { plural } from './helpers';
 import { cancelJob, defineJob, isHeld, otherWork, pauseJob, resumeJob, startJob, waitFor } from './jobs';
 import { incoming, type Incoming } from '../lib/folders';
-import { addReference, CATEGORY_LABEL, placeReference, type DocumentEdits } from './library';
+import { addReference, CATEGORY_LABEL, linkCited, placeReference, type DocumentEdits } from './library';
 import { isUntouched } from './steward';
 import { patch, store, update, upsert } from './store';
 
@@ -214,6 +214,7 @@ const filed = (ref: Reference) => `${CATEGORY_LABEL[ref.category]}${ref.unitIds.
 
 /** Documents of this run that had no unit to go to yet, now that there are more units and topics. */
 function linkDocuments(): void {
+  linkCited();
   const mine = new Set(run.references);
   const found = new Map<string, string[]>();
   for (const r of store.get().references) {
@@ -339,7 +340,7 @@ export function autopilotUndo(): string[] {
     for (const p of w.programmes.filter((x) => programmes.includes(x.id))) {
       const units = new Set(w.units.filter((u) => u.programmeId === p.id).map((u) => u.id));
       const classes = new Set(w.classes.filter((c) => c.programmeId === p.id).map((c) => c.id));
-      const used = [w.notes, w.papers, w.bank].some((list) => list.some((x) => units.has(x.unitId) && !isUntouched(x))) || w.students.some((s) => classes.has(s.classId));
+      const used = [w.notes, w.papers, w.bank, w.plans].some((list) => list.some((x) => units.has(x.unitId) && !isUntouched(x))) || w.students.some((s) => classes.has(s.classId));
       if (used) {
         kept.push(p.title);
         if (p.sourceReferenceId) keepRefs.add(p.sourceReferenceId);

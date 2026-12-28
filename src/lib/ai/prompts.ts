@@ -1,4 +1,4 @@
-import type { AssessmentBody, CommandBody, MatchBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, SuggestBody, UnitBody, UnitCtx, UpdateBody } from './types';
+import type { AssessmentBody, CommandBody, LessonsBody, MatchBody, NotesBody, OutlineBody, QuestionsBody, SolveBody, SourceText, SuggestBody, SuggestBooksBody, UnitBody, UnitCtx, UpdateBody } from './types';
 
 // The instructions sent to Gemini for each task. They are the ones version 2
 // used on the DeepTutor server (tests/prompts.test.ts holds them to that).
@@ -293,6 +293,46 @@ export function booksPrompt(citations: string[]): string {
     '',
     ...citations.map((c, i) => `${i + 1}. ${c}`),
   ].join('\n');
+}
+
+export function suggestBooksPrompt(req: SuggestBooksBody): string {
+  return [
+    unitLine(req.unit, req.programme),
+    `Topics: ${req.topics.join('; ')}`,
+    req.have.length ? `Known already, leave these out: ${req.have.slice(0, 40).join('; ')}` : '',
+    '',
+    'Name up to 8 more textbooks that lecturers of this unit use, at the level of this programme, the most useful first, as JSON:',
+    '{"books": [{"entry": 1, "title": "exact main title, without edition or publisher", "authors": ["surnames"], "year": 0, "topics": "which of the topics it is good for, in a few words"}]}',
+    'Prefer books that are free to read under an open licence. Name only books you are sure exist: each one is looked up in a library catalogue, and those that are not found are dropped.',
+  ].join('\n');
+}
+
+export const LESSON_SYSTEM = 'You are an experienced teacher trainer for tertiary health-science and technical programmes. You write lesson plans that a lecturer can teach from as they are, with learners who are active in every lesson. Reply with one JSON object and nothing else.';
+
+export function lessonsPrompt(req: LessonsBody): string {
+  return [
+    unitLine(req.unit, req.programme),
+    req.methods.length ? `Teaching methods in the curriculum: ${req.methods.join('; ')}` : '',
+    req.assessment ? `Assessment in the curriculum: ${req.assessment}` : '',
+    ...req.notes.map((n) => `The lecturer's notes “${n.title}” have these parts: ${n.headings.join('; ')}`),
+    '',
+    'Write a lesson plan for each of these lessons:',
+    ...req.lessons.map((l) =>
+      [
+        `Lesson ${l.number} (${l.minutes} minutes): ${l.topic}${l.of > 1 ? `, lesson ${l.part} of ${l.of} on this topic` : ''}`,
+        l.subtopics.length ? `  Content: ${l.subtopics.join('; ')}` : '',
+        l.objectives.length ? `  Objectives in the curriculum: ${l.objectives.join('; ')}` : '',
+        l.practicals ? `  Practicals: ${l.practicals}` : '',
+      ].filter(Boolean).join('\n'),
+    ),
+    '',
+    'Return JSON: {"lessons": [{"lesson": 1, "objectives": ["what learners can do after this lesson, starting with a verb that can be observed"], "methods": [""], "documents": [1], "equipment": ["board, models, samples, forms …"], "stages": [{"title": "Introduction", "minutes": 10, "tutor": "", "learners": ""}], "assessment": "how the lecturer checks in the lesson that the objectives are met, with the questions or task", "homework": ""}]}.',
+    'Teach exactly the content given for each lesson: nothing of the other lessons, and leave nothing out. Give 2 to 4 objectives that keep to those of the curriculum.',
+    'Give 4 to 7 stages from introduction to conclusion whose minutes add up to exactly the length of the lesson. For each say concretely what the lecturer does and what the learners do, with the example, case, question or task to use.',
+    req.sources.length ? `"documents" are numbers from this list, only where one is really useful: ${req.sources.map((s, i) => `${i + 1} = ${s.title}`).join('; ')}. Never give page numbers.` : 'Leave "documents" empty.',
+    '',
+    sourcesBlock(req.sources, 24_000),
+  ].filter((x, i, all) => x || all[i - 1]).join('\n');
 }
 
 export const ASSISTANT_SYSTEM = 'You operate the app of a lecturer on their behalf. You turn what they ask for into actions from a fixed list, for the exact items they mean. Reply with one JSON object and nothing else.';

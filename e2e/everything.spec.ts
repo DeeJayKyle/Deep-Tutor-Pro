@@ -74,18 +74,19 @@ for (const matchLibrary of ['auto', 'ask'] as const)
   await page.getByRole('button', { name: 'Create everything' }).click();
   const dialog = page.getByRole('dialog', { name: 'Create for Year 2 · Semester 1' });
   await dialog.getByLabel(/Reference books/).uncheck();
-  await dialog.getByRole('button', { name: 'Create 7 items' }).click();
+  await dialog.getByRole('button', { name: 'Create 8 items' }).click();
   if (matchLibrary === 'ask') {
     const question = page.getByRole('dialog', { name: 'Use these documents from your library?' });
     await expect(question.getByText('Dispensing-handbook.pdf')).toBeVisible();
     await question.getByRole('button', { name: 'Use 1 document' }).click();
   } else await expect(page.getByText('From your library: Dispensing-handbook.pdf')).toBeVisible();
-  await expect.poll(() => ['notes', 'questions', 'assessment'].map((t) => gemini.calls.filter((c) => c.task === t).length), { timeout: 20_000 }).toEqual([2, 2, 3]);
+  await expect.poll(() => ['plans', 'notes', 'questions', 'assessment'].map((t) => gemini.calls.filter((c) => c.task === t).length), { timeout: 20_000 }).toEqual([5, 2, 2, 3]);
   expect(gemini.calls.find((c) => c.task === 'notes')?.prompt).toContain('Dispensing-handbook.pdf');
   await page.goto('/#/units/u4');
   await page.getByText(/^\d+% complete$/).click();
   await expect(page.getByText('Lecture notes: 100% (2 of 2 topics)')).toBeVisible();
   await expect(page.getByText('Exams: 100%')).toBeVisible();
+  await expect(page.getByText('Lesson plans: 100%')).toBeVisible();
 });
 
 test('the assistant shows its plan, and works in the app after a yes', async ({ page }) => {
@@ -122,7 +123,7 @@ test('books of the curriculum: a free copy is added, for others the details', as
   await page.route('https://openlibrary.org/**', (r) => r.fulfill({ json: { docs: [] }, headers: cors }));
   await page.route('https://books.example.org/**', (r) => r.fulfill({ body: 'Pharmaceutics is the science of dosage form design.', contentType: 'text/plain', headers: cors }));
   await page.goto('/#/units/u0?tab=references');
-  await page.getByRole('button', { name: 'Look them up online' }).click();
+  await page.getByRole('button', { name: 'Find and download' }).click();
   await expect(page.getByRole('link', { name: 'In your library' })).toBeVisible({ timeout: 20_000 });
   await page.getByRole('link', { name: 'In your library' }).click();
   await expect(page.getByRole('dialog').getByText(/CC BY/)).toBeVisible();

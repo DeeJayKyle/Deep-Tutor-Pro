@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, GraduationCap, Plus, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
-import { exportDocument, buildXlsx, readXlsxRows, saveBlob, fileName } from '../lib/exporters';
+import { readTable } from '../lib/table';
+import { exportDocument, buildXlsx, saveBlob, fileName } from '../lib/exporters';
 import { cellText, gpa, parseScore, rank, stats } from '../lib/grading';
 import { resultOf, resultText } from '../lib/results';
-import { parseCsv, parseRoster } from '../lib/roster';
+import { parseRoster } from '../lib/roster';
 import { sortUnits } from '../lib/curriculum';
 import { classify, termLabel, termsOf } from '../lib/scope';
 import { fullName, normStudent, now, uid, unitLabel } from '../lib/workspace';
@@ -191,7 +192,7 @@ function ClassPage({ id }: { id: string }) {
 
   const readRoster = (file: File) =>
     run('import', async () => {
-      const rows = /\.xlsx?$/i.test(file.name) ? await readXlsxRows(file) : parseCsv(await file.text());
+      const rows = await readTable(file);
       if (!parseRoster(rows).rows.length) throw new Error('No students were found. The first row must hold column names such as “Reg No”, “Name”, “Gender”.');
       setImportRows(rows);
     });
@@ -263,7 +264,7 @@ function ClassPage({ id }: { id: string }) {
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
               <Input className="pl-9" placeholder="Search this class" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search class" />
             </div>
-            <FileButton accept=".csv,.xlsx,.txt" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void readRoster(f[0])} disabled={busy === 'import'}>
+            <FileButton icon={<Upload className="h-4 w-4" />} onFiles={(f) => void readRoster(f[0])} disabled={busy === 'import'}>
               Import list (Excel/CSV)
             </FileButton>
             <Button icon={<Download className="h-4 w-4" />} busy={busy === 'export'} onClick={() => void exportRoster()} disabled={!students.length}>

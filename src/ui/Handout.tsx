@@ -16,7 +16,9 @@ export function Handout() {
   const { toast } = useUi();
   const units = sortUnits(ws.units);
   const [chosen, setChosen] = useState('');
-  const unit = units.find((u) => u.id === chosen) ?? units[0];
+  // At first one that has something to give.
+  const ready = useMemo(() => units.find((u) => ((h) => h.notes.length || h.questions.length)(handoutOf(ws, u))), [ws]);
+  const unit = units.find((u) => u.id === chosen) ?? ready ?? units[0];
   const [left, setLeft] = useState<string[]>([]);
   const [quiz, setQuiz] = useState(true);
   const [answers, setAnswers] = useState(true);

@@ -118,8 +118,8 @@ describe('completion', () => {
   it('counts every aspect', () => {
     const ws = store.get();
     const c = completionOf(ws)(ws.units);
-    expect(Object.fromEntries(c.parts.map((p) => [p.aspect, `${p.done}/${p.total}`]))).toEqual({ outline: '1/2', references: '0/2', notes: '1/3', approved: '0/3', questions: '0/3', tests: '0/2', assignments: '0/2', exams: '0/2' });
-    expect(percent(c.overall)).toBe(10);
+    expect(Object.fromEntries(c.parts.map((p) => [p.aspect, `${p.done}/${p.total}`]))).toEqual({ outline: '1/2', references: '0/2', plans: '0/2', notes: '1/3', approved: '0/3', questions: '0/3', tests: '0/2', assignments: '0/2', exams: '0/2' });
+    expect(percent(c.overall)).toBe(9);
   });
   it('says 100% only when nothing is missing', () => {
     expect([percent(0.999), percent(0.001), percent(1), percent(0)]).toEqual([99, 1, 100, 0]);

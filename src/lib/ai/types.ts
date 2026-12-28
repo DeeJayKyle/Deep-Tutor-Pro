@@ -99,6 +99,25 @@ export interface SuggestBody {
   sources: SourceText[];
 }
 
+export interface LessonsBody {
+  programme: string;
+  unit: UnitCtx;
+  /** What the curriculum says about teaching and assessing this unit. */
+  methods: string[];
+  assessment: string;
+  lessons: { number: number; minutes: number; topic: string; part: number; of: number; subtopics: string[]; objectives: string[]; practicals: string }[];
+  /** The lecturer's own notes on these topics, by their headings. */
+  notes: { title: string; headings: string[] }[];
+  sources: Sources;
+}
+export interface SuggestBooksBody {
+  programme: string;
+  unit: UnitCtx;
+  topics: string[];
+  /** What the lecturer has or the curriculum names already. */
+  have: string[];
+}
+
 export interface MatchBody {
   name: string;
   category: string;

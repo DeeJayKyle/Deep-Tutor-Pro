@@ -1,0 +1,5 @@
+-- Lesson plans are part of the cloud copy. They name units, topics and methods,
+-- never students. Run it once in the SQL editor, after the files before it.
+alter table public.workspace_items drop constraint workspace_items_kind_check;
+alter table public.workspace_items add constraint workspace_items_kind_check
+  check (kind in ('programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'plans', 'settings'));

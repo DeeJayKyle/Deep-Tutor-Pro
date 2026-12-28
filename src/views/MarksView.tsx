@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, History, Redo2, TriangleAlert, Undo2, Upload } from 'lucide-react';
 import type { CellValue, ClassGroup, SpecialMark, Student, Unit } from '../lib/model';
-import { buildXlsx, fileName, readXlsxRows, saveBlob } from '../lib/exporters';
+import { readTable } from '../lib/table';
+import { buildXlsx, fileName, saveBlob } from '../lib/exporters';
 import { borderline, cellText, latestAttempt, parseCell, rank, scoresFor, SPECIAL_LABEL, stats, validateBands, validateComponents } from '../lib/grading';
 import { approveResults, isLocked, publishResults, resultOf, resultText, schemeOf } from '../lib/results';
 import { applyCells, cellKey, emptyHistory, invert, parseClipboard, planPaste, record, type CellChange, type PastePlan } from '../lib/marksheet';
-import { parseCsv } from '../lib/roster';
 import { sortUnits } from '../lib/curriculum';
 import { fullName, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
@@ -181,7 +181,7 @@ export default function MarksView({ classId }: { classId: string }) {
   const importSheet = (file: File) =>
     run('import', async () => {
       if (!unit) return;
-      const rows = /\.xlsx?$/i.test(file.name) ? await readXlsxRows(file) : parseCsv(await file.text());
+      const rows = await readTable(file);
       const [head, ...body] = rows;
       if (!head) throw new Error('The file is empty.');
       const regCol = head.findIndex((h) => /reg|adm|index/i.test(h));
@@ -221,7 +221,7 @@ export default function MarksView({ classId }: { classId: string }) {
       actions={
         unit && (
           <>
-            <FileButton accept=".xlsx,.csv" icon={<Upload className="h-4 w-4" />} onFiles={(f) => void importSheet(f[0])} disabled={busy === 'import' || allLocked}>
+            <FileButton icon={<Upload className="h-4 w-4" />} onFiles={(f) => void importSheet(f[0])} disabled={busy === 'import' || allLocked}>
               Import
             </FileButton>
             <Button icon={<Undo2 className="h-4 w-4" />} disabled={!steps.undo.length} title="Undo (Ctrl+Z)" onClick={() => step('undo')}>

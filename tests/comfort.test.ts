@@ -71,9 +71,9 @@ describe('AI drafts for the semesters that were chosen', () => {
   });
   it('writes nothing for other semesters', () => {
     const ws = build({ references: [{ id: 'cur', name: 'C', category: 'curriculum', text: 'x' }], programmes: [{ id: 'p', title: 'Diploma', sourceReferenceId: 'cur' }] });
-    expect(missing(ws, 'all', () => false).content).toHaveLength(6);
+    expect(missing(ws, 'all', () => false).content.map((i) => i.split(':')[0]).sort()).toEqual(['bank', 'bank', 'bank', 'note', 'note', 'note', 'plans', 'plans']);
     setPrefs({ autoTerms: ['p|1|2'] });
-    expect(missing(ws, 'all', () => false).content).toEqual(['note:b/t3', 'bank:b/t3']);
+    expect(missing(ws, 'all', () => false).content).toEqual(['plans:b/t3/1', 'note:b/t3', 'bank:b/t3']);
     setPrefs({ autoTerms: [] });
   });
 });

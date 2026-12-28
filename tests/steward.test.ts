@@ -5,13 +5,14 @@ import { emptyWorkspace, normalizeWorkspace } from '../src/lib/workspace';
 import { setPrefs } from '../src/lib/prefs';
 import { allJobs, cancelJob } from '../src/state/jobs';
 import { hold, isUntouched, missing, SHARED_DAILY, tend } from '../src/state/steward';
+import { unplanned } from '../src/state/scheme';
 import { loadWorkspace, patch, replaceWorkspace, store, update } from '../src/state/store';
 
 vi.mock('../src/lib/ai/key', async (original) => ({ ...(await original<object>()), aiKey: () => 'k', keySource: vi.fn(() => 'own') }));
 vi.mock('../src/lib/ai/router', async (original) => ({
   ...(await original<object>()),
   requireAi: async () => undefined,
-  ai: { unitDetail: vi.fn(), suggestOutline: vi.fn(), matchReference: vi.fn(), notes: vi.fn(), questions: vi.fn() },
+  ai: { unitDetail: vi.fn(), suggestOutline: vi.fn(), matchReference: vi.fn(), notes: vi.fn(), questions: vi.fn(), lessonPlans: vi.fn() },
 }));
 
 const topic = (title: string) => ({ title, hours: 5, objectives: [], subtopics: [], practicals: '' });
@@ -48,6 +49,7 @@ beforeEach(async () => {
   vi.mocked(ai.unitDetail).mockReset().mockResolvedValue(detail());
   vi.mocked(ai.suggestOutline).mockReset().mockResolvedValue(detail('Absorption'));
   vi.mocked(ai.matchReference).mockReset().mockResolvedValue([0]);
+  vi.mocked(ai.lessonPlans).mockReset().mockImplementation(async (b) => ({ lessons: b.lessons.map((l) => ({ lesson: l.number, objectives: [], methods: [], documents: [], equipment: [], assessment: '', homework: '', stages: [{ title: 'A', minutes: 1, tutor: 'x', learners: '' }] })), model: 'm' }));
   vi.mocked(ai.notes).mockReset().mockResolvedValue({ markdown: '# N', model: 'm' });
   vi.mocked(ai.questions).mockReset().mockResolvedValue({ questions: [question], model: 'm' } as never);
   await load();
@@ -60,6 +62,9 @@ describe('what AI does by itself', () => {
     expect(ws.units.map((u) => [u.topics.length, !!u.outlineSuggested])).toEqual([[2, false], [1, true], [0, false]]);
     expect(ws.references[1].unitIds).toEqual([`a${n}`]);
     expect([ws.notes.length, ws.bank.length]).toEqual([3, 3]);
+    expect(ws.units.map((u) => unplanned(ws, u).length)).toEqual([0, 0, 0]);
+    expect(ws.plans.length).toBeGreaterThan(5);
+    expect(ws.plans.every((x) => x.status === 'draft')).toBe(true);
     expect(ws.notes.every((x) => x.status === 'draft')).toBe(true);
     // The linked book was used.
     expect(vi.mocked(ai.notes).mock.calls.some(([b]) => b.sources.some((s) => s.title === 'Book.pdf'))).toBe(true);

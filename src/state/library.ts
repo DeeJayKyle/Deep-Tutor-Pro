@@ -1,3 +1,4 @@
+import { citedBook } from '../lib/books';
 import type { Reference, ReferenceCategory, Unit, Workspace } from '../lib/model';
 import { combine, findDuplicate } from '../lib/duplicates';
 import { categoryOf, placeOf } from '../lib/folders';
@@ -8,7 +9,7 @@ import { keepOriginal } from '../lib/originals';
 import { getPrefs } from '../lib/prefs';
 import { aboutStudents } from '../lib/private';
 import { now, uid } from '../lib/workspace';
-import { store, upsert } from './store';
+import { store, update, upsert } from './store';
 
 export const CATEGORY_LABEL: Record<ReferenceCategory, string> = {
   curriculum: 'Curriculum / teacher’s guide',
@@ -100,6 +101,15 @@ export function placeReference(ws: Workspace, name: string, folder: string | und
   return found.length || near.length === ws.units.length ? found : matchUnits(ws.units, name, text);
 }
 
+/** The units whose reading list names this document, and how it is written there. */
+export function citedIn(ws: Workspace, name: string, text: string): { unitIds: string[]; citation?: string } {
+  const found = ws.units.flatMap((u) => {
+    const citation = citedBook(u.references, name, text);
+    return citation ? [{ id: u.id, citation }] : [];
+  });
+  return { unitIds: found.map((f) => f.id), citation: found[0]?.citation };
+}
+
 /** Read a file on the device and add it to the library. */
 export async function addReference(file: File, opts: AddOptions = {}): Promise<Reference> {
   const ex = await extractTextFromMedia(file, opts.onProgress, opts.signal, opts.aiPages);
@@ -115,6 +125,7 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
   const byContent = guessCategory(file.name, ex.text);
   const edits = opts.edits?.() ?? {};
   const category = edits.category ?? opts.category ?? (byContent === 'curriculum' || !opts.folder ? byContent : (categoryOf(opts.folder) ?? byContent));
+  const cited = category === 'textbook' || category === 'guideline' || category === 'other' ? citedIn(store.get(), edits.name || file.name, ex.text) : { unitIds: [] };
   const ref: Reference = {
     id: uid('r-'),
     name: edits.name || file.name,
@@ -125,7 +136,8 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
     pages: ex.pages,
     ocrPages: ex.ocrPages,
     // A curriculum is about all of its units; the programme itself points to it.
-    unitIds: edits.unitIds ?? (opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : placeReference(store.get(), file.name, opts.folder, ex.text)),
+    unitIds: edits.unitIds ?? (opts.unitIds?.length || category === 'curriculum' ? (opts.unitIds ?? []) : [...new Set([...cited.unitIds, ...placeReference(store.get(), file.name, opts.folder, ex.text)])]),
+    ...(cited.citation ? { citation: cited.citation } : {}),
     ...(edits.category || edits.unitIds ? { handSorted: true } : {}),
     ...(opts.folder ? { folder: opts.folder } : {}),
     ...opts.origin,
@@ -158,4 +170,20 @@ export function addResearch(title: string, markdown: string, unitId: string): Re
   const ref: Reference = { id: uid('r-'), name: `AI research: ${title || 'report'}`, category: 'other', mime: 'text/markdown', size: new Blob([text]).size, text, pages: 0, ocrPages: 0, unitIds: unitId ? [unitId] : [], handSorted: true, addedAt: now() };
   upsert('references', ref);
   return ref;
+}
+
+/** Books that were in the library before the curriculum that names them: linked to its units. Documents sorted by hand are left alone. */
+export function linkCited(): void {
+  const ws = store.get();
+  const found = new Map<string, { unitIds: string[]; citation?: string }>();
+  for (const r of ws.references) {
+    if (r.handSorted || r.recordOnly || !r.text || !['textbook', 'guideline', 'other'].includes(r.category)) continue;
+    const cited = citedIn(ws, r.name, r.text);
+    if (cited.unitIds.some((id) => !r.unitIds.includes(id))) found.set(r.id, cited);
+  }
+  if (!found.size) return;
+  update((w) => ({ ...w, references: w.references.map((r) => {
+    const cited = found.get(r.id);
+    return cited ? { ...r, unitIds: [...new Set([...r.unitIds, ...cited.unitIds])], citation: r.citation ?? cited.citation, updatedAt: now() } : r;
+  }) }));
 }

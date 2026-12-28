@@ -1,5 +1,5 @@
 import type { ReferenceCategory, Workspace } from './model';
-import { ACCEPT } from './extract';
+import { READABLE } from './extract';
 import type { Scope } from './scope';
 
 // Folders of documents, with everything in their subfolders. The names of the
@@ -17,7 +17,6 @@ export interface Incoming {
   open: (signal?: AbortSignal) => Promise<File>;
 }
 
-const READABLE = new Set(ACCEPT.split(',').filter((x) => x.startsWith('.')).map((x) => x.slice(1)));
 /** Worth opening: a kind of document the app reads, and not a hidden or temporary file. */
 export const readable = (path: string): boolean => !/(^|\/)(\.|~\$|__MACOSX\/|node_modules\/)/.test(path) && READABLE.has(/\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? '');
 

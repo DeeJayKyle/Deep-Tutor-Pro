@@ -122,12 +122,23 @@ Every copy follows the latest GitHub release:
 - **Web** (`/pro/`) checks for a new build every hour and whenever it comes back to the foreground. The new build is used the next time the app is opened. A banner offers **Update now** to switch straight away. It never reloads by itself, so nothing you are typing is lost.
 - **Windows "Restart now"** saves pending edits first and warns if an AI task is still running.
 
-Android only installs an update over the existing app when both are signed with the same key. Add a permanent key to the repository secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, optional `ANDROID_KEY_PASSWORD`), for example:
+Android only installs an update over the existing app when both are signed with the same key. Make a permanent key once. On Windows, in PowerShell:
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK   # Java; then close PowerShell and open it again
+cd $HOME\Documents
+keytool -genkeypair -keystore deep-tutor-pro.p12 -storetype PKCS12 -alias deeptutorpro -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Deep Tutor Pro"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\deep-tutor-pro.p12")) | Set-Clipboard
+```
+
+`keytool` asks for a new password twice. The last line copies the key for pasting. Under **Settings › Secrets and variables › Actions** add three repository secrets: `ANDROID_KEYSTORE_BASE64` (paste), `ANDROID_KEYSTORE_PASSWORD` (the password) and `ANDROID_KEY_ALIAS` (`deeptutorpro`). Keep the file and the password in two safe places: without them no update can ever be installed over the app again. Never commit the file.
+
+On Linux or macOS:
 
 ```bash
 keytool -genkeypair -keystore deep-tutor-pro.p12 -storetype PKCS12 -alias deeptutorpro \
   -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Deep Tutor Pro"
-base64 -w0 deep-tutor-pro.p12   # paste into ANDROID_KEYSTORE_BASE64; keep the file safe
+base64 < deep-tutor-pro.p12   # paste into ANDROID_KEYSTORE_BASE64
 ```
 
 Without this secret, each build uses a temporary key. Updating then needs an uninstall and reinstall, so export your data first.

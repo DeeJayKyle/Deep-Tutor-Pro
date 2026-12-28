@@ -13,12 +13,14 @@ import { patch, remove, update, upsert, useWorkspace } from '../state/store';
 import { docMeta, plural } from '../state/helpers';
 import { useContextMenu } from '../ui/ContextMenu';
 import { studentMenu } from '../ui/menus';
+import { useBinned } from '../ui/binned';
+import { NewClass, NewStudent } from '../ui/CreateForms';
+import { Promote } from '../ui/Promote';
+import { RosterImport, STATUSES } from '../ui/RosterImport';
 import { StudentLink } from '../ui/previews';
 import MarksView, { unitsForClass } from './MarksView';
 import { useAuditGate } from './AuditDialog';
 import { A, Badge, Button, Card, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Stat, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
-
-const STATUSES: StudentStatus[] = ['Active', 'Suspended', 'Deferred', 'Discontinued', 'Completed', 'Graduated'];
 
 export default function StudentsView() {
   const route = useRoute();
@@ -29,16 +31,13 @@ export default function StudentsView() {
   return <Overview />;
 }
 
-function newClass(year = 1, programmeId?: string): ClassGroup {
-  return { id: uid('cl-'), programmeId, name: `Year ${year} class`, year, semester: 1, intake: String(new Date().getFullYear()), academicYear: '', notes: '', createdAt: now() };
-}
-
 // ---------------------------------------------------------------- Overview --
 
 function Overview() {
   const ws = useWorkspace();
   const route = useRoute();
   const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
   const forUnit = ws.units.find((u) => u.id === route.query.get('unit'));
   const terms = [...new Map([...ws.classes].sort((a, b) => a.year - b.year || (a.semester ?? 0) - (b.semester ?? 0) || a.name.localeCompare(b.name)).map((c) => [termLabel(c.year, c.semester), c])).keys()];
   const found = q.trim()
@@ -52,16 +51,13 @@ function Overview() {
         <Button
           variant="primary"
           icon={<Plus className="h-4 w-4" />}
-          onClick={() => {
-            const c = { ...newClass(1, ws.programmes[0]?.id), academicYear: ws.settings.academicYear };
-            upsert('classes', c);
-            navigate(`/students/class/${c.id}`);
-          }}
+          onClick={() => setAdding(true)}
         >
           Add class
         </Button>
       }
     >
+      {adding && <NewClass onClose={() => setAdding(false)} />}
       {forUnit && (
         <Card className="mb-4" title={`Record marks for ${unitLabel(forUnit)}`}>
           <div className="flex flex-wrap gap-2">
@@ -174,7 +170,10 @@ function ClassPage({ id }: { id: string }) {
   const [tab, setTab] = useState<'students' | 'results' | 'details'>('students');
   const [q, setQ] = useState('');
   const openMenu = useContextMenu();
-  const [importRows, setImportRows] = useState<ReturnType<typeof parseRoster> | null>(null);
+  const [importRows, setImportRows] = useState<string[][] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [promoting, setPromoting] = useState(false);
+  const binned = useBinned();
   const cls = ws.classes.find((c) => c.id === id);
   if (!cls)
     return (
@@ -187,43 +186,14 @@ function ClassPage({ id }: { id: string }) {
   const units = unitsForClass(ws.units, cls);
   const set = (c: Partial<ClassGroup>) => patch('classes', cls.id, c);
 
-  const addStudent = () => {
-    const s = normStudent({ id: uid('st-'), classId: cls.id, admissionDate: new Date().toISOString().slice(0, 10) });
-    upsert('students', s);
-    navigate(`/students/${s.id}`);
-  };
+  const addStudent = () => setAdding(true);
 
   const readRoster = (file: File) =>
     run('import', async () => {
       const rows = /\.xlsx?$/i.test(file.name) ? await readXlsxRows(file) : parseCsv(await file.text());
-      const parsed = parseRoster(rows);
-      if (!parsed.rows.length) throw new Error('No students were found. The first row must hold column names such as “Reg No”, “Name”, “Gender”.');
-      setImportRows(parsed);
+      if (!parseRoster(rows).rows.length) throw new Error('No students were found. The first row must hold column names such as “Reg No”, “Name”, “Gender”.');
+      setImportRows(rows);
     });
-
-  const applyImport = () => {
-    if (!importRows) return;
-    const t = now();
-    let added = 0;
-    let updated = 0;
-    update((w) => {
-      const list = [...w.students];
-      for (const r of importRows.rows) {
-        const reg = r.values.regNo?.trim().toLowerCase();
-        const i = reg ? list.findIndex((s) => s.regNo.trim().toLowerCase() === reg) : -1;
-        if (i >= 0) {
-          list[i] = { ...list[i], ...r.values, classId: cls.id, updatedAt: t };
-          updated += 1;
-        } else {
-          list.push(normStudent({ ...r.values, id: uid('st-'), classId: cls.id }));
-          added += 1;
-        }
-      }
-      return { ...w, students: list };
-    });
-    setImportRows(null);
-    toast(`${added} added, ${updated} updated`);
-  };
 
   const exportRoster = () =>
     run('export', async () => {
@@ -386,17 +356,8 @@ function ClassPage({ id }: { id: string }) {
                 Move to {termLabel(cls.year, (cls.semester ?? 1) + 1)}
               </Button>
             )}
-            <Button
-              onClick={() => {
-                const next = { ...newClass(cls.year + 1, cls.programmeId), name: cls.name.replace(/Year\s*\d+/i, `Year ${cls.year + 1}`), intake: cls.intake, academicYear: '' };
-                if (next.name === cls.name) next.name = `${cls.name} (Year ${cls.year + 1})`;
-                upsert('classes', next);
-                update((w) => ({ ...w, students: w.students.map((s) => (s.classId === cls.id && s.status === 'Active' ? { ...s, classId: next.id, updatedAt: now() } : s)) }));
-                toast(`Active students promoted to ${next.name}. Their earlier marks are kept.`);
-                navigate(`/students/class/${next.id}`);
-              }}
-            >
-              Promote active students to Year {cls.year + 1}
+            <Button onClick={() => setPromoting(true)}>
+              Promote active students to Year {cls.year + 1}…
             </Button>
             <Button
               variant="danger"
@@ -404,6 +365,7 @@ function ClassPage({ id }: { id: string }) {
               onClick={async () => {
                 if (!(await confirm(`Delete ${cls.name}?`, { danger: true, ok: 'Delete class', detail: 'Students and their marks are kept; they will have no class until you move them.' }))) return;
                 remove('classes', cls.id);
+                binned(cls.name);
                 navigate('/students');
               }}
             >
@@ -413,50 +375,9 @@ function ClassPage({ id }: { id: string }) {
         </Card>
       )}
 
-      <Modal
-        open={!!importRows}
-        wide
-        onClose={() => setImportRows(null)}
-        title={`Import ${plural(importRows?.rows.length ?? 0, 'student')} into ${cls.name}`}
-        footer={
-          <>
-            <Button onClick={() => setImportRows(null)}>Cancel</Button>
-            <Button variant="primary" onClick={applyImport}>
-              Import
-            </Button>
-          </>
-        }
-      >
-        {importRows && (
-          <>
-            <p className="mb-2 text-xs text-muted">Students with a registration number already in the workspace are updated instead of duplicated.{importRows.unknownHeaders.length ? ` Ignored columns: ${importRows.unknownHeaders.join(', ')}.` : ''}</p>
-            <div className="max-h-[50vh] overflow-auto">
-              <table className="w-full text-xs">
-                <thead className="text-left text-muted">
-                  <tr>
-                    <th className="p-1">Reg. no.</th>
-                    <th className="p-1">Name</th>
-                    <th className="p-1">Gender</th>
-                    <th className="p-1">Phone</th>
-                    <th className="p-1">Check</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {importRows.rows.map((r, i) => (
-                    <tr key={i} className="border-t border-line">
-                      <td className="p-1">{r.values.regNo}</td>
-                      <td className="p-1">{fullName({ firstName: r.values.firstName ?? '', lastName: r.values.lastName ?? '', otherNames: r.values.otherNames ?? '' })}</td>
-                      <td className="p-1">{r.values.gender}</td>
-                      <td className="p-1">{r.values.phone}</td>
-                      <td className={cx('p-1', r.problems.length && 'text-warn')}>{r.problems.join(', ') || 'OK'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </Modal>
+      {importRows && <RosterImport rows={importRows} cls={cls} onClose={() => setImportRows(null)} />}
+      {adding && <NewStudent classId={cls.id} onClose={() => setAdding(false)} />}
+      {promoting && <Promote cls={cls} onClose={() => setPromoting(false)} />}
     </Page>
   );
 }

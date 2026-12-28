@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
-import { formatHours, hourRanges, moveItem, needsOutline, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
+import { belongings, removeUnits, formatHours, hourRanges, moveItem, needsOutline, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
 import { verifyContactHours } from '../lib/schemas';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { KIND_LABEL, paperMarks } from '../lib/papers';
@@ -17,6 +17,10 @@ import { autopilotAdd } from '../state/autopilot';
 import { classesOf, classify, termLabel, unitTerm, type Scope } from '../lib/scope';
 import { lookUpBooks, heldBook } from '../state/books';
 import { completionOf } from '../state/completion';
+import { isAsWritten } from '../state/freshness';
+import { useBinned } from '../ui/binned';
+import { NewUnit } from '../ui/CreateForms';
+import { OutlineReview } from '../ui/OutlineReview';
 import { CompletionBars, overallLabel } from '../ui/Completion';
 import { CreateAllButton } from '../ui/CreateAll';
 import { GradingEditor, useGradingChange } from '../ui/GradingEditor';
@@ -74,16 +78,14 @@ function UnitList() {
   const semester = route.query.get('semester') ?? '';
   const scope: Scope = { programmeId: programme || undefined, year: year ? Number(year) : undefined, semester: semester ? Number(semester) : undefined };
   const setScope = (s: Scope) => navigate('/units', { programme: s.programmeId, year: s.year?.toString(), semester: s.semester?.toString() }, true);
-  const added = useRef(false);
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
-    if (route.query.get('add') === '1' && !added.current) {
-      added.current = true;
-      const u = blankUnit(route.query.get('programme') ?? ws.programmes[0]?.id, Number(year) || 1);
-      upsert('units', u);
-      navigate(`/units/${u.id}`, undefined, true);
+    if (route.query.get('add') === '1') {
+      setAdding(true);
+      navigate('/units', { programme: programme || undefined, year: year || undefined }, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [route]);
   const units = useMemo(
     () => sortUnits(ws.units.filter((u) => (!programme || u.programmeId === programme) && (!year || String(u.year) === year) && (!semester || String(u.semester) === semester) && (!q || unitLabel(u).toLowerCase().includes(q.toLowerCase())))),
     [ws.units, programme, year, semester, q],
@@ -92,7 +94,7 @@ function UnitList() {
   const groups = useMemo(() => classify(ws, units), [ws, units]);
   return (
     <Page
-      title="Classes & course units"
+      title="Classes & units"
       subtitle="Every course unit with its outline, contact hours, notes, assessments and question bank."
       actions={
         <>
@@ -100,17 +102,14 @@ function UnitList() {
         <Button
           variant="primary"
           icon={<Plus className="h-4 w-4" />}
-          onClick={() => {
-            const u = blankUnit(programme || ws.programmes[0]?.id, Number(year) || 1);
-            upsert('units', u);
-            navigate(`/units/${u.id}`);
-          }}
+          onClick={() => setAdding(true)}
         >
           Add course unit
         </Button>
         </>
       }
     >
+      {adding && <NewUnit blank={blankUnit(programme || ws.programmes[0]?.id, Number(year) || 1)} onClose={() => setAdding(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
         <div className="relative col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
@@ -184,6 +183,7 @@ function UnitPage({ id }: { id: string }) {
   const route = useRoute();
   const { confirm, toast } = useUi();
   const { run, busy } = useAction();
+  const binned = useBinned();
   const unit = ws.units.find((u) => u.id === id);
   const tab = (route.query.get('tab') as Tab) || 'outline';
   if (!unit)
@@ -206,21 +206,16 @@ function UnitPage({ id }: { id: string }) {
     if (job.status === 'paused') return toast(job.message, 'info');
     if (job.status === 'cancelled') return;
     if (job.errors.length) throw new Error(job.errors[job.errors.length - 1]);
-    toast('Outline read from the curriculum');
+    const waiting = store.get().units.find((u) => u.id === unit.id)?.proposal;
+    toast(waiting ? 'The curriculum differs from your outline: choose below what to take over' : 'Outline read from the curriculum');
+    if (waiting) navigate(`/units/${unit.id}`, { tab: 'outline' }, true);
   };
 
   const del = async () => {
-    if (!(await confirm(`Delete ${unitLabel(unit)}?`, { danger: true, ok: 'Delete', detail: `Its ${notes.length} lecture notes, ${papers.length} assessments, question bank and marks are deleted too.` }))) return;
-    update((w) => ({
-      ...w,
-      units: w.units.filter((u) => u.id !== unit.id),
-      lessons: w.lessons.filter((l) => l.unitId !== unit.id),
-      notes: w.notes.filter((n) => n.unitId !== unit.id),
-      papers: w.papers.filter((p) => p.unitId !== unit.id),
-      bank: w.bank.filter((q) => q.unitId !== unit.id),
-      marks: w.marks.filter((m) => m.unitId !== unit.id),
-    }));
-    toast('Course unit deleted');
+    const goes = belongings(ws, [unit.id]);
+    if (!(await confirm(`Delete ${unitLabel(unit)}?`, { danger: true, ok: 'Delete', detail: `${goes ? `${goes} go with it. ` : ''}All of it stays in the recycle bin for 30 days.` }))) return;
+    update((w) => removeUnits(w, [unit.id]));
+    binned(unitLabel(unit));
     navigate('/units');
   };
 
@@ -269,6 +264,7 @@ function UnitPage({ id }: { id: string }) {
           { id: 'references', label: 'References', count: refs.length },
         ]}
       />
+      {unit.proposal && <OutlineReview key={unit.proposal.createdAt} unit={unit} />}
       {tab === 'outline' && <OutlineTab unit={unit} set={set} />}
       {tab === 'notes' && <NotesTab unit={unit} />}
       {tab === 'assessments' && <AssessmentsTab unit={unit} />}
@@ -512,6 +508,9 @@ function NotesTab({ unit }: { unit: Unit }) {
   const notes = ws.notes.filter((n) => n.unitId === unit.id);
   const missing = unit.topics.filter((t) => !notes.some((n) => n.topicId === t.id)).map((t) => t.id);
   const { ask, question } = useSourceQuestion();
+  const [replace, setReplace] = useState(false);
+  // Drafts with the tutor's own words are written over only when they say so.
+  const mine = notes.filter((n) => n.status === 'draft' && n.topicId && selected.includes(n.topicId) && !isAsWritten(n));
   const other = notes.filter((n) => !n.topicId || !unit.topics.some((t) => t.id === n.topicId));
 
   const write = (topic?: Unit['topics'][number]) => {
@@ -628,16 +627,17 @@ function NotesTab({ unit }: { unit: Unit }) {
             <Button onClick={() => setOpen(false)}>Cancel</Button>
             <Button
               variant="primary"
+              disabled={!replace && mine.length === selected.length}
               icon={<Wand2 className="h-4 w-4" />}
               onClick={() =>
                 void run('notes', async () => {
                   // With none chosen, the library is searched for suitable ones first.
-                  const topics = unit.topics.filter((t) => selected.includes(t.id));
+                  const topics = unit.topics.filter((t) => selected.includes(t.id) && (replace || !mine.some((n) => n.topicId === t.id)));
                   const offered = refIds.length ? [] : await ask([unit], topics);
                   if (!offered) return;
                   setOpen(false);
                   setSelected([]);
-                  await generateUnitNotes(unit.id, selected, { referenceIds: refIds.length || !offered.length ? refIds : offered, instructions });
+                  await generateUnitNotes(unit.id, topics.map((t) => t.id), { referenceIds: refIds.length || !offered.length ? refIds : offered, instructions });
                 })
               }
             >
@@ -665,8 +665,9 @@ function NotesTab({ unit }: { unit: Unit }) {
             <Textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. Use Ugandan clinical guidelines; include a drug table; simple English for certificate students" />
           </Field>
           <p className="text-xs text-muted">
-            Detail level: <strong>{ws.settings.noteDetail}</strong> (<A to="/settings">change</A>). Notes run in the background; you can keep working. Existing drafts for these topics are replaced.
+            Detail level: <strong>{ws.settings.noteDetail}</strong> (<A to="/settings">change</A>). Notes run in the background; you can keep working. Existing drafts for these topics are replaced; the text before is kept under “Earlier versions”.
           </p>
+          {mine.length > 0 && <Checkbox checked={replace} onChange={setReplace} label={`Also replace ${plural(mine.length, 'draft')} you wrote or changed: ${mine.map((n) => n.title).slice(0, 4).join(', ')}${mine.length > 4 ? '…' : ''}`} />}
         </div>
       </Modal>
       {question}

@@ -79,15 +79,28 @@ export interface Unit extends Tracked {
   referenceIds: ID[]; // library documents linked to this unit
   analysed: boolean; // detailed outline extracted
   grading?: GradingScheme; // its own components, bands and pass mark; otherwise those of the settings
+  proposal?: OutlineProposal; // the outline as read again from the curriculum, waiting for the tutor
   outlineSuggested?: boolean; // topics proposed by AI, not in the curriculum; until the tutor has checked them
   createdAt: string;
   updatedAt: string;
 }
 
+/** Differences are taken over one by one (lib/outlineDiff.ts). Topics the unit has keep their ids. */
+export interface OutlineProposal {
+  overview: string;
+  aims: string[];
+  outcomes: string[];
+  topics: Topic[];
+  teachingMethods: string[];
+  assessment: string;
+  references: string[];
+  createdAt: string;
+}
+
 /** A newer text for a note the tutor approved or edited, waiting for their yes. */
 export interface NoteProposal {
   markdown: string;
-  reason: 'references' | 'online';
+  reason: 'references' | 'online' | 'edit'; // an edit the tutor asked for, while the text changed
   summary: string; // what changed, in a few words
   base: string; // fingerprint of the text it was made from
   sourceIds: ID[];
@@ -364,6 +377,7 @@ export interface NoteVersion extends Tracked {
   noteId: ID;
   title: string;
   markdown: string;
+  byAi?: boolean; // an AI edit replaced it
   createdAt: string; // when it was replaced
 }
 

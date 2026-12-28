@@ -13,6 +13,7 @@ import { PHOTOS_READY, takePhotos } from '../state/photos';
 import { remove, update, upsert, useWorkspace } from '../state/store';
 import { formatDate, programmeTitle } from '../state/helpers';
 import { Markdown } from '../ui/Markdown';
+import { useBinned } from '../ui/binned';
 import { Button, FileButton, Select, Textarea, cx, useUi } from '../ui/kit';
 import { UnitOptions } from '../ui/ScopeFilter';
 
@@ -35,6 +36,7 @@ export default function SolveView() {
   const ws = useWorkspace();
   const route = useRoute();
   const { toast, confirm } = useUi();
+  const binned = useBinned();
   const chats = ws.chats.filter((c) => c.kind === 'solve').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const chatId = route.parts[1];
   const chat = chats.find((c) => c.id === chatId);
@@ -200,6 +202,7 @@ export default function SolveView() {
                 onClick={async () => {
                   if (await confirm('Delete this conversation?', { danger: true, ok: 'Delete' })) {
                     remove('chats', c.id);
+                    binned(c.title);
                     if (c.id === chatId) navigate('/solve');
                   }
                 }}

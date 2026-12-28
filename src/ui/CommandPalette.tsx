@@ -75,6 +75,7 @@ const SCREENS: [string, string][] = [
   ['Assistant', '/research'],
   ['Timetable', '/timetable'],
   ['Share with colleagues', '/share'],
+  ['Recycle bin', '/bin'],
   ['Settings', '/settings'],
   ['Grading settings', '/settings?tab=grading'],
   ['Accounts & cloud', '/settings?tab=accounts'],

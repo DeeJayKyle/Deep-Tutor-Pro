@@ -16,7 +16,7 @@ import type {
   GradeComponent,
   MarkEntry,
   Note,
-  NoteProposal,
+  NoteProposal, OutlineProposal,
   Paper,
   Programme,
   Question,
@@ -236,6 +236,17 @@ const SPECIAL = ['absent', 'exempt', 'withheld'] as const;
 const score = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : fromScaled(toScaled(num(v, NaN))));
 const cellValue = (v: unknown) => SPECIAL.find((s) => s === v) ?? score(v);
 
+const normOutline = (p: Raw): OutlineProposal => ({
+  overview: str(p.overview),
+  aims: strs(p.aims),
+  outcomes: strs(p.outcomes),
+  topics: arr(p.topics).map(normTopic),
+  teachingMethods: strs(p.teachingMethods),
+  assessment: str(p.assessment),
+  references: strs(p.references),
+  createdAt: str(p.createdAt),
+});
+
 function normUnit(r: Raw): Unit {
   const h = isObj(r.hours) ? r.hours : {};
   const t = now();
@@ -265,6 +276,7 @@ function normUnit(r: Raw): Unit {
     referenceIds: strs(r.referenceIds),
     analysed: Boolean(r.analysed),
     ...(normScheme(r.grading) ? { grading: normScheme(r.grading) } : {}),
+    ...(isObj(r.proposal) && arr(r.proposal.topics).length ? { proposal: normOutline(r.proposal) } : {}),
     ...(r.outlineSuggested ? { outlineSuggested: true } : {}),
     createdAt: str(r.createdAt, t),
     updatedAt: str(r.updatedAt, t),
@@ -279,7 +291,7 @@ const normGuidance = (v: unknown): Settings['guidance'] => {
   return { all: str(g.all), notes: str(g.notes), papers: str(g.papers), questions: str(g.questions) };
 };
 const normProposal = (v: unknown): NoteProposal | undefined =>
-  isObj(v) && str(v.markdown) ? { markdown: str(v.markdown), reason: oneOf(v.reason, ['references', 'online'] as const, 'references'), summary: str(v.summary), base: str(v.base), sourceIds: strs(v.sourceIds), model: str(v.model), createdAt: str(v.createdAt) } : undefined;
+  isObj(v) && str(v.markdown) ? { markdown: str(v.markdown), reason: oneOf(v.reason, ['references', 'online', 'edit'] as const, 'references'), summary: str(v.summary), base: str(v.base), sourceIds: strs(v.sourceIds), model: str(v.model), createdAt: str(v.createdAt) } : undefined;
 
 const normPlan = (p: Raw): Plan => ({
   state: oneOf(p.state, ['waiting', 'asked', 'done', 'dismissed'] as const, 'dismissed'),
@@ -548,7 +560,7 @@ function normalizeFields(input: unknown): Workspace {
     trash: arr(r.trash)
       .map((x): TrashEntry => ({ id: id(x.id, 'tr-'), label: str(x.label, 'Deleted'), items: normKept(x.items), createdAt: str(x.createdAt, t) }))
       .filter((x) => x.createdAt > daysAgo(TRASH_DAYS) && Object.keys(x.items).length),
-    versions: arr(r.versions).map((v): NoteVersion => ({ id: id(v.id, 'v-'), noteId: str(v.noteId), title: str(v.title), markdown: str(v.markdown), createdAt: str(v.createdAt, t) })).filter((v) => v.noteId && v.markdown),
+    versions: arr(r.versions).map((v): NoteVersion => ({ id: id(v.id, 'v-'), noteId: str(v.noteId), title: str(v.title), markdown: str(v.markdown), ...(v.byAi ? { byAi: true } : {}), createdAt: str(v.createdAt, t) })).filter((v) => v.noteId && v.markdown),
     settings,
     deleted: normDeleted(r.deleted),
     updatedAt: str(r.updatedAt, t),

@@ -284,13 +284,15 @@ export function Checkbox({ checked, onChange, label, className }: { checked: boo
 
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
     window.addEventListener('keydown', onKey);
-    ref.current?.querySelector<HTMLElement>('input,textarea,select,button')?.focus();
+    (ref.current?.querySelector<HTMLElement>('[data-body] :is(input,textarea,select)') ?? ref.current?.querySelector<HTMLElement>('input,textarea,select,button'))?.focus();
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -301,7 +303,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div data-body className="overflow-y-auto px-5 py-4">{children}</div>
         {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
       </div>
     </div>

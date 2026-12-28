@@ -28,6 +28,7 @@ const SCREEN: Record<string, string> = {
   research: 'Assistant',
   timetable: 'Timetable',
   share: 'Share with colleagues',
+  bin: 'Recycle bin',
   settings: 'Settings',
 };
 

@@ -9,11 +9,17 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function createBackup(workspace: Workspace, version: string, password = ''): Promise<Blob> {
+/** A key made from the password; the password itself cannot be read back from it. */
+export async function passwordKey(password: string): Promise<{ key: CryptoKey; salt: string }> {
+  const salt = toBase64(random(16));
+  return { key: await keyFrom(password, salt), salt };
+}
+
+export async function createBackup(workspace: Workspace, version: string, password: string | { key: CryptoKey; salt: string } = ''): Promise<Blob> {
   const payload = JSON.stringify({ app: 'deep-tutor-pro', version, exportedAt: new Date().toISOString(), workspace });
   if (password) {
-    const salt = toBase64(random(16));
-    return new Blob([JSON.stringify({ app: 'deep-tutor-pro', encrypted: 1, salt, data: await sealJson(await keyFrom(password, salt), payload) })], { type: 'application/json' });
+    const { key, salt } = typeof password === 'string' ? await passwordKey(password) : password;
+    return new Blob([JSON.stringify({ app: 'deep-tutor-pro', encrypted: 1, salt, data: await sealJson(key, payload) })], { type: 'application/json' });
   }
   return new Blob([JSON.stringify({ checksum: await sha256(payload), payload })], { type: 'application/json' });
 }

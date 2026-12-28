@@ -2,6 +2,7 @@ import { aiMayRead, assertAiMayRead } from '../lib/private';
 import type { Unit, Workspace } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { applyUnitDetail, hourRanges, needsOutline, sortUnits, unitSection, unitSurroundings } from '../lib/curriculum';
+import { outlineChanges } from '../lib/outlineDiff';
 import { fingerprint, now, uid, unitLabel } from '../lib/workspace';
 import { plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
 import { noteExamples } from './papers';
@@ -40,7 +41,18 @@ export async function readUnit(programmeId: string, unitId: string, ctx: JobCont
       if (again.topics.length) detail = again;
     }
   }
-  update((w) => ({ ...w, units: w.units.map((u) => (u.id === unitId && !(onlyIfEmpty && !needsOutline(u)) ? applyUnitDetail(u, detail) : u)) }));
+  update((w) => ({
+    ...w,
+    units: w.units.map((u) => {
+      if (u.id !== unitId) return u;
+      if (needsOutline(u)) return applyUnitDetail(u, detail);
+      if (onlyIfEmpty || !detail.topics.length) return u;
+      // There is an outline already: the differences wait for the tutor.
+      const { overview, aims, outcomes, topics, teachingMethods, assessment, references } = applyUnitDetail(u, detail);
+      const proposal = { overview, aims, outcomes, topics, teachingMethods, assessment, references, createdAt: now() };
+      return outlineChanges(u, proposal).length ? { ...u, proposal, updatedAt: now() } : u.outlineSuggested ? { ...u, outlineSuggested: undefined, updatedAt: now() } : u; // the curriculum says the same
+    }),
+  }));
   if (detail.topics.length) listsNoTopics.delete(unitId);
   else listsNoTopics.add(unitId);
   ctx.advance(`${unitLabel(unit)}: ${detail.topics.length} topics`);

@@ -20,6 +20,7 @@ import { useRoute } from '../state/router';
 import { requireAi } from '../lib/ai/router';
 import { CATEGORY_LABEL, formatBytes } from '../state/library';
 import { formatDate, plural } from '../state/helpers';
+import { useBinned } from '../ui/binned';
 import { A, Badge, Button, Card, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
 
 type Order = 'term' | 'category' | 'newest' | 'name';
@@ -130,6 +131,7 @@ export default function LibraryView() {
   const ws = useWorkspace();
   const route = useRoute();
   const { confirm, toast } = useUi();
+  const binned = useBinned();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<'' | ReferenceCategory>('');
   const [scope, setScope] = useState<Scope>(() => ({ unitId: route.query.get('unit') ?? undefined }));
@@ -315,6 +317,7 @@ export default function LibraryView() {
                   onClick={async () => {
                     if (await confirm(`Delete “${r.name}”?`, { danger: true, ok: 'Delete', detail: 'Notes already written from it are kept.' })) {
                       remove('references', r.id);
+                      binned(r.name);
                       toast('Document deleted');
                     }
                   }}

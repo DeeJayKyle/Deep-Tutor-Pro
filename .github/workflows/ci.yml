@@ -49,6 +49,7 @@ jobs:
           node --check packaging/windows/preload.cjs
           node --check packaging/windows/ocr.cjs
           node --check packaging/windows/download.cjs
+          node --check packaging/windows/backup.cjs
           node scripts/prepare-native.mjs
           test -f packaging/windows/web/index.html
           test -f packaging/android/web/index.html

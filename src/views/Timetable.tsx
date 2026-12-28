@@ -10,6 +10,7 @@ import { navigate, useRoute } from '../state/router';
 import { patch, remove, upsert, useWorkspace } from '../state/store';
 import { UnitOptions } from '../ui/ScopeFilter';
 import { TopicState } from '../ui/TopicState';
+import { useBinned } from '../ui/binned';
 import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
 
 export default function TimetableView() {
@@ -167,6 +168,7 @@ function Row({ s, clash, onEdit }: { s: Session; clash: boolean; onEdit: () => v
 function LessonDialog({ lesson, isNew, onClose }: { lesson: Lesson; isNew: boolean; onClose: () => void }) {
   const ws = useWorkspace();
   const { confirm } = useUi();
+  const binned = useBinned();
   const [l, setL] = useState(lesson);
   const [error, setError] = useState('');
   const set = (changes: Partial<Lesson>) => setL({ ...l, ...changes });
@@ -195,6 +197,7 @@ function LessonDialog({ lesson, isNew, onClose }: { lesson: Lesson; isNew: boole
               onClick={async () => {
                 if (!(await confirm('Delete this lesson from every week?', { danger: true, ok: 'Delete' }))) return;
                 remove('lessons', l.id);
+                binned('The weekly lesson');
                 onClose();
               }}
             >

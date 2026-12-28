@@ -257,21 +257,60 @@ export function applyOutline(ws: Workspace, outline: Outline, opts: { referenceI
   };
 }
 
-/** Without a programme and everything that belongs to it. Students stay, without a class. */
-export function removeProgramme(ws: Workspace, id: string): Workspace {
-  const units = new Set(ws.units.filter((u) => u.programmeId === id).map((u) => u.id));
-  const classes = new Set(ws.classes.filter((c) => c.programmeId === id).map((c) => c.id));
+/** Without these units and everything that belongs to them. */
+export function removeUnits(ws: Workspace, ids: Iterable<string>): Workspace {
+  const gone = new Set(ids);
+  const keep = <T extends { unitId: string }>(list: T[]): T[] => (list.some((x) => gone.has(x.unitId)) ? list.filter((x) => !gone.has(x.unitId)) : list);
   return {
     ...ws,
-    programmes: ws.programmes.filter((p) => p.id !== id),
-    units: ws.units.filter((u) => !units.has(u.id)),
-    notes: ws.notes.filter((n) => !units.has(n.unitId)),
-    papers: ws.papers.filter((p) => !units.has(p.unitId)),
-    bank: ws.bank.filter((q) => !units.has(q.unitId)),
-    classes: ws.classes.filter((c) => !classes.has(c.id)),
-    students: ws.students.map((s) => (classes.has(s.classId) ? { ...s, classId: '' } : s)),
+    units: ws.units.filter((u) => !gone.has(u.id)),
+    notes: keep(ws.notes),
+    papers: keep(ws.papers),
+    bank: keep(ws.bank),
+    marks: keep(ws.marks),
+    results: keep(ws.results),
+    attendance: keep(ws.attendance),
+    lessons: keep(ws.lessons),
   };
 }
+
+/** What goes with these units, for the question before they are deleted. */
+export function belongings(ws: Workspace, ids: Iterable<string>): string {
+  const of = new Set(ids);
+  const count = (list: { unitId: string }[], one: string, many = `${one}s`) => {
+    const n = list.filter((x) => of.has(x.unitId)).length;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  };
+  const parts = [...count(ws.notes, 'lecture note'), ...count(ws.papers, 'paper'), ...count(ws.bank, 'bank question'), ...count(ws.marks.filter((m) => m.score !== null || m.special), 'mark'), ...count(ws.results, 'set of approved results', 'sets of approved results'), ...count(ws.lessons, 'weekly lesson')];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+/** Without a programme and everything that belongs to it. Students stay; their class is back if it is put back. */
+export function removeProgramme(ws: Workspace, id: string): Workspace {
+  const classes = new Set(ws.classes.filter((c) => c.programmeId === id).map((c) => c.id));
+  return {
+    ...removeUnits(ws, ws.units.filter((u) => u.programmeId === id).map((u) => u.id)),
+    programmes: ws.programmes.filter((p) => p.id !== id),
+    classes: ws.classes.filter((c) => !classes.has(c.id)),
+  };
+}
+
+/** Bring a curriculum that was read again into the programme it belongs to: only units it does not have are added. */
+export function addMissingUnits(ws: Workspace, programmeId: string, outline: Outline, referenceId?: string): { ws: Workspace; unitIds: string[] } {
+  const mine = ws.units.filter((u) => u.programmeId === programmeId);
+  const known = new Set(mine.flatMap((u) => [squash(u.title), squash(u.code)]).filter(Boolean));
+  const units = outline.units.filter((u) => !known.has(squash(u.title)) && !(u.code && known.has(squash(u.code))));
+  const made = applyOutline(ws, { ...outline, units }, { referenceId });
+  const added = made.ws.units.filter((u) => made.unitIds.includes(u.id)).map((u) => ({ ...u, programmeId }));
+  return {
+    ws: { ...ws, units: [...ws.units, ...added], programmes: ws.programmes.map((p) => (p.id === programmeId && referenceId ? { ...p, sourceReferenceId: referenceId, updatedAt: now() } : p)) },
+    unitIds: added.map((u) => u.id),
+  };
+}
+
+/** The programme a curriculum was imported as before: by document, or by name. */
+export const sameProgramme = (ws: Workspace, outline: Outline, referenceId?: string): Programme | undefined =>
+  ws.programmes.find((p) => (referenceId && p.sourceReferenceId === referenceId) || squash(shortProgrammeName(p.title)) === squash(shortProgrammeName(outline.programme.title)));
 
 export function applyUnitDetail(unit: Unit, d: UnitDetail): Unit {
   // Topics already in the unit keep their ids, so notes, bank questions and

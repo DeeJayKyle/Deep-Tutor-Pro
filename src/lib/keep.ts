@@ -66,14 +66,16 @@ export function restoreTrash(ws: Workspace, id: string): Workspace {
     if (NOT_KEPT.has(key) || !entry.items[key]?.length) continue;
     const wanted = new Set(entry.items[key]!.map((x) => x.id));
     const there = new Set((ws[key] as { id: string }[]).map((x) => x.id));
-    const back = (checked[key] as { id: string }[]).filter((x) => wanted.has(x.id) && !there.has(x.id));
+    let back = (checked[key] as { id: string }[]).filter((x) => wanted.has(x.id) && !there.has(x.id));
+    // A copy the library removed by itself would only be removed again.
+    if (key === 'references') back = back.map((x) => ({ ...x, keepCopy: true }));
     (out as unknown as Record<string, unknown>)[key] = [...(ws[key] as { id: string }[]), ...back];
   }
   return out;
 }
 
 /** Keep the text of notes this change replaced. */
-export function keepVersions(prev: Workspace, next: Workspace, t: string): Workspace {
+export function keepVersions(prev: Workspace, next: Workspace, t: string, version?: 'ai' | 'now'): Workspace {
   if (prev.notes === next.notes) return next;
   const before = new Map(prev.notes.map((n) => [n.id, n]));
   const added: NoteVersion[] = [];
@@ -82,9 +84,9 @@ export function keepVersions(prev: Workspace, next: Workspace, t: string): Works
     if (!was || was === n || was.markdown === n.markdown || !was.markdown.trim()) continue;
     const last = next.versions.filter((v) => v.noteId === n.id).reduce((m, v) => (v.createdAt > m ? v.createdAt : m), '');
     // Typing makes one version now and then; a text from AI always leaves the one before it.
-    const byAi = n.written !== was.written;
+    const byAi = !!version || n.written !== was.written;
     if (!byAi && last && Date.parse(t) - Date.parse(last) < PAUSE) continue;
-    added.push({ id: uid('v-'), noteId: n.id, title: was.title, markdown: was.markdown, createdAt: t });
+    added.push({ id: uid('v-'), noteId: n.id, title: was.title, markdown: was.markdown, ...(version === 'ai' ? { byAi: true } : {}), createdAt: t });
   }
   if (!added.length) return next;
   const touched = new Set(added.map((v) => v.noteId));

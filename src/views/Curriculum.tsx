@@ -1,13 +1,15 @@
 import { assertAiMayRead } from '../lib/private';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Programme, Reference } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { ai, requireAi } from '../lib/ai/router';
-import { applyOutline, needsOutline, removeProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
+import { addMissingUnits, applyOutline, belongings, needsOutline, removeProgramme, sameProgramme, sortUnits, unitTotalHours, type Outline, type OutlineUnit } from '../lib/curriculum';
 import { navigate, useRoute } from '../state/router';
-import { patch, update, upsert, useWorkspace } from '../state/store';
-import { now, uid } from '../lib/workspace';
+import { dbDelete, dbGet, dbSet } from '../lib/db';
+import { patch, undoable, update, useWorkspace } from '../state/store';
+import { useBinned } from '../ui/binned';
+import { NewClass } from '../ui/CreateForms';
 import { CompletionCard } from '../ui/Completion';
 import { termLabel, termsOf } from '../lib/scope';
 import { plural } from '../state/helpers';
@@ -75,11 +77,18 @@ function ProgrammeCard({ programme: p }: { programme: Programme }) {
 
 // ------------------------------------------------------------ Import wizard --
 
+interface ImportDraft {
+  outline: Outline;
+  refId: string;
+  truncated: boolean;
+}
+const DRAFT = 'import-draft';
+
 type Step = 'source' | 'analysing' | 'review';
 
 function ImportWizard({ initialRef }: { initialRef?: string }) {
   const ws = useWorkspace();
-  const { toast } = useUi();
+  const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const [step, setStep] = useState<Step>('source');
   const [refId, setRefId] = useState(initialRef ?? '');
@@ -95,6 +104,35 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
   useEffect(() => {
     if (initialRef) setRefId(initialRef);
   }, [initialRef]);
+
+  // The review is kept until it is used or thrown away, also when the page is left.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    void dbGet<ImportDraft>(DRAFT)
+      .catch(() => undefined)
+      .then((d) => {
+        if (d?.outline && (!initialRef || initialRef === d.refId)) {
+          setOutline(d.outline);
+          setTruncated(d.truncated);
+          setRefId(d.refId);
+          setStep((s) => (s === 'source' ? 'review' : s));
+        }
+        setRestored(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!restored || !outline) return;
+    const t = setTimeout(() => void dbSet(DRAFT, { outline, refId, truncated } satisfies ImportDraft), 400);
+    return () => clearTimeout(t);
+  }, [outline, refId, truncated, restored]);
+  const drop = () => {
+    setOutline(null);
+    setStep('source');
+    void dbDelete(DRAFT);
+  };
+  const stop = useRef<AbortController | null>(null);
+  const [part, setPart] = useState('');
 
   const onFiles = async (files: File[]) => {
     // Several files (e.g. a curriculum split into parts) are combined into one document.
@@ -123,19 +161,41 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
       await requireAi();
       setStep('analysing');
       try {
-        const res = await ai.outline(ref.text, hint);
+        stop.current = new AbortController();
+        const res = await ai.outline(ref.text, hint, stop.current.signal, (n, of) => setPart(of > 1 ? `Part ${n} of ${of}. ` : ''));
+        // Kept at once: the tutor may have left this page.
+        await dbSet(DRAFT, { outline: res, refId: ref.id, truncated: res.truncated } satisfies ImportDraft);
         setOutline(res);
         setTruncated(res.truncated);
         setStep('review');
       } catch (err) {
         setStep('source');
+        if (stop.current?.signal.aborted) return;
         throw err;
       }
+    });
+
+  const same = outline ? sameProgramme(ws, outline, refId) : undefined;
+  const addNew = () =>
+    run('apply', async () => {
+      if (!outline || !ref || !same) return;
+      const kept = { ...outline, units: outline.units.filter((u) => u.title.trim()) };
+      let ids: string[] = [];
+      const undo = undoable((w) => {
+        const made = addMissingUnits(w, same.id, kept, ref.id);
+        ids = made.unitIds;
+        return made.ws;
+      });
+      drop();
+      toast(ids.length ? `${plural(ids.length, 'new unit')} added to ${same.title}. What was there is unchanged.` : `${same.title} has all of these units already.`, 'good', ids.length ? { label: 'Undo', run: undo } : undefined);
+      navigate(`/programmes/${same.id}`);
+      if (autoDetail && ids.length) analyseUnits(same.id, ids).catch((err: Error) => toast(err.message, 'bad'));
     });
 
   const apply = () =>
     run('apply', async () => {
       if (!outline || !ref) return;
+      if (same && !(await confirm(`Make “${outline.programme.title}” a second time?`, { ok: 'Make a second programme', detail: `${same.title} was made from this curriculum already. You would have two programmes with the same units.` }))) return;
       const kept = { ...outline, units: outline.units.filter((u) => u.title.trim()) };
       let created: ReturnType<typeof applyOutline> | null = null;
       update((w) => {
@@ -144,6 +204,7 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
       });
       const res = created as unknown as ReturnType<typeof applyOutline>;
       toast(`Created ${res.programme.title}: ${plural(res.unitIds.length, 'course unit')} and a class for each year`);
+      drop();
       navigate(`/programmes/${res.programme.id}`);
       if (autoDetail) analyseUnits(res.programme.id).catch((err: Error) => toast(err.message, 'bad'));
     });
@@ -153,7 +214,8 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
       <Card title="Analysing the curriculum">
         <div className="flex items-center gap-3 text-sm">
           <RefreshCw className="h-5 w-5 animate-spin text-accent" />
-          Reading {ref?.name} and finding the programme, years, semesters, course units and contact hours. Large documents take a minute or two…
+          <span className="min-w-0 flex-1">{part}Reading {ref?.name} and finding the programme, years, semesters, course units and contact hours. Large documents take a minute or two…</span>
+          <Button onClick={() => stop.current?.abort()}>Stop</Button>
         </div>
       </Card>
     );
@@ -167,7 +229,9 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
         autoDetail={autoDetail}
         setAutoDetail={setAutoDetail}
         busy={busy === 'apply'}
-        onBack={() => setStep('source')}
+        same={same}
+        onUpdate={() => void addNew()}
+        onBack={() => void confirm('Throw this review away?', { danger: true, ok: 'Throw it away', detail: 'The analysis and your corrections are lost. The document stays in the library.' }).then((ok) => ok && drop())}
         onApply={() => void apply()}
       />
     );
@@ -228,9 +292,13 @@ function OutlineReview({
   autoDetail,
   setAutoDetail,
   busy,
+  same,
+  onUpdate,
   onBack,
   onApply,
 }: {
+  same?: Programme;
+  onUpdate: () => void;
   outline: Outline;
   setOutline: (o: Outline) => void;
   truncated: boolean;
@@ -250,14 +318,21 @@ function OutlineReview({
       title="Review the analysis"
       actions={
         <>
-          <Button onClick={onBack}>Back</Button>
-          <Button variant="primary" busy={busy} icon={<Sparkles className="h-4 w-4" />} onClick={onApply}>
+          <Button onClick={onBack}>Start over</Button>
+          {same && (
+            <Button variant="primary" busy={busy} onClick={onUpdate}>
+              Add new units to {same.title}
+            </Button>
+          )}
+          <Button variant={same ? 'secondary' : 'primary'} busy={busy} icon={<Sparkles className="h-4 w-4" />} onClick={onApply}>
             Create programme, classes & units
           </Button>
         </>
       }
     >
-      {truncated && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">The document is very long; only its first part was analysed for the unit list. Add any missing units below.</p>}
+      {same && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-sm text-warn">You have imported this curriculum before, as “{same.title}”. You can add only the units it does not have yet.</p>}
+      <p className="mb-3 text-xs text-muted">This review is saved as you work: you can leave this page and come back.</p>
+      {truncated && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">The document is very long; its last part was not read for the unit list. Add any missing units below.</p>}
       <div className="mb-4 grid gap-3 md:grid-cols-3">
         <Field label="Programme">
           <Input value={p.title} onChange={(e) => setP({ title: e.target.value })} />
@@ -348,6 +423,8 @@ function ProgrammePage({ id }: { id: string }) {
   const jobs = useJobs();
   const { confirm, toast } = useUi();
   const { run } = useAction();
+  const binned = useBinned();
+  const [adding, setAdding] = useState(false);
   const p = ws.programmes.find((x) => x.id === id);
   if (!p)
     return (
@@ -364,18 +441,12 @@ function ProgrammePage({ id }: { id: string }) {
   const source = ws.references.find((r) => r.id === p.sourceReferenceId);
   const set = (changes: Partial<Programme>) => patch('programmes', p.id, changes);
 
-  const addClass = () => {
-    const year = (classes[classes.length - 1]?.year ?? 0) + 1;
-    const id = uid('cl-');
-    upsert('classes', { id, programmeId: p.id, name: `${p.title} — Year ${year}`, year, intake: '', academicYear: ws.settings.academicYear, notes: '', createdAt: now() });
-    navigate(`/students/class/${id}`);
-  };
-
   const del = async () => {
-    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `This deletes the programme, its ${units.length} course units with their lecture notes, exams and question bank, and its classes. Students are kept (without a class). This cannot be undone except from a backup.` })))
+    const goes = belongings(ws, units.map((u) => u.id));
+    if (!(await confirm(`Delete ${p.title}?`, { danger: true, ok: 'Delete everything', detail: `With it go ${plural(units.length, 'course unit')}, ${plural(classes.length, 'class', 'classes')}${goes ? `, ${goes}` : ''}. Students are kept, without a class. All of it stays in the recycle bin for 30 days.` })))
       return;
     update((w) => removeProgramme(w, p.id));
-    toast('Programme deleted');
+    binned(p.title);
     navigate('/curriculum');
   };
 
@@ -435,6 +506,7 @@ function ProgrammePage({ id }: { id: string }) {
         </Card>
       ))}
 
+      {adding && <NewClass programmeId={p.id} year={(classes[classes.length - 1]?.year ?? 0) + 1} onClose={() => setAdding(false)} />}
       <CompletionCard units={units} scope={{ programmeId: p.id }} title="How complete this course is" />
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -466,7 +538,7 @@ function ProgrammePage({ id }: { id: string }) {
         <div className="space-y-5 lg:col-span-2">
           <Card title="Classes (one per year of study)" actions={
             <>
-              <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={addClass}>
+              <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
                 Add class
               </Button>
               <LinkButton size="sm" to="/students">Students & marks</LinkButton>

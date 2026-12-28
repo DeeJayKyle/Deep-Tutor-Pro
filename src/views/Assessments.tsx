@@ -25,6 +25,7 @@ import { ApprovalBadge } from '../ui/previews';
 import { verifyPaper } from '../lib/schemas';
 import { makeVariants } from '../lib/variants';
 import { QuestionEditor } from '../ui/QuestionEditor';
+import { useBinned } from '../ui/binned';
 import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
 
 export default function AssessmentsView() {
@@ -473,6 +474,7 @@ function SectionsEditor({ sections, onChange }: { sections: FormatSection[]; onC
 function PaperEditor({ id }: { id: string }) {
   const ws = useWorkspace();
   const { toast, confirm } = useUi();
+  const binned = useBinned();
   const { busy, run } = useAction();
   const [bankFor, setBankFor] = useState<string | null>(null);
   const [wish, setWish] = useState('');
@@ -612,6 +614,7 @@ function PaperEditor({ id }: { id: string }) {
             onClick={async () => {
               if (await confirm('Delete this paper?', { danger: true, ok: 'Delete', detail: 'Questions already saved in the question bank are kept.' })) {
                 remove('papers', paper.id);
+                binned(paper.title);
                 navigate('/assessments');
               }
             }}

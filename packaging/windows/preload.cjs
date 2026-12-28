@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('dtpDesktop', {
   download: (url) => ipcRenderer.invoke('dtp:download', url),
   /** @param {'state' | 'minimise' | 'full-screen' | 'close'} action @returns {Promise<boolean>} whether the window is full screen */
   window: (action) => ipcRenderer.invoke('dtp:window', action),
+  /** Automatic backups: the chosen folder, choosing it, and saving a file into it.
+   * @param {'folder' | 'choose' | 'save'} action @returns {Promise<string>} the folder, or the saved file */
+  backup: (action, name, text) => ipcRenderer.invoke('dtp:backup', action, name, text),
   /** @param {(full: boolean) => void} listener */
   onFullScreen: (listener) => {
     const on = (_event, full) => listener(Boolean(full));

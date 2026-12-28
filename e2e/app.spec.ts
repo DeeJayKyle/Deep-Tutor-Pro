@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 const SCREENS: [string, RegExp][] = [
   ['/', /Welcome/],
   ['/curriculum', /Curriculum/],
-  ['/units', /Classes & course units/],
+  ['/units', /Classes & units/],
   ['/library', /Reference library/],
   ['/notes', /Lecture notes/],
   ['/assessments', /Exams, coursework & assignments/],
@@ -205,16 +205,19 @@ test('students: biodata, marks with weighted grades, persistence after reload', 
   const errors = collectErrors(page);
   await page.goto('/#/students');
   await page.getByRole('button', { name: 'Add class' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Add student' }).first().click();
   await page.getByLabel('Registration number').fill('CP/2026/001');
   await page.getByLabel('First name').fill('Amina');
   await page.getByLabel('Last name / surname').fill('Nakato');
-  await page.getByLabel('Last name / surname').press('Tab');
-  await page.getByLabel('Gender').selectOption('Female');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.locator('main h1')).toHaveText('Amina Nakato');
+  await page.getByLabel('Gender').selectOption('Female');
 
   // A course unit for Year 1 so marks can be entered.
   await page.goto('/#/units?add=1');
+  await page.getByLabel('Unit title').fill('New course unit');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.locator('main h1')).toHaveText('New course unit');
   await page.goto('/#/students');
   await page.getByRole('link', { name: 'Marks', exact: true }).first().click();
@@ -325,10 +328,11 @@ test('search (Ctrl+K) jumps to a student and stays out of the way of open dialog
   const errors = collectErrors(page);
   await page.goto('/#/students');
   await page.getByRole('button', { name: 'Add class' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Add student' }).first().click();
   await page.getByLabel('First name').fill('Amina');
   await page.getByLabel('Last name / surname').fill('Nakato');
-  await page.getByLabel('Last name / surname').press('Tab');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.locator('main h1')).toHaveText('Amina Nakato');
 
   // A confirmation dialog keeps the keyboard: Ctrl+K does not open search over it.

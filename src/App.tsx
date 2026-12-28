@@ -16,7 +16,7 @@ import {
   Settings as SettingsIcon,
   Share2,
   Sparkles,
-  Users,
+  Trash2, Users,
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
@@ -49,6 +49,7 @@ import './state/freshness';
 import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
 import { restoreJobs, resumeJobs } from './state/jobs';
+import { startAutoBackups } from './state/autoBackup';
 import { startTidying } from './state/tidy';
 import { AccountMenu } from './ui/Accounts';
 import { Activity } from './ui/Activity';
@@ -66,6 +67,7 @@ const ResearchView = lazy(() => import('./views/Research'));
 const StudentsView = lazy(() => import('./views/Students'));
 const TimetableView = lazy(() => import('./views/Timetable'));
 const ShareView = lazy(() => import('./views/Share'));
+const BinView = lazy(() => import('./views/Bin'));
 const SettingsView = lazy(() => import('./views/Settings'));
 
 import { APP_VERSION } from './lib/version';
@@ -83,6 +85,7 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Create' },
   { to: '/students', label: 'Students & marks', icon: Users, group: 'Students' },
   { to: '/share', label: 'Share with colleagues', icon: Share2, group: 'App' },
+  { to: '/bin', label: 'Recycle bin', icon: Trash2, group: 'App' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
 
@@ -116,6 +119,8 @@ function routeView(first: string | undefined): React.ReactNode {
       return <TimetableView />;
     case 'share':
       return <ShareView />;
+    case 'bin':
+      return <BinView />;
     case 'settings':
       return <SettingsView />;
     default:
@@ -306,6 +311,7 @@ export function App() {
         if (cancelled) return;
         setReady(true);
         startTidying();
+        startAutoBackups();
         watchIdle();
         // AI works by itself only after the first look at the cloud copy, so that
         // it does not write what another device has written already.

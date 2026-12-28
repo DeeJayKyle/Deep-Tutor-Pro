@@ -44,7 +44,7 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
     from: ws.settings.tutorName.trim(),
     items: {
       programmes: free(ws.programmes.filter((p) => units.some((u) => u.programmeId === p.id))).map((p) => ({ ...bare(p), sourceReferenceId: undefined })),
-      units: units.map((u) => ({ ...bare(u), referenceIds: u.referenceIds.filter((id) => known.has(id)) })),
+      units: units.map((u) => ({ ...bare(u), proposal: undefined, referenceIds: u.referenceIds.filter((id) => known.has(id)) })),
       notes: notes.map((n) => ({ ...n, sourceIds: n.sourceIds.filter((id) => known.has(id)) })),
       bank: free(ws.bank.filter((q) => mine.has(q.unitId))).map(bare),
       papers: opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined })) : [],

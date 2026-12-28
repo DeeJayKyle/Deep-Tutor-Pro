@@ -187,11 +187,11 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
   return out;
 }
 
-/** Apply a change. The updater must return a new object (never mutate). */
-export function update(fn: (w: Workspace) => Workspace, opts: { keep?: boolean } = {}): void {
+/** Apply a change; `version` keeps the replaced text of notes even when one was just kept. The updater must return a new object (never mutate). */
+export function update(fn: (w: Workspace) => Workspace, opts: { keep?: boolean; version?: 'ai' | 'now' } = {}): void {
   const t = now();
   const changed = fn(ws);
-  const kept = opts.keep === false ? changed : keepVersions(ws, keepDeleted(ws, changed, t), t);
+  const kept = opts.keep === false ? changed : keepVersions(ws, keepDeleted(ws, changed, t), t, opts.version);
   ws = { ...stampChanges(ws, kept, t), updatedAt: t };
   emit();
   save();

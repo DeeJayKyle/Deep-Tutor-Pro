@@ -6,11 +6,11 @@ import type { Turn } from '../lib/ai/types';
 import { findLinks, fromLink, readLink } from '../lib/links';
 import { driveKey } from '../lib/ai/key';
 import { listDrive } from '../lib/drive';
-import { exportDocument } from '../lib/exporters';
-import { needsOutline, removeProgramme, sortUnits, withTopics } from '../lib/curriculum';
+import { buildDocument, exportDocument, fileName, saveBlob } from '../lib/exporters';
+import { belongings, needsOutline, removeProgramme, removeUnits, sortUnits, withTopics } from '../lib/curriculum';
 import { KIND_LABEL, paperToMarkdown } from '../lib/papers';
 import { scopeLabel, unitsIn, type Scope } from '../lib/scope';
-import { now, uid, unitLabel } from '../lib/workspace';
+import { fingerprint, now, uid, unitLabel } from '../lib/workspace';
 import { autopilot, autopilotAdd, autopilotPause, autopilotResume, canPause, canResume, organise } from './autopilot';
 import { lookUpBooks } from './books';
 import { createAll, TASK_LABEL, TASKS, toCreate, type Task } from './create';
@@ -208,7 +208,7 @@ function check(ws: Workspace, raw: unknown, targets: Map<string, Target>, given:
       const unit = real('unit', action.unit, 'unit');
       const which = topicsOf(out.unit as string, action.topics);
       if (!ws.units.find((u) => u.id === out.unit)!.topics.length) throw new Refused(`${unit} has no topics yet.`);
-      return done(`Write lecture notes for ${which} of ${unit}${extra(action.instructions)}; existing drafts for them are replaced`);
+      return done(`Write lecture notes for ${which} of ${unit}${extra(action.instructions)}; existing drafts for them are replaced, and the text before is kept under “Earlier versions”`);
     }
     case 'write_questions': {
       const unit = real('unit', action.unit, 'unit');
@@ -300,8 +300,9 @@ function check(ws: Workspace, raw: unknown, targets: Map<string, Target>, given:
       const t = find(action.id);
       Object.assign(out, { id: t.id, kind: t.kind, unit: t.unitId });
       const inUnits = t.kind === 'unit' ? [t.id] : t.kind === 'programme' ? ws.units.filter((u) => u.programmeId === t.id).map((u) => u.id) : [];
-      const with_ = inUnits.length ? `, with ${t.kind === 'programme' ? `${plural(inUnits.length, 'unit')}, ` : ''}${plural(ws.notes.filter((x) => inUnits.includes(x.unitId)).length, 'note')}, ${plural(ws.papers.filter((x) => inUnits.includes(x.unitId)).length, 'paper')}, their questions and marks` : '';
-      return done(`Delete the ${t.kind === 'reference' ? 'library document' : t.kind} “${nameOf(t)}”${with_}. This cannot be undone`);
+      const goes = belongings(ws, inUnits);
+      const with_ = inUnits.length ? `${t.kind === 'programme' ? `, with ${plural(inUnits.length, 'unit')}` : ''}${goes ? `${t.kind === 'programme' ? ', ' : ', with '}${goes}` : ''}` : '';
+      return done(`Delete the ${t.kind === 'reference' ? 'library document' : t.kind} “${nameOf(t)}”${with_}. It stays in the recycle bin for 30 days`);
     }
     case 'settings': {
       const { do: _do, ...changes } = action;
@@ -374,9 +375,33 @@ defineJob<null>('assistant', 3, async (_payload, item, ctx) => {
     ctx.step(`Changing “${note.title}”…`);
     const res = await ai.revise(a.instruction!, note.markdown, `${programmeTitle(ws, ws.units.find((u) => u.id === note.unitId))} ${note.title}`.trim(), ctx.signal);
     ctx.signal.throwIfAborted();
-    update((w) => ({ ...w, notes: w.notes.map((x) => (x.id === a.id && x.status === 'draft' && x.markdown === note.markdown ? { ...x, markdown: res.markdown, model: res.model, updatedAt: now() } : x)) }));
+    update(
+      (w) => ({
+        ...w,
+        notes: w.notes.map((x) => {
+          if (x.id !== a.id) return x;
+          if (x.status === 'draft' && x.markdown === note.markdown) return { ...x, markdown: res.markdown, model: res.model, updatedAt: now() };
+          // Typed in or approved meanwhile: the edit waits for a yes.
+          return { ...x, proposal: { markdown: res.markdown, reason: 'edit', summary: a.instruction!, base: fingerprint(note.markdown), sourceIds: x.sourceIds, model: res.model, createdAt: now() } };
+        }),
+      }),
+      { version: 'ai' },
+    );
+  } else if (a.do === 'slides') {
+    const note = ws.notes.find((x) => x.id === a.id);
+    if (!note) return;
+    ctx.step(`Making slides from “${note.title}”…`);
+    const unit = ws.units.find((u) => u.id === note.unitId);
+    const res = await ai.slides(note.title, note.markdown);
+    ctx.signal.throwIfAborted();
+    const blob = await buildDocument('pptx', res.markdown, docMeta(ws, note.title, unit ? unitLabel(unit) : '', note.status, true));
+    await saveBlob(blob, fileName(`${note.title} slides`, 'pptx'));
   }
 });
+/** An AI edit of notes, or slides made from them, as a background task. */
+export const workOnNote = (id: string, what: { do: 'revise_note'; instruction: string } | { do: 'slides' }) =>
+  startJob({ id: `note-${id}`, kind: 'assistant', label: what.do === 'slides' ? 'Making a slide deck' : 'Changing notes', link: `/notes/${id}`, payload: null, items: [JSON.stringify({ ...what, id })] });
+
 const inBackground = (label: string, link: string, items: object[]) => startJob({ id: `assistant-${uid('')}`, kind: 'assistant', label, link, payload: null, items: items.map((i) => JSON.stringify(i)) });
 
 const setTopics = (unit: Unit, topics: Topic[]) => update((w) => withTopics(w, unit.id, topics, now()));
@@ -545,11 +570,11 @@ export async function carryOut(step: PlanStep): Promise<{ result: string; link?:
       update((w) => {
         if (kind === 'programme') return removeProgramme(w, id);
         if (kind === 'topic') return withTopics(w, unit?.id ?? '', (w.units.find((u) => u.id === unit?.id)?.topics ?? []).filter((t) => t.id !== id), now());
-        if (kind === 'unit') return { ...w, units: w.units.filter((x) => x.id !== id), notes: w.notes.filter((x) => x.unitId !== id), papers: w.papers.filter((x) => x.unitId !== id), bank: w.bank.filter((x) => x.unitId !== id), marks: w.marks.filter((x) => x.unitId !== id) };
+        if (kind === 'unit') return removeUnits(w, [id]);
         const key = ({ class: 'classes', note: 'notes', paper: 'papers', reference: 'references' } as const)[kind];
         return { ...w, [key]: (w[key] as { id: string }[]).filter((x) => x.id !== id) };
       });
-      return { result: 'Deleted.' };
+      return { result: 'Deleted. It is in the recycle bin for 30 days.', link: '/bin' };
     }
     case 'settings': {
       const keep = ws.settings;

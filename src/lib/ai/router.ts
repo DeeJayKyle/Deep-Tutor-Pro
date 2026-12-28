@@ -79,11 +79,23 @@ export interface ChatRequest {
 }
 
 export const ai = {
-  outline: async (text: string, titleHint: string, signal?: AbortSignal) => {
-    const { data, model } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.outlinePrompt({ text, title_hint: titleHint }), think: 'medium', signal });
-    const outline = parseAi(CurriculumSchema, normaliseOutline(data), 'the curriculum');
+  /** A long curriculum is read in parts that overlap, and their units are put together. */
+  outline: async (text: string, titleHint: string, signal?: AbortSignal, onPart?: (part: number, of: number) => void) => {
+    const starts = [0];
+    while (starts.length < 8 && starts[starts.length - 1] + prompts.MAX_DOCUMENT_CHARS < text.length) starts.push(starts[starts.length - 1] + prompts.MAX_DOCUMENT_CHARS - 5000);
+    let all: Record<string, unknown> = {};
+    let model = '';
+    for (const [i, start] of starts.entries()) {
+      onPart?.(i + 1, starts.length);
+      const part = text.slice(start, start + prompts.MAX_DOCUMENT_CHARS);
+      const { data, model: by } = await askJson({ models: FAST_MODELS, system: prompts.ANALYST_SYSTEM, text: prompts.outlinePrompt({ text: part, title_hint: titleHint }), think: 'medium', signal });
+      model = by;
+      // The first part names the programme; units met twice are counted once (normaliseOutline).
+      all = i ? { ...all, units: [...((all.units as unknown[]) ?? []), ...(Array.isArray(data.units) ? data.units : [])] } : { ...data, units: Array.isArray(data.units) ? data.units : [] };
+    }
+    const outline = parseAi(CurriculumSchema, normaliseOutline(all), 'the curriculum');
     if (!outline.units.length) throw new Error('No course units were found. Check that the document is a curriculum or teacher’s guide.');
-    return { ...outline, truncated: text.length > prompts.MAX_DOCUMENT_CHARS, model };
+    return { ...outline, truncated: starts[starts.length - 1] + prompts.MAX_DOCUMENT_CHARS < text.length, parts: starts.length, model };
   },
 
   unitDetail: async (programme: string, unit: UnitCtx, text: string, signal?: AbortSignal) => {

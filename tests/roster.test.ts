@@ -128,11 +128,11 @@ describe('parseRoster', () => {
 
   it('maps status words', () => {
     const { rows } = parseRoster([['Name', 'Status'], ['A B', 'Suspended'], ['A B', 'Dropped out'], ['A B', 'completed'], ['A B', 'whatever']]);
-    expect(rows.map((r) => r.values.status)).toEqual(['Suspended', 'Discontinued', 'Completed', 'Active']);
+    expect(rows.map((r) => r.values.status)).toEqual(['Suspended', 'Discontinued', 'Completed', undefined]); // the unknown one is asked about
   });
 
   it('handles empty input and rows shorter than the header', () => {
-    expect(parseRoster([])).toEqual({ rows: [], unknownHeaders: [] });
+    expect(parseRoster([])).toMatchObject({ rows: [], unknownHeaders: [] });
     const { rows } = parseRoster([['Reg No', 'Name', 'Email'], ['R1']]);
     expect(rows[0]).toEqual({ values: { regNo: 'R1' }, problems: ['no name'] });
   });

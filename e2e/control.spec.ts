@@ -24,7 +24,7 @@ test('two people keep their work apart on one device', async ({ page }) => {
   // An empty workspace of their own: nothing of the first person, old copies included.
   await expect(page.getByRole('button', { name: 'Account: Second tutor' })).toBeVisible();
   await page.goto('/#/units');
-  await expect(page.locator('main h1')).toHaveText(/Classes & course units/);
+  await expect(page.locator('main h1')).toHaveText(/Classes & units/);
   await expect(page.getByText('Pharmacology I')).toHaveCount(0);
   await page.goto('/#/library');
   await page.locator('main input[type=file]').first().setInputFiles(text('Mine only.txt', 'Counselling of patients who take warfarin.'));

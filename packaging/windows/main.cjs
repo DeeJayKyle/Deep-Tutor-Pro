@@ -12,6 +12,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { recognise } = require('./ocr.cjs');
 const { fetchDocument } = require('./download.cjs');
+const { saveBackup, readFolder, writeFolder } = require('./backup.cjs');
 
 const APP_ID = 'com.deejaykyle.deeptutorpro';
 const APP_TITLE = 'Deep Tutor Pro';
@@ -275,6 +276,21 @@ function start() {
     ipcMain.handle('dtp:download', (event, url) => {
       if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
       return fetchDocument(url, (address, options) => net.fetch(address, options));
+    });
+    // Automatic backups into a folder the tutor chose in Windows' own dialog, for the app's own page only.
+    ipcMain.handle('dtp:backup', async (event, action, name, text) => {
+      if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
+      const remembered = path.join(app.getPath('userData'), 'backup-folder.json');
+      if (action === 'choose') {
+        const picked = await dialog.showOpenDialog(mainWindow, { title: 'Folder for automatic backups', properties: ['openDirectory', 'createDirectory'] });
+        if (picked.canceled || !picked.filePaths[0]) return readFolder(remembered);
+        await writeFolder(remembered, picked.filePaths[0]);
+        return picked.filePaths[0];
+      }
+      const folder = await readFolder(remembered);
+      if (action !== 'save') return folder;
+      if (!folder) throw new Error('No backup folder was chosen.');
+      return saveBackup(folder, name, text);
     });
     // Without a title bar the page has the window's buttons, for the app's own page only.
     ipcMain.handle('dtp:window', (event, action) => {

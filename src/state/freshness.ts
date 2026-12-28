@@ -17,7 +17,8 @@ const DAY = 86_400_000;
 export const CHECK_EVERY = 30 * DAY;
 
 const unitOf = (ws: Workspace, note: Note) => ws.units.find((u) => u.id === note.unitId);
-const isAsWritten = (n: Note) => n.status === 'draft' && !!n.written && n.written === fingerprint(n.markdown);
+/** An AI draft without a word of the tutor in it. */
+export const isAsWritten = (n: Note) => n.status === 'draft' && !!n.written && n.written === fingerprint(n.markdown);
 
 /** Documents of the unit that these notes have not been compared with. */
 export function newReferences(ws: Workspace, note: Note, unit: Unit | undefined = unitOf(ws, note)): Reference[] {
@@ -117,8 +118,8 @@ export async function refreshFromWeb(noteId: string, ctx: JobContext): Promise<v
 export function acceptProposal(noteId: string): void {
   update((w) => ({
     ...w,
-    notes: w.notes.map((n) => (n.id === noteId && n.proposal ? { ...n, markdown: n.proposal.markdown, sourceIds: n.proposal.sourceIds, model: n.proposal.model, refreshed: { reason: n.proposal.reason, summary: n.proposal.summary, at: now() }, proposal: undefined, updatedAt: now() } : n)),
-  }));
+    notes: w.notes.map((n) => (n.id === noteId && n.proposal ? { ...n, markdown: n.proposal.markdown, sourceIds: n.proposal.sourceIds, model: n.proposal.model, ...(n.proposal.reason === 'edit' ? {} : { refreshed: { reason: n.proposal.reason, summary: n.proposal.summary, at: now() } }), proposal: undefined, updatedAt: now() } : n)),
+  }), { version: 'ai' });
 }
 export const dismissProposal = (noteId: string): void => change(noteId, { proposal: undefined });
 

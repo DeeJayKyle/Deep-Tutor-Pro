@@ -22,9 +22,10 @@ import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { SHARED_DAILY } from '../state/steward';
 import { AccountSettings } from '../ui/Accounts';
+import { AutoBackup } from '../ui/AutoBackup';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
-import { Badge, Button, Card, EditableText, Field, FileButton, Input, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
+import { Badge, Button, Card, EditableText, Field, FileButton, Input, LinkButton, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
 
 const TABS = [
   { id: 'ai', label: 'AI & notes' },
@@ -369,6 +370,10 @@ function Data() {
             </Select>
           </Field>
         </div>
+      </Card>
+      <AutoBackup />
+      <Card title="Recycle bin" actions={<LinkButton size="sm" to="/bin">Open</LinkButton>}>
+        <p className="text-sm text-muted">{ws.trash.length ? `${plural(ws.trash.length, 'deletion')} can be put back.` : 'Nothing was deleted lately.'} What you delete stays there for 30 days.</p>
       </Card>
       <Card title="On this device" className="lg:col-span-2">
         <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">

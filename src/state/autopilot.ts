@@ -288,7 +288,7 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
       stage: 'done',
       message: `${programme.title}: ${plural(unitIds.length, 'course unit')} and a class for each year. Check them before teaching from them.`,
       link: `/programmes/${programme.id}`,
-      notes: [...(item?.notes ?? []), ...(outline.truncated ? ['The document is very long: only its first part was searched for units. Add any that are missing.'] : [])],
+      notes: [...(item?.notes ?? []), ...(outline.truncated ? ['The document is very long: its last part was not searched for units. Add any that are missing.'] : [])],
     });
     // Topics, hours and objectives, as a job of its own; then more documents may find their unit.
     void analyseUnits(programme.id).then(linkDocuments, () => undefined);

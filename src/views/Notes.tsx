@@ -1,15 +1,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Lock, LockOpen, ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, RefreshCw, Search, Trash2, Wand2 } from 'lucide-react';
-import type { Note, Unit } from '../lib/model';
+import type { Note, NoteVersion, Unit } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
-import { ai } from '../lib/ai/router';
-import { exportDocument, buildDocument, fileName, saveBlob, type DocFormat } from '../lib/exporters';
+import { exportDocument, type DocFormat } from '../lib/exporters';
 import { formatHours, sortUnits } from '../lib/curriculum';
 import { provenance } from '../lib/markdown';
-import { fingerprint, unitLabel } from '../lib/workspace';
+import { fingerprint, now, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
-import { patch, remove, useWorkspace } from '../state/store';
-import { docMeta, formatDate, plural, programmeTitle } from '../state/helpers';
+import { workOnNote } from '../state/assistant';
+import { patch, remove, store, update, useWorkspace } from '../state/store';
+import { docMeta, formatDate, plural } from '../state/helpers';
+import { Differences } from '../ui/Differences';
+import { NoteVersions } from '../ui/NoteVersions';
 import { Markdown, Toc } from '../ui/Markdown';
 import { formattingShortcut, MarkdownToolbar } from '../ui/MarkdownToolbar';
 import { ApprovalBadge } from '../ui/previews';
@@ -17,6 +19,7 @@ import { ScopeFilter, UnitOptions } from '../ui/ScopeFilter';
 import { inScope, termsOf, type Scope } from '../lib/scope';
 import { acceptProposal, dismissProposal, refreshNotes } from '../state/freshness';
 import { isRunning, useJobs } from '../state/jobs';
+import { useBinned } from '../ui/binned';
 import { A,  Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function NotesView() {
@@ -30,7 +33,7 @@ function NotesList() {
   const [q, setQ] = useState('');
   const [scope, setScope] = useState<Scope>({});
   const units = sortUnits(ws.units.filter((u) => inScope(u, scope)));
-  const filtered = ws.notes.filter((n) => !q || `${n.title} ${n.markdown.slice(0, 5000)}`.toLowerCase().includes(q.toLowerCase()));
+  const filtered = ws.notes.filter((n) => !q || `${n.title} ${n.markdown}`.toLowerCase().includes(q.toLowerCase()));
   const groups = termsOf(ws, units).flatMap((t) => t.units).map((u) => ({ unit: u, notes: filtered.filter((n) => n.unitId === u.id).sort((a, b) => a.hourStart - b.hourStart) })).filter((g) => g.notes.length);
   const titles = new Map(termsOf(ws, groups.map((g) => g.unit)).flatMap((t) => t.units.map((u) => [u.id, t.title])));
   const term = (u: Unit) => titles.get(u.id) ?? '';
@@ -122,12 +125,12 @@ function SourceCheck({ audit }: { audit: CitationReport }) {
 function NoteEditor({ id }: { id: string }) {
   const ws = useWorkspace();
   const { toast, confirm } = useUi();
+  const binned = useBinned();
   const { busy, run } = useAction();
   const note = ws.notes.find((n) => n.id === id);
   const [draft, setDraft] = useState(note?.markdown ?? '');
   const [mode, setMode] = useState<'preview' | 'edit' | 'split'>(() => (window.innerWidth >= 1280 ? 'split' : 'preview'));
   const [instruction, setInstruction] = useState('');
-  const [undo, setUndo] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   useJobs(); // the update button follows its job
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -181,43 +184,45 @@ function NoteEditor({ id }: { id: string }) {
       if (res.saved) toast(`Saved ${res.name} to ${res.method}`);
     });
 
-  const slides = () =>
-    run('slides', async () => {
-      const res = await ai.slides(note.title, draft);
-      const blob = await buildDocument('pptx', res.markdown, meta);
-      const saved = await saveBlob(blob, fileName(`${note.title} slides`, 'pptx'));
-      if (saved.saved) toast(`Slide deck saved as ${saved.name}`);
+  /** What was just typed is saved first: the background task works on the saved text. */
+  const work = (what: Parameters<typeof workOnNote>[1]) =>
+    run(what.do, async () => {
+      if (draft !== saved) patch('notes', id, { markdown: draft });
+      const job = await workOnNote(note.id, what);
+      if (job.errors.length) throw new Error(job.errors[job.errors.length - 1]);
+      if (job.status === 'paused') return toast(job.message, 'info');
+      if (job.status !== 'done') return;
+      setInstruction('');
+      if (what.do === 'revise_note') toast(store.get().notes.find((n) => n.id === id)?.proposal?.reason === 'edit' ? 'The edit is ready: read it and accept it below' : 'Notes revised — review the changes (Undo is available)');
     });
+  const working = isRunning(`note-${note.id}`);
 
   const accept = async () => {
     const p = note.proposal;
     if (!p) return;
     if (p.base !== fingerprint(draft) && !(await confirm('Replace your latest changes?', { danger: true, ok: 'Use the update', detail: 'These notes were changed after the update was made, and the update does not have those changes.' }))) return;
-    const before = draft;
+    if (draft !== saved) patch('notes', id, { markdown: draft });
     acceptProposal(note.id);
     setDraft(p.markdown);
-    setUndo(before);
     setComparing(false);
     toast('Notes updated (Undo is available)');
   };
   const refreshing = isRunning('refresh-library') || isRunning('refresh-web');
 
-  const revise = (text: string) =>
-    run('revise', async () => {
-      const res = await ai.revise(text, draft, `${programmeTitle(ws, unit)} ${unit ? unitLabel(unit) : ''}`.trim());
-      setUndo(draft);
-      setDraft(res.markdown);
-      set({ markdown: res.markdown, model: res.model });
-      setInstruction('');
-      toast('Notes revised — review the changes (Undo is available)');
-    });
+  const revise = (instruction: string) => work({ do: 'revise_note', instruction });
+  // The text before the latest AI edit, until something else changed it.
+  const newest = ws.versions.filter((v) => v.noteId === note.id).reduce<NoteVersion | undefined>((m, v) => (!m || v.createdAt >= m.createdAt ? v : m), undefined);
+  const undo = !locked && newest?.byAi ? newest.markdown : null;
+  const setText = (markdown: string) => {
+    setDraft(markdown);
+    update((w) => ({ ...w, notes: w.notes.map((n) => (n.id === note.id ? { ...n, markdown, updatedAt: now() } : n)) }), { version: 'now' });
+  };
 
   const approve = async () => {
     if (locked) return set({ status: 'draft' });
     // The tutor answers for approved notes, so tags that lead nowhere are pointed out first.
     if (audit.invalid.length && !(await confirm('Approve with broken source tags?', { ok: 'Approve anyway', detail: `These tags do not match a linked document: ${audit.invalid.join(', ')}.` }))) return;
     set({ status: 'final', markdown: draft });
-    setUndo(null);
   };
 
   return (
@@ -239,7 +244,7 @@ function NoteEditor({ id }: { id: string }) {
       }
       actions={
         <>
-          <Button variant={note.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={busy === 'revise'} onClick={() => void approve()}>
+          <Button variant={note.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={working} onClick={() => void approve()}>
             {locked ? 'Unlock to edit' : 'Approve as final'}
           </Button>
           <Button
@@ -247,8 +252,9 @@ function NoteEditor({ id }: { id: string }) {
             aria-label="Delete note"
             icon={<Trash2 className="h-4 w-4" />}
             onClick={async () => {
-              if (await confirm('Delete these notes?', { danger: true, ok: 'Delete' })) {
+              if (await confirm('Delete these notes?', { danger: true, ok: 'Delete', detail: 'They stay in the recycle bin for 30 days.' })) {
                 remove('notes', note.id);
+                binned(note.title);
                 navigate(unit ? `/units/${unit.id}` : '/notes', unit ? { tab: 'notes' } : undefined);
               }
             }}
@@ -285,7 +291,7 @@ function NoteEditor({ id }: { id: string }) {
         <Button size="sm" icon={<Presentation className="h-3.5 w-3.5" />} busy={busy === 'export-pptx'} onClick={() => void doExport('pptx')}>
           PowerPoint
         </Button>
-        <Button size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'slides'} onClick={() => void slides()} title="AI condenses the notes into a slide deck with speaker notes">
+        <Button size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'slides'} disabled={working} onClick={() => void work({ do: 'slides' })} title="AI condenses the notes into a slide deck with speaker notes">
           AI slide deck
         </Button>
         <Button size="sm" variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>
@@ -295,11 +301,7 @@ function NoteEditor({ id }: { id: string }) {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
-              setDraft(undo);
-              set({ markdown: undo });
-              setUndo(null);
-            }}
+            onClick={() => setText(undo)}
           >
             Undo AI edit
           </Button>
@@ -307,11 +309,15 @@ function NoteEditor({ id }: { id: string }) {
       </div>
 
       {note.proposal && (
-        <Card className="no-print mb-4" title={note.proposal.reason === 'online' ? 'New advances were found online for these notes' : 'New references add to these notes'}>
+        <Card className="no-print mb-4" title={note.proposal.reason === 'edit' ? 'The AI edit you asked for is ready' : note.proposal.reason === 'online' ? 'New advances were found online for these notes' : 'New references add to these notes'}>
           <p className="text-sm">{note.proposal.summary || 'An updated version is ready.'}</p>
           <p className="mt-1 text-xs text-muted">Your text stays as it is until you accept. Prepared {formatDate(note.proposal.createdAt)} by {note.proposal.model}.</p>
           {comparing && (
             <div className="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-line p-4">
+              <details className="mb-3">
+                <summary className="min-h-6 cursor-pointer text-sm text-accent">Only what changes</summary>
+                <Differences before={draft} after={note.proposal.markdown} />
+              </details>
               <Markdown source={note.proposal.markdown} citations={citationMap(note.proposal.sourceIds, ws.references)} />
             </div>
           )}
@@ -353,12 +359,12 @@ function NoteEditor({ id }: { id: string }) {
         <aside className="no-print space-y-4">
           <Card title="Edit with AI">
             <Textarea rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Tell the AI what to change…" aria-label="AI instruction" />
-            <Button className="mt-2 w-full" variant="primary" icon={<Wand2 className="h-4 w-4" />} busy={busy === 'revise'} disabled={locked || !instruction.trim()} onClick={() => void revise(instruction)}>
+            <Button className="mt-2 w-full" variant="primary" icon={<Wand2 className="h-4 w-4" />} busy={busy === 'revise_note' || (working && busy !== 'slides')} disabled={locked || working || !instruction.trim()} onClick={() => void revise(instruction)}>
               Apply
             </Button>
             <div className="mt-3 space-y-1">
               {QUICK_EDITS.map((q) => (
-                <button key={q} disabled={!!busy || locked} onClick={() => void revise(q)} className="block w-full rounded-md px-2 py-1 text-left text-xs text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50">
+                <button key={q} disabled={!!busy || working || locked} onClick={() => void revise(q)} className="block w-full rounded-md px-2 py-1 text-left text-xs text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50">
                   {q}
                 </button>
               ))}
@@ -375,6 +381,7 @@ function NoteEditor({ id }: { id: string }) {
               Look for updates
             </Button>
           </Card>
+          <NoteVersions note={note} text={draft} onRestore={setText} />
           <Card title="Contents">
             <Toc source={draft} onJump={() => mode === 'edit' && setMode('preview')} />
           </Card>

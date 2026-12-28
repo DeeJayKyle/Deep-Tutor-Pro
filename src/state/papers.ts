@@ -3,6 +3,7 @@ import type { SourceText } from '../lib/ai/types';
 import { ai } from '../lib/ai/router';
 import { aiMayRead } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
+import { defineJob, startJob } from './jobs';
 import { formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, paperToMarkdown, toBank, toPlain } from '../lib/papers';
 import { fingerprint, now, uid } from '../lib/workspace';
 import { programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from './helpers';
@@ -62,6 +63,8 @@ export function paperExamples(ws: Workspace, unit: Unit, topics: Topic[], kind?:
 const wordsOf = (topics: Topic[]) => topics.map((t) => `${t.title} ${t.subtopics.join(' ')}`).join(' ');
 
 export interface PaperRequest {
+  /** The id the paper will have. */
+  id?: string;
   unitId: string;
   kind: PaperKind;
   topicIds?: string[];
@@ -111,10 +114,10 @@ export async function writePaper(req: PaperRequest, signal?: AbortSignal): Promi
 }
 
 /** Put a finished paper, and copies of its questions, into the workspace. */
-export function savePaper(req: Pick<PaperRequest, 'kind' | 'instructions' | 'duration' | 'toBank'>, unit: Unit, topics: Topic[], sections: PaperSection[], totalMarks: number, model: string, formatId?: string): Paper {
+export function savePaper(req: Pick<PaperRequest, 'id' | 'kind' | 'instructions' | 'duration' | 'toBank'>, unit: Unit, topics: Topic[], sections: PaperSection[], totalMarks: number, model: string, formatId?: string): Paper {
   const t = now();
   const paper: Paper = {
-    id: uid('pp-'),
+    id: req.id ?? uid('pp-'),
     unitId: unit.id,
     kind: req.kind,
     title: `${unit.code ? `${unit.code} ` : ''}${unit.title} — ${KIND_LABEL[req.kind]}`,
@@ -133,6 +136,39 @@ export function savePaper(req: Pick<PaperRequest, 'kind' | 'instructions' | 'dur
   const bank = req.toBank ? sections.flatMap((s) => s.questions.map((q) => toBank(q, unit.id, 'paper', unit.topics.find((x) => x.title.toLowerCase() === q.topic.toLowerCase())?.id))) : [];
   update((w) => (w.units.some((u) => u.id === unit.id) ? { ...w, papers: [...w.papers, paper], bank: [...w.bank, ...bank] } : w));
   return paper;
+}
+
+// Papers are written and changed as tasks, so leaving the page does not lose
+// them and they can be paused and stopped.
+
+type QueuedPaper = Omit<PaperRequest, 'references'> & { id: string; referenceIds?: string[] };
+export const paperJob = (id: string) => `paper-${id}`;
+
+defineJob<QueuedPaper>('write-paper', 1, async ({ referenceIds, ...req }, id, ctx) => {
+  if (store.get().papers.some((p) => p.id === id)) return; // written just before the app was closed
+  ctx.step('Writing questions and marking schemes. A full paper takes about a minute…');
+  await writePaper({ ...req, id, ...(referenceIds ? { references: store.get().references.filter((r) => referenceIds.includes(r.id)) } : {}) }, ctx.signal);
+  ctx.advance('The paper is written. Review it before use.');
+});
+export function startPaper(req: Omit<QueuedPaper, 'id'>): string {
+  const id = uid('pp-');
+  const unit = store.get().units.find((u) => u.id === req.unitId);
+  void startJob<QueuedPaper>({ id: paperJob(id), kind: 'write-paper', label: `Writing a paper${unit ? ` for ${unit.code || unit.title}` : ''}`, link: `/assessments/${id}`, payload: { ...req, id }, items: [id] });
+  return id;
+}
+
+defineJob<{ id: string }>('change-paper', 1, async ({ id }, instruction, ctx) => {
+  ctx.step('Changing the paper…');
+  await revisePaper(id, instruction, ctx.signal);
+  ctx.advance('Changed: check it');
+});
+export const changePaper = (id: string, instruction: string) =>
+  startJob({ id: paperJob(id), kind: 'change-paper', label: `Changing ${store.get().papers.find((p) => p.id === id)?.title ?? 'a paper'}`, link: `/assessments/${id}`, payload: { id }, items: [instruction] });
+
+/** Bank questions that went into a paper are chosen last for the next one. */
+export function markUsed(ids: string[], t = now()): void {
+  const used = new Set(ids);
+  if (used.size) update((w) => ({ ...w, bank: w.bank.map((b) => (used.has(b.id) ? { ...b, usedAt: t } : b)) }));
 }
 
 /** AI changes a draft paper as told. */

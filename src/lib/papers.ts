@@ -48,7 +48,83 @@ export interface PaperContext {
   institution?: string;
 }
 
-export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'scheme'): string {
+/** What is printed for the candidate besides the questions. */
+export interface PrintOptions {
+  /** Name, number and signature. */
+  candidate?: boolean;
+  /** Lines to write on under each question. */
+  space?: boolean;
+  /** A sheet to mark the letters of multiple-choice questions on. */
+  sheet?: boolean;
+}
+
+const isTable = (line: string) => line.trim().startsWith('|');
+/** Text of several lines, with its tables, lists and parts (a), (b) each on lines of their own. */
+function blocksOf(text: string): string[] {
+  const out: string[] = [];
+  let table = false;
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trimEnd();
+    if (!line.trim()) continue;
+    const row: boolean = isTable(line) || (table && line.includes('|'));
+    const item = /^\s*([-*+]|\d+[.)])\s/.test(line) && /^\s*([-*+]|\d+[.)])\s/.test(out[out.length - 1]?.split('\n').pop() ?? '');
+    if ((row && table) || item) out[out.length - 1] += `\n${line}`;
+    else out.push(line);
+    table = row;
+  }
+  return out;
+}
+/** A question with its number before it and its marks behind it. */
+export function questionLines(prompt: string, before: string, after: string): string[] {
+  const blocks = blocksOf(prompt);
+  if (!blocks.length || isTable(blocks[0]) || /^\s*([-*+]|\d+[.)])\s/.test(blocks[0])) blocks.unshift('');
+  blocks[0] = `${before} ${blocks[0]}`.trim();
+  const last = blocks.length - 1;
+  if (isTable(blocks[last])) blocks.push(after);
+  else blocks[last] = `${blocks[last]} ${after}`;
+  return blocks.flatMap((b) => [b, '']);
+}
+export const answerLines = (text: string, before = ''): string[] => {
+  const blocks = blocksOf(text);
+  if (before) {
+    if (!blocks.length || isTable(blocks[0])) blocks.unshift(before);
+    else blocks[0] = `${before} ${blocks[0]}`;
+  }
+  return blocks.flatMap((b) => [b, '']);
+};
+const solutionLines = (text: string): string[] => blocksOf(text).flatMap((b) => [isTable(b) ? b : b.split('\n').map((l) => `> ${l}`).join('\n'), '']);
+
+/** Room for an answer: about a line and a half for each mark. */
+const roomFor = (q: Question): number => (q.type === 'fill' ? 1 : Math.min(40, Math.max(2, Math.ceil(q.marks * (q.type === 'essay' || q.type === 'case' ? 2 : 1.5)))));
+
+const CANDIDATE = ['| For the candidate | |', '|---|---|', '| Name | |', '| Registration number | |', '| Signature | |', '| Date | |', ''];
+
+/** Letters to mark for each multiple-choice question of the paper. */
+function answerSheet(p: Paper): string[] {
+  const items = numbered(p).filter((x) => x.question.options.length > 1);
+  if (!items.length) return [];
+  const most = Math.max(...items.map((x) => x.question.options.length));
+  const letters = Array.from({ length: most }, (_, i) => letter(i));
+  const halves = items.length > 15 ? 2 : 1;
+  const rows = Math.ceil(items.length / halves);
+  const cells = (x?: (typeof items)[number]) => (x ? [String(x.number), ...letters.map((l, i) => (i < x.question.options.length ? l : ''))] : ['', ...letters.map(() => '')]);
+  const line = (list: string[]) => `| ${list.join(' | ')} |`;
+  const head = Array.from({ length: halves }, () => ['No.', ...letters.map(() => ' ')]).flat();
+  return [
+    '[[page]]',
+    '## Answer sheet',
+    '',
+    '*Circle one letter for each question.*',
+    '',
+    ...CANDIDATE,
+    line(head),
+    line(head.map(() => '---')),
+    ...Array.from({ length: rows }, (_, r) => line(Array.from({ length: halves }, (_, h) => cells(items[r + h * rows])).flat())),
+    '',
+  ];
+}
+
+export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'scheme', print: PrintOptions = {}): string {
   const out: string[] = [];
   const unit = ctx.unit ? `${ctx.unit.code ? ctx.unit.code + ' — ' : ''}${ctx.unit.title}` : '';
   out.push(
@@ -62,6 +138,7 @@ export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'sc
     `| Total marks | ${fmt(paperMarks(p))} |`,
     '',
   );
+  if (mode === 'paper' && print.candidate) out.push(...CANDIDATE);
   if (mode === 'paper' && p.instructions) {
     out.push('## Instructions to candidates', '');
     for (const line of p.instructions.split(/\n+|(?<=\.)\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean)) out.push(`- ${line}`);
@@ -73,24 +150,24 @@ export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'sc
     if (mode === 'paper' && s.instructions) out.push(`*${s.instructions}*`, '');
     for (const q of s.questions) {
       n += 1;
-      const prompt = q.prompt.replace(/\n+/g, ' ');
-      out.push(`**${n}.** ${prompt} **(${fmt(q.marks)} mark${q.marks === 1 ? '' : 's'})**`, '');
-      if (q.options.length) {
-        if (mode === 'paper') out.push(...q.options.map((o, i) => `- ${letter(i)}. ${o}`), '');
-      }
-      if (mode === 'scheme') {
+      out.push(...questionLines(q.prompt, `**${n}.**`, `**(${fmt(q.marks)} mark${q.marks === 1 ? '' : 's'})**`));
+      if (mode === 'paper') {
+        if (q.options.length) out.push(...q.options.map((o, i) => `- ${letter(i)}. ${o}`), '');
+        else if (print.space) out.push(`[[lines:${roomFor(q)}]]`, '');
+      } else {
         if (q.options.length && q.answerIndex !== null) out.push(`**Answer: ${letter(q.answerIndex)}.** ${q.options[q.answerIndex] ?? ''}`, '');
-        else if (q.answer) out.push(`**Answer:** ${q.answer.replace(/\n+/g, ' ')}`, '');
+        else if (q.answer) out.push(...answerLines(q.answer, '**Answer:**'));
         if (q.markingPoints.length) {
           out.push('| Marking point | Marks |', '|---|---|');
-          for (const mp of q.markingPoints) out.push(`| ${mp.point.replace(/\|/g, '/')} | ${fmt(mp.marks)} |`);
+          for (const mp of q.markingPoints) out.push(`| ${mp.point.replace(/\|/g, '/').replace(/\n+/g, ' ')} | ${fmt(mp.marks)} |`);
           out.push('');
         }
-        if (q.solution) out.push(`> ${q.solution.replace(/\n+/g, ' ')}`, '');
+        if (q.solution) out.push(...solutionLines(q.solution));
       }
     }
   }
   if (mode === 'paper') out.push('---', '', '*END OF PAPER*');
+  if (mode === 'paper' && print.sheet) out.push('', ...answerSheet(p));
   return out.join('\n');
 }
 
@@ -168,21 +245,66 @@ export function blankQuestion(type: QuestionType = 'short'): Question {
   return { ...normQuestion({ id: uid('q-'), type, prompt: '', marks: type === 'mcq' || type === 'true_false' ? 1 : 5 }), options };
 }
 
-export function toBank(q: Question, unitId: string, source: BankQuestion['source'], topicId?: string): BankQuestion {
-  return { ...q, id: uid('bq-'), unitId, topicId, source, status: source === 'manual' ? 'final' : 'draft', createdAt: new Date().toISOString() };
+export function toBank(q: Question, unitId: string, source: BankQuestion['source'], topicId?: string, approved = source === 'manual'): BankQuestion {
+  return { ...q, id: uid('bq-'), unitId, topicId, source, status: approved ? 'final' : 'draft', createdAt: new Date().toISOString() };
 }
 
-/** Pick questions from the bank for a section, preferring the chosen topics and unused items. */
 /** A bank question as a paper question: only the question itself, not where the bank keeps it. */
 export function fromBank(b: BankQuestion): Question {
   const { unitId: _u, topicId: _t, source: _s, status: _st, usedAt: _us, createdAt: _c, updatedAt: _d, edits: _e, ...q } = b;
   return q;
 }
 
-export function pickFromBank(bank: BankQuestion[], unitId: string, type: QuestionType, count: number, topics: string[]): Question[] {
-  const wanted = new Set(topics.map((t) => t.toLowerCase()));
-  const pool = bank.filter((q) => q.unitId === unitId && q.type === type);
-  const preferred = pool.filter((q) => !wanted.size || wanted.has(q.topic.toLowerCase()));
-  const rest = pool.filter((q) => !preferred.includes(q));
-  return [...preferred, ...rest].slice(0, count).map((q) => ({ ...fromBank(q), id: uid('q-') }));
+/** Questions used in a paper this lately are chosen last. */
+const LATELY = 365 * 86_400_000;
+export interface PickOptions {
+  /** Also questions the tutor has not approved. */
+  drafts?: boolean;
+  /** Bank questions that are in the paper already. */
+  taken?: ReadonlySet<string>;
+  random?: () => number;
+  at?: number;
 }
+
+/**
+ * Bank questions for a section: at random, spread over the topics and over
+ * easy, moderate and hard, and those of recent papers last. Topics that were
+ * not chosen only fill what is missing.
+ */
+export function pickFromBank(bank: BankQuestion[], unitId: string, type: QuestionType, count: number, topics: string[], { drafts = false, taken, random = Math.random, at = Date.now() }: PickOptions = {}): BankQuestion[] {
+  const wanted = new Set(topics.map((t) => t.toLowerCase()));
+  const topicOf = (q: BankQuestion) => q.topic.toLowerCase();
+  const pool = bank.filter((q) => q.unitId === unitId && q.type === type && q.prompt.trim() && (drafts || q.status === 'final') && !taken?.has(q.id));
+  const order = new Map(pool.map((q) => [q.id, random()]));
+  const perTopic = new Map<string, number>();
+  const perLevel = new Map<string, number>();
+  const cost = (q: BankQuestion): number[] => [
+    wanted.size && !wanted.has(topicOf(q)) ? 1 : 0,
+    q.usedAt && at - Date.parse(q.usedAt) < LATELY ? 1 : 0,
+    perTopic.get(topicOf(q)) ?? 0,
+    perLevel.get(q.difficulty) ?? 0,
+    order.get(q.id)!,
+  ];
+  const less = (a: number[], b: number[]) => {
+    const i = a.findIndex((v, k) => v !== b[k]);
+    return i >= 0 && a[i] < b[i];
+  };
+  const out: BankQuestion[] = [];
+  const left = new Set(pool);
+  while (out.length < count && left.size) {
+    let best: { q: BankQuestion; c: number[] } | undefined;
+    for (const q of left) {
+      const c = cost(q);
+      if (!best || less(c, best.c)) best = { q, c };
+    }
+    const { q } = best!;
+    left.delete(q);
+    out.push(q);
+    perTopic.set(topicOf(q), (perTopic.get(topicOf(q)) ?? 0) + 1);
+    perLevel.set(q.difficulty, (perLevel.get(q.difficulty) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** The answer in words follows the chosen option. */
+export const withAnswer = (q: Question): Question => (q.type === 'mcq' || q.type === 'true_false' ? { ...q, answer: q.answerIndex === null || !q.options[q.answerIndex] ? '' : `${letter(q.answerIndex)}. ${q.options[q.answerIndex]}` } : q);

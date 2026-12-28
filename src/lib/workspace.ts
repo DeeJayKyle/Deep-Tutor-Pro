@@ -191,14 +191,17 @@ export function normTopic(r: Raw): Topic {
 }
 
 export function normQuestion(r: Raw): Question {
-  const options = strs(r.options);
-  const ai = r.answerIndex === null || r.answerIndex === undefined ? null : num(r.answerIndex, -1);
+  const given = Array.isArray(r.options) ? r.options.map((o) => str(o)) : [];
+  const options = given.filter(Boolean);
+  const at = r.answerIndex === null || r.answerIndex === undefined ? -1 : num(r.answerIndex, -1);
+  // Empty options are dropped, and the answer stays with its option.
+  const ai = given[at] ? given.slice(0, at).filter(Boolean).length : -1;
   return {
     id: id(r.id, 'q-'),
     type: oneOf(r.type, QUESTION_TYPES, 'short'),
     prompt: str(r.prompt),
     options,
-    answerIndex: ai !== null && ai >= 0 && ai < options.length ? ai : null,
+    answerIndex: ai >= 0 ? ai : null,
     answer: str(r.answer),
     solution: str(r.solution),
     markingPoints: arr(r.markingPoints).map((p) => ({ point: str(p.point), marks: num(p.marks, 1) })),
@@ -499,6 +502,7 @@ function normalizeFields(input: unknown): Workspace {
           ...(num(m.attempt) >= 2 ? { attempt: Math.min(9, Math.round(num(m.attempt))) } : {}),
           ...(str(m.year) ? { year: str(m.year) } : {}),
           ...(arr(m.history).length ? { history: arr(m.history).map((h): MarkChange => ({ at: str(h.at), from: cellValue(h.from), to: cellValue(h.to) })) } : {}),
+          ...(isObj(m.items) ? { items: Object.fromEntries(Object.entries(m.items).filter((e): e is [string, number] => Number.isFinite(score(e[1]))).map(([k, v]) => [k, score(v)!])) } : {}),
           paperId: str(m.paperId) || undefined,
           remark: str(m.remark),
           updatedAt: str(m.updatedAt, t),

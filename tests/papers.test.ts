@@ -103,7 +103,7 @@ describe('paperToMarkdown', () => {
     const md = paperToMarkdown(paper, ctx, 'scheme');
     expect(md.startsWith('| Paper | Details |')).toBe(true);
     expect(md).toContain('**Answer: A.** Paracetamol');
-    expect(md).toContain('**Answer:** The art and science of preparing drugs');
+    expect(md).toContain('**Answer:** The art and science\n\nof preparing drugs'); // lines stay lines
     expect(md).toContain('| Marking point | Marks |');
     expect(md).toContain('| Art / science | 2 |'); // pipes escaped so the table is not broken
     expect(md).toContain('> Paracetamol relieves pain.');
@@ -155,18 +155,25 @@ describe('server conversion and bank', () => {
     expect(blankQuestion('essay')).toMatchObject({ options: [], marks: 5 });
   });
 
-  it('pickFromBank prefers chosen topics, then fills from the rest, with fresh ids', () => {
-    const bank: BankQuestion[] = [
-      toBank(q('1', 1, { type: 'mcq', topic: 'Pain' }), 'u1', 'ai'),
-      toBank(q('2', 1, { type: 'mcq', topic: 'Infection' }), 'u1', 'ai'),
-      toBank(q('3', 1, { type: 'mcq', topic: 'pain' }), 'u1', 'manual'),
-      toBank(q('4', 1, { type: 'short', topic: 'Pain' }), 'u1', 'ai'),
-      toBank(q('5', 1, { type: 'mcq', topic: 'Pain' }), 'u2', 'ai'),
-    ];
-    const picked = pickFromBank(bank, 'u1', 'mcq', 3, ['PAIN']);
-    expect(picked.map((x) => x.prompt)).toEqual(['Question 1', 'Question 3', 'Question 2']);
-    expect(picked.every((x) => !bank.some((b) => b.id === x.id))).toBe(true);
-    expect(pickFromBank(bank, 'u1', 'mcq', 1, [])).toHaveLength(1);
-    expect(pickFromBank(bank, 'u9', 'mcq', 5, [])).toEqual([]);
+  it('picks from the bank at random: approved only, chosen topics first, spread out, lately used last', () => {
+    const b = (id: string, extra: Partial<BankQuestion>): BankQuestion => ({ ...toBank(q(id, 1, { type: 'mcq', topic: 'Pain' }), 'u1', 'manual'), id, ...extra });
+    const bank = [b('1', {}), b('2', { topic: 'Infection' }), b('3', { topic: 'pain' }), b('4', { type: 'short' }), b('5', { unitId: 'u2' }), b('6', { status: 'draft' })];
+    const ids = (...args: Parameters<typeof pickFromBank>) => pickFromBank(...args).map((x) => x.id);
+    const three = ids(bank, 'u1', 'mcq', 3, ['PAIN']);
+    expect([...three.slice(0, 2)].sort()).toEqual(['1', '3']);
+    expect(three[2]).toBe('2');
+    expect(ids(bank, 'u1', 'mcq', 9, [], { drafts: true })).toHaveLength(4);
+    expect(ids(bank, 'u1', 'mcq', 9, [], { taken: new Set(['1']) })).not.toContain('1');
+    expect(ids(bank, 'u9', 'mcq', 5, [])).toEqual([]);
+    // Not always the same first ones.
+    const many = Array.from({ length: 30 }, (_, i) => b(`m${i}`, { topic: `T${i % 3}`, difficulty: ['easy', 'moderate', 'hard'][Math.floor(i / 3) % 3] }));
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const [one, two] = [ids(many, 'u1', 'mcq', 9, [], { random }), ids(many, 'u1', 'mcq', 9, [], { random })];
+    expect(one).not.toEqual(two);
+    const topics = one.map((id) => many.find((x) => x.id === id)!.topic);
+    for (const t of ['T0', 'T1', 'T2']) expect(topics.filter((x) => x === t)).toHaveLength(3);
+    const used = many.map((x, i) => (i < 20 ? { ...x, usedAt: '2026-05-01T00:00:00Z' } : x));
+    expect(ids(used, 'u1', 'mcq', 10, [], { at: Date.parse('2026-12-01') }).every((id) => Number(id.slice(1)) >= 20)).toBe(true);
   });
 });

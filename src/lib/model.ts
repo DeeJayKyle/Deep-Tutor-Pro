@@ -328,7 +328,8 @@ export interface MarkEntry extends Tracked {
   attempt?: number; // 2 = first resit; left out for the first sitting
   year?: string; // academic year it was given in
   history?: MarkChange[];
-  paperId?: ID;
+  paperId?: ID; // the paper it was given for
+  items?: Record<ID, number>; // marks for each question of that paper
   remark: string;
   updatedAt: string;
 }

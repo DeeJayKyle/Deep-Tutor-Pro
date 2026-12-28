@@ -47,7 +47,7 @@ export function withoutRepeatedTitle(markdown: string, title?: string): string {
 
 export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<Blob> {
   const d = await import('docx');
-  const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Footer, PageNumber, ExternalHyperlink, BorderStyle, ShadingType, LevelFormat } = d;
+  const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Footer, PageBreak, PageNumber, ExternalHyperlink, BorderStyle, ShadingType, LevelFormat, LeaderType, TabStopType } = d;
   type Extra = { bold?: boolean; italics?: boolean; color?: string; size?: number };
   const runsFor = (text: string, extra: Extra = {}) =>
     inlineRuns(text).map((r) =>
@@ -68,16 +68,20 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
   if (meta.title) children.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(meta.title)] }));
   if (meta.subtitle) children.push(new Paragraph({ children: [new TextRun({ text: meta.subtitle, italics: true, color: '555555' })], spacing: { after: 200 } }));
   let listCounter = 0;
-  for (const b of parseMarkdown(withoutRepeatedTitle(markdown, meta.title))) {
+  const blocks = parseMarkdown(withoutRepeatedTitle(markdown, meta.title));
+  /** A question and its options stay on one page. */
+  const heads = (i: number) => { const next = blocks[i + 1]; return next?.type === 'list' && !!next.lettered; };
+  for (const [i, b] of blocks.entries()) {
     if (b.type === 'heading') children.push(new Paragraph({ heading: levels[b.level - 1], children: runsFor(b.text) }));
-    else if (b.type === 'para') children.push(new Paragraph({ children: runsFor(b.text), spacing: { after: 120 } }));
+    else if (b.type === 'para') children.push(new Paragraph({ children: runsFor(b.text), spacing: { after: 120 }, keepNext: heads(i) }));
     else if (b.type === 'list') {
       listCounter += 1;
       for (const it of b.items)
         children.push(
           new Paragraph({
             children: runsFor(it.text),
-            ...(b.ordered ? { numbering: { reference: 'num', level: it.depth, instance: listCounter } } : { bullet: { level: it.depth } }),
+            keepNext: !!b.lettered && it !== b.items[b.items.length - 1],
+            ...(b.lettered ? { indent: { left: 700, hanging: 340 } } : b.ordered ? { numbering: { reference: 'num', level: it.depth, instance: listCounter } } : { bullet: { level: it.depth } }),
           }),
         );
     } else if (b.type === 'quote')
@@ -88,6 +92,8 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
           border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'C9A227', space: 8 } },
         }),
       );
+    else if (b.type === 'space') for (let i = 0; i < b.lines; i += 1) children.push(new Paragraph({ spacing: { before: 200 }, tabStops: [{ type: TabStopType.RIGHT, position: 9000, leader: LeaderType.DOT }], children: [new TextRun({ text: '\t', color: '888888' })] }));
+    else if (b.type === 'page') children.push(new Paragraph({ children: [new PageBreak()] }));
     else if (b.type === 'code') children.push(...b.text.split('\n').map((line) => new Paragraph({ children: [new TextRun({ text: line, font: 'Consolas', size: 18 })] })));
     else if (b.type === 'hr') children.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } } }));
     else if (b.type === 'table')
@@ -304,14 +310,34 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
   if (meta.title) write(meta.title, { size: 20, style: 'bold', color: [31, 78, 121], gap: 4 });
   if (meta.subtitle) write(meta.subtitle, { size: 10, style: 'italic', color: [90, 90, 90], gap: 14 });
   const sizes = [18, 15, 13, 12, 11, 11];
-  for (const b of parseMarkdown(withoutRepeatedTitle(markdown, meta.title))) {
+  const blocks = parseMarkdown(withoutRepeatedTitle(markdown, meta.title));
+  for (const [at, b] of blocks.entries()) {
+    // A question and its options stay on one page.
+    const next = blocks[at + 1];
+    if (b.type === 'para' && next?.type === 'list' && next.lettered) {
+      pdf.setFontSize(11);
+      const lines = [b.text, ...next.items.map((x) => x.text)].reduce((n, t) => n + pdf.splitTextToSize(plainText(t), width - 30).length, 0);
+      ensure(Math.min(H - 2 * M, lines * 15 + next.items.length * 3 + 6));
+    }
     if (b.type === 'heading') {
       y += 6;
       ensure(40);
       write(plainText(b.text), { size: sizes[b.level - 1], style: 'bold', color: [31, 78, 121] });
     } else if (b.type === 'para') write(plainText(b.text));
-    else if (b.type === 'list') b.items.forEach((it, i) => write(plainText(it.text), { indent: 12 + it.depth * 16, bullet: b.ordered ? `${i + 1}.` : '•', gap: 3 }));
+    else if (b.type === 'list') b.items.forEach((it, i) => write(plainText(b.lettered ? it.text.slice(3) : it.text), { indent: 12 + it.depth * 16, bullet: b.lettered ? it.text.slice(0, 2) : b.ordered ? `${i + 1}.` : '•', gap: 3 }));
     else if (b.type === 'quote') write(plainText(b.text), { style: 'italic', indent: 14, color: [107, 78, 22] });
+    else if (b.type === 'page') {
+      pdf.addPage();
+      y = M;
+    } else if (b.type === 'space')
+      for (let i = 0; i < b.lines; i += 1) {
+        ensure(24);
+        y += 24;
+        pdf.setDrawColor(150);
+        pdf.setLineDashPattern([1, 2], 0);
+        pdf.line(M, y - 4, W - M, y - 4);
+        pdf.setLineDashPattern([], 0);
+      }
     else if (b.type === 'code') write(b.text, { size: 9, indent: 8, color: [60, 60, 60] });
     else if (b.type === 'hr') {
       ensure(12);

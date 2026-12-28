@@ -1,18 +1,18 @@
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
-import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
+import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Redo2, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
+import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
 import { exportDocument } from '../lib/exporters';
 import { hourRanges, moveItem, sortUnits } from '../lib/curriculum';
-import { blankQuestion, formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, numbered, paperMarks, paperToMarkdown, pickFromBank, questionCount, sectionMarks, toBank, fromBank, TYPE_LABEL } from '../lib/papers';
+import { blankQuestion, formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, numbered, paperMarks, paperToMarkdown, pickFromBank, type PrintOptions, questionCount, sectionMarks, toBank, fromBank, TYPE_LABEL } from '../lib/papers';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { patch, store, remove, update, upsert, useWorkspace } from '../state/store';
 import { docMeta, formatDate, plural, programmeTitle, sourcesFor, topicCtx, unitCtx, unitReferences } from '../state/helpers';
 import { toExamFormat } from '../state/autopilot';
-import { formatFor, KIND_DEFAULT_FORMAT, revisePaper, savePaper, writePaper } from '../state/papers';
+import { formatFor, KIND_DEFAULT_FORMAT, changePaper, markUsed, paperJob, savePaper, startPaper } from '../state/papers';
 import { inScope, termsOf, type Scope } from '../lib/scope';
 import { ScopeFilter, UnitOptions } from '../ui/ScopeFilter';
 import { CreateAllButton } from '../ui/CreateAll';
@@ -26,11 +26,16 @@ import { verifyPaper } from '../lib/schemas';
 import { makeVariants } from '../lib/variants';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { useBinned } from '../ui/binned';
+import { usePaperHistory } from '../ui/paperHistory';
+import { WorkNote } from '../ui/WorkNote';
+import { useJobs } from '../state/jobs';
+import { PaperScores } from './PaperScores';
 import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
 
 export default function AssessmentsView() {
   const route = useRoute();
   if (route.parts[1] === 'new') return <Builder />;
+  if (route.parts[1] && route.parts[2] === 'scores') return <PaperScores id={route.parts[1]} />;
   if (route.parts[1]) return <PaperEditor id={route.parts[1]} />;
   return <PaperList />;
 }
@@ -142,6 +147,9 @@ function Builder() {
   const [difficulty, setDifficulty] = useState<'easy' | 'moderate' | 'hard' | 'mixed'>('mixed');
   const [source, setSource] = useState<'ai' | 'bank' | 'blank'>('ai');
   const [saveToBank, setSaveToBank] = useState(true);
+  const [drafts, setDrafts] = useState(false);
+  const inBank = ws.bank.filter((b) => b.unitId === unitId);
+  const ready = inBank.filter((b) => b.status === 'final').length;
   const refs = unit ? unitReferences(ws, unit) : [];
   const [refIds, setRefIds] = useState<string[]>([]);
   const format = ws.formats.find((f) => f.id === formatId);
@@ -196,16 +204,21 @@ function Builder() {
         const offered = refIds.length ? [] : await ask([unit], chosenTopics);
         if (!offered) return;
         const use = refIds.length ? refIds : offered;
-        paper = await writePaper({ unitId: unit.id, kind, topicIds, format, sections, duration, difficulty, instructions, extra, references: store.get().references.filter((r) => use.includes(r.id)), toBank: saveToBank });
+        // Written as a task: its page shows how far it is, and this one can be left.
+        return navigate(`/assessments/${startPaper({ unitId: unit.id, kind, topicIds, format, sections, duration, difficulty, instructions, extra, referenceIds: use, toBank: saveToBank })}`);
       } else {
+        const taken = new Set<string>();
         const paperSections = sections.map((s): PaperSection => {
-          const picked = source === 'bank' ? pickFromBank(ws.bank, unit.id, s.type, s.count, chosenTopics.map((t) => t.title)) : [];
-          const qs = [...picked, ...Array.from({ length: Math.max(0, s.count - picked.length) }, () => blankQuestion(s.type))].map((q) => ({ ...q, marks: s.marksEach || q.marks }));
+          const picked = source === 'bank' ? pickFromBank(ws.bank, unit.id, s.type, s.count, chosenTopics.map((t) => t.title), { drafts, taken }) : [];
+          for (const b of picked) taken.add(b.id);
+          const qs = [...picked.map((b) => ({ ...fromBank(b), id: uid('q-') })), ...Array.from({ length: Math.max(0, s.count - picked.length) }, () => blankQuestion(s.type))].map((q) => ({ ...q, marks: s.marksEach || q.marks }));
           return { id: uid('s-'), title: s.title, type: s.type, instructions: s.instructions, choose: s.choose, questions: qs };
         });
         paper = savePaper({ kind, instructions, duration }, unit, chosenTopics, paperSections, total, '', formatId);
+        markUsed([...taken]);
+        const blank = paperSections.flatMap((s) => s.questions).filter((q) => !q.prompt.trim()).length;
+        toast(source === 'bank' && blank ? `Paper created. The bank had too few questions: ${plural(blank, 'question')} left blank` : 'Paper created', source === 'bank' && blank ? 'info' : 'good');
       }
-      toast(source === 'ai' ? `Paper written: ${plural(questionCount(paper), 'question')}, ${paperMarks(paper)} marks. Review it before use.` : 'Paper created');
       navigate(`/assessments/${paper.id}`);
     });
 
@@ -363,7 +376,7 @@ function Builder() {
               {(
                 [
                   ['ai', 'AI writes new questions with a marking scheme'],
-                  ['bank', `Question bank (${ws.bank.filter((b) => b.unitId === unitId).length} for this unit), blanks for the rest`],
+                  ['bank', `Question bank (${ready} approved for this unit), chosen at random, blanks for the rest`],
                   ['blank', 'Blank paper — I will write the questions'],
                 ] as const
               ).map(([v, label]) => (
@@ -373,6 +386,9 @@ function Builder() {
                 </label>
               ))}
             </div>
+            {source === 'bank' && inBank.length > ready && (
+              <Checkbox className="mt-3" checked={drafts} onChange={setDrafts} label={<span className="text-xs">Also use {plural(inBank.length - ready, 'question')} nobody has approved yet</span>} />
+            )}
             {source === 'ai' && (
               <div className="mt-4 space-y-3">
                 <div>
@@ -398,7 +414,6 @@ function Builder() {
             <Button className="mt-4 w-full" variant="primary" icon={source === 'ai' ? <Wand2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />} busy={busy === 'create'} disabled={!unit || !chosenTopics.length || !sections.length} onClick={() => void create()}>
               {source === 'ai' ? 'Write the paper' : 'Create paper'}
             </Button>
-            {busy === 'create' && <p className="mt-2 text-xs text-muted">Writing questions and marking schemes. A full paper takes about a minute…</p>}
           </Card>
         </div>
       </div>
@@ -441,7 +456,7 @@ function SectionsEditor({ sections, onChange }: { sections: FormatSection[]; onC
                   </Select>
                 </td>
                 <td className="w-20 p-1">
-                  <Input aria-label="Number of questions" type="number" min={1} value={s.count} onChange={(e) => set(i, { count: Math.max(1, num(e.target.value)) })} />
+                  <Input aria-label="Number of questions" type="number" min={1} value={s.count} onChange={(e) => set(i, { count: Math.max(1, num(e.target.value)), choose: Math.min(s.choose, Math.max(1, num(e.target.value))) })} />
                 </td>
                 <td className="w-20 p-1">
                   <Input aria-label="Marks each" type="number" min={0} value={s.marksEach} onChange={(e) => set(i, { marksEach: num(e.target.value) })} />
@@ -478,11 +493,20 @@ function PaperEditor({ id }: { id: string }) {
   const { busy, run } = useAction();
   const [bankFor, setBankFor] = useState<string | null>(null);
   const [wish, setWish] = useState('');
-  const [before, setBefore] = useState<Paper | null>(null);
   const openMenu = useContextMenu();
   const paper = ws.papers.find((p) => p.id === id);
   const unit = ws.units.find((u) => u.id === paper?.unitId);
+  const { undo, redo } = usePaperHistory(paper);
+  const jobs = useJobs();
+  const [print, setPrint] = useState<PrintOptions>({ candidate: true, sheet: true });
   const numbering = useMemo(() => (paper ? new Map(numbered(paper).map((x) => [x.question.id, x.number])) : new Map()), [paper]);
+  if (!paper && jobs.some((j) => j.id === paperJob(id) && j.status !== 'done'))
+    return (
+      <Page title="New assessment" back={{ to: '/assessments', label: 'Assessments' }}>
+        <WorkNote id={paperJob(id)} />
+        <p className="text-sm text-muted">The paper appears here when it is written. You can go on working elsewhere: the task shows in the top bar.</p>
+      </Page>
+    );
   if (!paper)
     return (
       <Page title="Assessment not found" back={{ to: '/assessments', label: 'Assessments' }}>
@@ -491,13 +515,30 @@ function PaperEditor({ id }: { id: string }) {
     );
   const locked = paper.status === 'final';
   const set = (c: Partial<Paper>) => patch('papers', paper.id, c);
+  const changing = jobs.some((j) => j.id === paperJob(paper.id) && j.status === 'running');
   const findings = verifyPaper(paper);
   const original = ws.papers.find((p) => p.id === paper.variantOf);
   const versions = ws.papers.filter((p) => p.variantOf === paper.id);
-  const setSection = (sid: string, c: Partial<PaperSection>) => set({ sections: paper.sections.map((s) => (s.id === sid ? { ...s, ...c } : s)) });
-  const setQuestion = (sid: string, q: Question) => setSection(sid, { questions: paper.sections.find((s) => s.id === sid)!.questions.map((x) => (x.id === q.id ? q : x)) });
-  const moveQ = (sid: string, i: number, d: number) => setSection(sid, { questions: moveItem(paper.sections.find((s) => s.id === sid)!.questions, i, i + d) });
-  const removeQ = (sid: string, qid: string) => setSection(sid, { questions: paper.sections.find((s) => s.id === sid)!.questions.filter((x) => x.id !== qid) });
+  // Always from the newest paper: an AI answer may come after other changes.
+  const latest = () => store.get().papers.find((p) => p.id === paper.id) ?? paper;
+  const changeSection = (sid: string, fn: (s: PaperSection) => PaperSection) => {
+    const p = latest();
+    if (p.status === 'final') return;
+    set({
+      sections: p.sections.map((s) => {
+        if (s.id !== sid) return s;
+        const next = fn(s);
+        return next.choose > next.questions.length ? { ...next, choose: next.questions.length } : next;
+      }),
+    });
+  };
+  const setSection = (sid: string, c: Partial<PaperSection>) => changeSection(sid, (s) => ({ ...s, ...c }));
+  const setQuestion = (sid: string, q: Question) => changeSection(sid, (s) => ({ ...s, questions: s.questions.map((x) => (x.id === q.id ? q : x)) }));
+  const moveQ = (sid: string, i: number, d: number) => changeSection(sid, (s) => ({ ...s, questions: moveItem(s.questions, i, i + d) }));
+  const removeQ = (sid: string, qid: string) => {
+    changeSection(sid, (s) => ({ ...s, questions: s.questions.filter((x) => x.id !== qid) }));
+    toast('Question removed. “Undo” brings it back.', 'info');
+  };
   /** Drop a question of this paper, or a copy of a bank question, into a section. */
   const dropQuestion = (q: Question, { zone, index }: DropTarget, copy: boolean) => {
     const now = store.get().papers.find((p) => p.id === paper.id);
@@ -516,7 +557,7 @@ function PaperEditor({ id }: { id: string }) {
   const saveToBank = (q: Question) => {
     if (!unit) return;
     if (ws.bank.some((b) => b.unitId === unit.id && b.prompt.trim() === q.prompt.trim())) return toast('This question is already in the bank', 'info');
-    update((w) => ({ ...w, bank: [...w.bank, toBank(q, unit.id, 'paper', unit.topics.find((t) => t.title.toLowerCase() === q.topic.toLowerCase())?.id)] }));
+    update((w) => ({ ...w, bank: [...w.bank, toBank(q, unit.id, 'paper', unit.topics.find((t) => t.title.toLowerCase() === q.topic.toLowerCase())?.id, locked)] }));
     toast('Saved to the question bank');
   };
   const variants = () => {
@@ -529,7 +570,7 @@ function PaperEditor({ id }: { id: string }) {
 
   const doExport = (mode: 'paper' | 'scheme', format: 'docx' | 'pdf') =>
     run(`${mode}-${format}`, async () => {
-      const md = paperToMarkdown(paper, ctx, mode);
+      const md = paperToMarkdown(paper, ctx, mode, print);
       const title = mode === 'paper' ? paper.title : `${paper.title} — Marking scheme`;
       const res = await exportDocument(format, md, docMeta(ws, title, `${KIND_LABEL[paper.kind]} · ${paper.academicYear}`, paper.status, !!paper.model));
       if (res.saved) toast(`Saved ${res.name} to ${res.method}`);
@@ -550,9 +591,8 @@ function PaperEditor({ id }: { id: string }) {
 
   const change = () =>
     run('change', async () => {
-      const was = structuredClone(paper);
-      await revisePaper(paper.id, wish.trim());
-      setBefore(was);
+      const job = await changePaper(paper.id, wish.trim());
+      if (job.status !== 'done' || job.errors.length) return;
       setWish('');
       toast('Paper changed: check it (Undo is available)');
     });
@@ -568,7 +608,7 @@ function PaperEditor({ id }: { id: string }) {
     if (!unit) return;
     const existing = new Set(ws.bank.filter((b) => b.unitId === unit.id).map((b) => b.prompt.trim()));
     const adds = paper.sections.flatMap((s) => s.questions).filter((q) => q.prompt.trim() && !existing.has(q.prompt.trim()));
-    update((w) => ({ ...w, bank: [...w.bank, ...adds.map((q) => toBank(q, unit.id, 'paper', unit.topics.find((t) => t.title.toLowerCase() === q.topic.toLowerCase())?.id))] }));
+    update((w) => ({ ...w, bank: [...w.bank, ...adds.map((q) => toBank(q, unit.id, 'paper', unit.topics.find((t) => t.title.toLowerCase() === q.topic.toLowerCase())?.id, locked))] }));
     toast(adds.length ? `${plural(adds.length, 'question')} added to the bank` : 'All questions are already in the bank', adds.length ? 'good' : 'info');
   };
 
@@ -589,16 +629,18 @@ function PaperEditor({ id }: { id: string }) {
           <span>{plural(questionCount(paper), 'question')}</span>
           <span className="font-semibold text-ink">{paperMarks(paper)} marks</span>
           {paper.model && <span>AI: {paper.model}</span>}
-          {unit && (
-            <A to="/students" query={{ unit: unit.id }}>
-              Record marks
-            </A>
-          )}
+          {unit && <A to={`/assessments/${paper.id}/scores`}>Marks by question</A>}
         </span>
       }
       actions={
         <>
-          <Button variant={paper.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={!!busy?.startsWith('regen')} onClick={() => void approve()}>
+          {!locked && (
+            <>
+              <Button aria-label="Undo" title="Undo" disabled={!undo} icon={<Undo2 className="h-4 w-4" />} onClick={undo} />
+              <Button aria-label="Redo" title="Redo" disabled={!redo} icon={<Redo2 className="h-4 w-4" />} onClick={redo} />
+            </>
+          )}
+          <Button variant={paper.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={!!busy?.startsWith('regen') || changing} onClick={() => void approve()}>
             {locked ? 'Unlock to edit' : 'Approve as final'}
           </Button>
           <Button icon={<Shuffle className="h-4 w-4" />} onClick={variants} title="Make two versions of this paper with shuffled multiple-choice questions and matching marking schemes">
@@ -622,6 +664,7 @@ function PaperEditor({ id }: { id: string }) {
         </>
       }
     >
+      <WorkNote id={paperJob(paper.id)} />
       <div className="grid gap-5 xl:grid-cols-[1fr_280px]">
         <div className="space-y-5">
           {locked && (
@@ -683,7 +726,7 @@ function PaperEditor({ id }: { id: string }) {
                 <EditableText value={s.instructions} placeholder="Section instructions" ariaLabel="Section instructions" onCommit={(v) => setSection(s.id, { instructions: v })} />
                 <div className="flex items-center gap-2 text-xs text-muted">
                   Answer any
-                  <EditableText type="number" ariaLabel="Answer any" value={String(s.choose)} onCommit={(v) => setSection(s.id, { choose: Math.max(0, Number(v) || 0) })} />
+                  <EditableText type="number" ariaLabel="Answer any" value={String(s.choose)} onCommit={(v) => setSection(s.id, { choose: Math.min(s.questions.length, Math.max(0, Math.floor(Number(v) || 0))) })} />
                 </div>
               </fieldset>
               <div className="min-h-10 space-y-2" data-drop-zone={`question:${s.id}`}>
@@ -756,24 +799,15 @@ function PaperEditor({ id }: { id: string }) {
                 <Button size="sm" variant="primary" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'change'} disabled={wish.trim().length < 3} onClick={() => void change()}>
                   Change the paper
                 </Button>
-                {before && (
-                  <Button
-                    size="sm"
-                    icon={<Undo2 className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      set({ title: before.title, instructions: before.instructions, duration: before.duration, sections: before.sections, totalMarks: before.totalMarks, model: before.model });
-                      setBefore(null);
-                    }}
-                  >
-                    Undo
-                  </Button>
-                )}
               </div>
             </Card>
           )}
           <Card title="Export">
             <div className="space-y-2">
               <div className="text-xs font-medium text-muted">Question paper</div>
+              <Checkbox checked={!!print.candidate} onChange={(v) => setPrint({ ...print, candidate: v })} label={<span className="text-xs">Candidate’s name and number</span>} />
+              <Checkbox checked={!!print.space} onChange={(v) => setPrint({ ...print, space: v })} label={<span className="text-xs">Lines to write answers on</span>} />
+              <Checkbox checked={!!print.sheet} onChange={(v) => setPrint({ ...print, sheet: v })} label={<span className="text-xs">Answer sheet for multiple choice</span>} />
               <div className="flex gap-2">
                 <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'paper-docx'} onClick={() => void doExport('paper', 'docx')}>
                   Word
@@ -809,7 +843,10 @@ function PaperEditor({ id }: { id: string }) {
               </ul>
             </Card>
           )}
-          {unit && !locked && <BankDrawer unitId={unit.id} used={paper} onDrop={(q, to) => dropQuestion(q, to, true)} />}
+          {unit && !locked && <BankDrawer unitId={unit.id} used={paper} onDrop={(b, to) => {
+            dropQuestion(fromBank(b), to, true);
+            markUsed([b.id]);
+          }} />}
           <Card title="Use it">
             <div className="space-y-2">
               <Button className="w-full" icon={<BookmarkPlus className="h-4 w-4" />} onClick={allToBank}>
@@ -817,8 +854,8 @@ function PaperEditor({ id }: { id: string }) {
               </Button>
               {unit && (
                 <>
-                  <LinkButton className="w-full" to="/students" query={{ unit: unit.id }}>
-                    Record students’ marks
+                  <LinkButton className="w-full" to={`/assessments/${paper.id}/scores`}>
+                    Marks and analysis by question
                   </LinkButton>
                   <LinkButton className="w-full" to="/solve" query={{ unit: unit.id, mode: 'mark' }} icon={<ScanText className="h-4 w-4" />}>
                     Mark a script with AI
@@ -852,8 +889,8 @@ function PaperEditor({ id }: { id: string }) {
           type={paper.sections.find((s) => s.id === bankFor)?.type}
           onClose={() => setBankFor(null)}
           onPick={(qs) => {
-            const s = paper.sections.find((x) => x.id === bankFor)!;
-            setSection(s.id, { questions: [...s.questions, ...qs.map((q) => ({ ...q, id: uid('q-') }))] });
+            changeSection(bankFor, (s) => ({ ...s, questions: [...s.questions, ...qs.map((q) => ({ ...fromBank(q), id: uid('q-') }))] }));
+            markUsed(qs.map((q) => q.id));
             setBankFor(null);
           }}
         />
@@ -871,7 +908,7 @@ function DragHandle({ onPointerDown, label = 'Drag to move' }: { onPointerDown: 
 }
 
 /** Bank questions of the unit, dragged into a section. "From bank" on each section does the same with the keyboard. */
-function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onDrop: (q: Question, to: DropTarget) => void }) {
+function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onDrop: (q: BankQuestion, to: DropTarget) => void }) {
   const ws = useWorkspace();
   const [q, setQ] = useState('');
   const inPaper = new Set(used.sections.flatMap((s) => s.questions).map((x) => x.prompt.trim()));
@@ -883,11 +920,11 @@ function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onD
       <ul className="max-h-72 space-y-1.5 overflow-y-auto">
         {items.slice(0, 50).map((b) => (
           <li key={b.id} className="flex gap-1.5 rounded-lg border border-line p-2 text-xs">
-            <DragHandle label="Drag into a section" onPointerDown={(e) => startDrag(e, { kind: 'question', label: b.prompt, onDrop: (to) => onDrop(fromBank(b), to) })} />
+            <DragHandle label="Drag into a section" onPointerDown={(e) => startDrag(e, { kind: 'question', label: b.prompt, onDrop: (to) => onDrop(b, to) })} />
             <span className="min-w-0">
               <span className="line-clamp-2">{b.prompt}</span>
               <span className="text-muted">
-                {TYPE_LABEL[b.type]} · {b.marks} mk
+                {TYPE_LABEL[b.type]} · {b.marks} mk{b.status === 'draft' && <span className="text-warn"> · not approved</span>}
               </span>
             </span>
           </li>
@@ -899,11 +936,14 @@ function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onD
   );
 }
 
-function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: QuestionType; onClose: () => void; onPick: (q: Question[]) => void }) {
+function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: QuestionType; onClose: () => void; onPick: (q: BankQuestion[]) => void }) {
   const ws = useWorkspace();
   const [onlyType, setOnlyType] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
-  const items = ws.bank.filter((b) => b.unitId === unitId && (!onlyType || !type || b.type === type));
+  const [drafts, setDrafts] = useState(false);
+  const fitting = ws.bank.filter((b) => b.unitId === unitId && (!onlyType || !type || b.type === type));
+  const items = fitting.filter((b) => drafts || b.status === 'final');
+  const waiting = fitting.filter((b) => b.status === 'draft').length;
   return (
     <Modal
       open
@@ -913,13 +953,14 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!chosen.length} onClick={() => onPick(items.filter((b) => chosen.includes(b.id)).map(fromBank))}>
+          <Button variant="primary" disabled={!chosen.length} onClick={() => onPick(items.filter((b) => chosen.includes(b.id)))}>
             Add {chosen.length || ''}
           </Button>
         </>
       }
     >
       {type && <Checkbox className="mb-3" checked={onlyType} onChange={setOnlyType} label={`Only ${TYPE_LABEL[type]} questions`} />}
+      {waiting > 0 && <Checkbox className="mb-3" checked={drafts} onChange={setDrafts} label={`Also ${plural(waiting, 'question')} not approved yet`} />}
       {items.length === 0 ? (
         <p className="text-sm text-muted">
           No matching questions. <A to="/bank" query={{ unit: unitId }}>Open the question bank</A> to generate some.
@@ -931,6 +972,7 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
               <Checkbox checked={chosen.includes(b.id)} onChange={(v) => setChosen(v ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} label={<span className="text-sm">{b.prompt}</span>} />
               <div className="ml-6 text-[11px] text-muted">
                 {TYPE_LABEL[b.type]} · {b.marks} marks · {b.topic}
+                {b.status === 'draft' && <span className="text-warn"> · {b.source === 'ai' ? 'AI, ' : ''}not approved</span>}
               </div>
             </li>
           ))}

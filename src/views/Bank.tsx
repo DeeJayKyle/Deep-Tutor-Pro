@@ -2,10 +2,10 @@ import { Fragment, useMemo, useState } from 'react';
 import { Download, ListChecks, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import type { BankQuestion, QuestionType } from '../lib/model';
 import { exportDocument } from '../lib/exporters';
-import { blankQuestion, fromBank, toBank, TYPE_LABEL } from '../lib/papers';
+import { answerLines, blankQuestion, fromBank, questionLines, toBank, TYPE_LABEL } from '../lib/papers';
 import { unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
-import { remove, update, useWorkspace } from '../state/store';
+import { remove, undoable, update, useWorkspace } from '../state/store';
 import { docMeta, plural } from '../state/helpers';
 import { writeQuestions } from '../state/papers';
 import { useSourceQuestion } from '../ui/SourceQuestion';
@@ -13,8 +13,11 @@ import { ScopeFilter } from '../ui/ScopeFilter';
 import { inScope, termsOf, type Scope } from '../lib/scope';
 import { useContextMenu } from '../ui/ContextMenu';
 import { questionMenu } from '../ui/questionMenu';
+import { QuestionImport } from '../ui/QuestionImport';
+import { similarQuestions } from '../lib/similar';
+import { useBinned } from '../ui/binned';
 import { QuestionEditor } from '../ui/QuestionEditor';
-import { A, Button, Card, Checkbox, Empty, Field, Input, LinkButton, Page, Select, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Checkbox, Empty, Field, Input, LinkButton, Page, Select, useAction, useUi } from '../ui/kit';
 
 const letter = (i: number) => String.fromCharCode(65 + i);
 
@@ -26,18 +29,19 @@ export function bankToMarkdown(items: BankQuestion[], withAnswers: boolean): str
       topic = q.topic;
       out.push(`## ${topic || 'General'}`, '');
     }
-    out.push(`**${i + 1}.** ${q.prompt.replace(/\n+/g, ' ')} *(${TYPE_LABEL[q.type]}, ${q.marks} marks)*`, '');
+    out.push(...questionLines(q.prompt, `**${i + 1}.**`, `*(${TYPE_LABEL[q.type]}, ${q.marks} marks)*`));
     if (q.options.length) out.push(...q.options.map((o, j) => `- ${letter(j)}. ${o}`), '');
     if (withAnswers) {
       if (q.options.length && q.answerIndex !== null) out.push(`**Answer:** ${letter(q.answerIndex)}. ${q.options[q.answerIndex]}`, '');
-      else if (q.answer) out.push(`**Answer:** ${q.answer.replace(/\n+/g, ' ')}`, '');
+      else if (q.answer) out.push(...answerLines(q.answer, '**Answer:**'));
       if (q.markingPoints.length) out.push(...q.markingPoints.map((p) => `- ${p.point} (${p.marks})`), '');
-      if (q.solution) out.push(`> ${q.solution.replace(/\n+/g, ' ')}`, '');
+      if (q.solution) out.push(...answerLines(q.solution, '**Solution:**'));
     }
   });
   return out.join('\n');
 }
 
+const PAGE = 40;
 const scrollOnce = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
 
 export default function BankView() {
@@ -46,8 +50,15 @@ export default function BankView() {
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const openMenu = useContextMenu();
+  const binned = useBinned();
+  const [state, setState] = useState<'' | 'draft' | 'final' | 'similar'>('');
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [shown, setShown] = useState(PAGE);
+  const [importing, setImporting] = useState(false);
   const deleteItem = async (id: string) => {
-    if (await confirm('Delete this question from the bank?', { danger: true, ok: 'Delete' })) remove('bank', id);
+    if (!(await confirm('Delete this question from the bank?', { danger: true, ok: 'Delete' }))) return;
+    remove('bank', id);
+    binned('The question');
   };
   const unitId = route.query.get('unit') ?? '';
   const topicId = route.query.get('topic') ?? '';
@@ -81,8 +92,34 @@ export default function BankView() {
         .sort((a, b) => (places.get(a.unitId)?.i ?? places.size) - (places.get(b.unitId)?.i ?? places.size) || a.topic.localeCompare(b.topic) || a.createdAt.localeCompare(b.createdAt)),
     [ws.bank, ws.units, places, area, unitId, topicId, type, q],
   );
+  // Similar questions stand together.
+  const groups = useMemo(() => (state === 'similar' ? similarQuestions(items) : []), [items, state]);
+  const list = state === 'similar' ? groups.flat() : state ? items.filter((b) => b.status === state) : items;
+  const wantedAt = wanted ? list.findIndex((b) => b.id === wanted) : -1;
+  const visible = list.slice(0, Math.max(shown, wantedAt + 1));
+  const picked = list.filter((b) => chosen.has(b.id));
+  const drafts = items.filter((b) => b.status === 'draft').length;
+  const bulk = (done: string, fn: (b: BankQuestion) => BankQuestion, which = picked) => {
+    const ids = new Set(which.map((b) => b.id));
+    const undo = undoable((w) => ({ ...w, bank: w.bank.map((b) => (ids.has(b.id) ? { ...fn(b), updatedAt: new Date().toISOString() } : b)) }));
+    toast(`${plural(ids.size, 'question')} ${done}`, 'good', { label: 'Undo', run: undo });
+    setChosen(new Set());
+  };
+  const bulkDelete = async () => {
+    const ids = new Set(picked.map((b) => b.id));
+    if (!(await confirm(`Delete ${plural(ids.size, 'question')}?`, { danger: true, ok: 'Delete', detail: 'They stay in the recycle bin for 30 days.' }))) return;
+    update((w) => ({ ...w, bank: w.bank.filter((b) => !ids.has(b.id)) }));
+    binned(plural(ids.size, 'question'));
+    setChosen(new Set());
+  };
+  const incomplete = (b: BankQuestion) => b.type === 'mcq' && b.answerIndex === null;
+  const approve = async () => {
+    const without = picked.filter(incomplete).length;
+    if (without && !(await confirm(`${plural(without, 'question')} without a correct option`, { ok: 'Approve the others', detail: 'Choose the correct option first. Only the complete questions are approved now.' }))) return;
+    bulk('approved', (b) => ({ ...b, status: 'final' }), picked.filter((b) => !incomplete(b)));
+  };
 
-  const setItem = (nq: BankQuestion) => update((w) => ({ ...w, bank: w.bank.map((b) => (b.id === nq.id ? nq : b)) }));
+  const setItem = (nq: BankQuestion) => update((w) => ({ ...w, bank: w.bank.map((b) => (b.id === nq.id ? { ...nq, updatedAt: new Date().toISOString() } : b)) }));
 
   const generate = () =>
     run('gen', async () => {
@@ -96,7 +133,7 @@ export default function BankView() {
   const exportBank = (withAnswers: boolean) =>
     run(`export-${withAnswers}`, async () => {
       const title = `${unit ? unitLabel(unit) : 'Question bank'}${topic ? ` — ${topic.title}` : ''}${withAnswers ? ' (with answers)' : ''}`;
-      const res = await exportDocument('docx', bankToMarkdown(items, withAnswers), docMeta(ws, title, `Question bank · ${plural(items.length, 'question')}`));
+      const res = await exportDocument('docx', bankToMarkdown(list, withAnswers), docMeta(ws, title, `Question bank · ${plural(list.length, 'question')}`, list.every((b) => b.status === 'final') ? 'final' : 'draft', list.some((b) => b.source === 'ai')));
       if (res.saved) toast(`Saved ${res.name}`);
     });
 
@@ -135,6 +172,12 @@ export default function BankView() {
             </option>
           ))}
         </Select>
+        <Select aria-label="Review" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
+          <option value="">Approved or not</option>
+          <option value="draft">Waiting for approval</option>
+          <option value="final">Approved</option>
+          <option value="similar">Similar questions</option>
+        </Select>
         <div className="relative col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input className="pl-9" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
@@ -143,16 +186,59 @@ export default function BankView() {
 
       <div className="grid gap-5 xl:grid-cols-[1fr_300px]">
         <div>
-          {items.length === 0 ? (
-            <Empty icon={<ListChecks className="h-8 w-8" />} title="No questions here yet">
-              {unit ? 'Choose a topic and generate questions with solutions, or add your own.' : 'Choose a course unit to start.'}
+          {list.length === 0 ? (
+            <Empty icon={<ListChecks className="h-8 w-8" />} title={items.length ? (state === 'similar' ? 'No similar questions' : 'None of these questions') : 'No questions here yet'}>
+              {items.length ? 'Choose another filter above.' : unit ? 'Choose a topic and generate questions with solutions, or add your own.' : 'Choose a course unit to start.'}
             </Empty>
           ) : (
             <div className="space-y-2">
-              <div className="text-xs text-muted">{plural(items.length, 'question')}</div>
-              {items.map((b, i) => (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span>
+                  {plural(list.length, 'question')}
+                  {!state && drafts > 0 && ` · ${drafts} waiting for your approval`}
+                </span>
+                <Checkbox checked={picked.length > 0 && picked.length === list.length} onChange={(v) => setChosen(new Set(v ? list.map((b) => b.id) : []))} label={<span className="text-xs">Select all</span>} />
+              </div>
+              {picked.length > 0 && (
+                <div role="toolbar" aria-label="Selected questions" className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-accent bg-panel p-2 text-sm shadow-lg">
+                  <strong>{picked.length} selected</strong>
+                  <Button size="sm" variant="primary" onClick={() => void approve()}>
+                    Approve
+                  </Button>
+                  <Button size="sm" onClick={() => bulk('set back to draft', (b) => ({ ...b, status: 'draft' }))}>
+                    Not approved
+                  </Button>
+                  <Select
+                    aria-label="Move to topic"
+                    className="!w-auto max-w-56 !py-1 text-xs"
+                    value=""
+                    onChange={(e) => {
+                      const [uId, tId] = e.target.value.split('/');
+                      const to = ws.units.find((u) => u.id === uId);
+                      const t = to?.topics.find((x) => x.id === tId);
+                      if (to) bulk(`moved to ${t?.title ?? unitLabel(to)}`, (b) => ({ ...b, unitId: to.id, topicId: t?.id, topic: t?.title ?? b.topic }));
+                    }}
+                  >
+                    <option value="">Move to…</option>
+                    {(unit ? [unit] : [...places.values()].map((p) => p.u)).map((u) => (
+                      <optgroup key={u.id} label={unitLabel(u)}>
+                        {!unit && <option value={u.id}>No topic</option>}
+                        {unit && u.topics.map((t) => <option key={t.id} value={`${u.id}/${t.id}`}>{t.title}</option>)}
+                      </optgroup>
+                    ))}
+                  </Select>
+                  <Button size="sm" variant="danger" onClick={() => void bulkDelete()}>
+                    Delete
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setChosen(new Set())}>
+                    Clear
+                  </Button>
+                </div>
+              )}
+              {visible.map((b, i) => (
                 <Fragment key={b.id}>
-                {!unit && heading(b) !== heading(items[i - 1]) && <h2 className="pt-3 text-sm font-semibold">{heading(b)}</h2>}
+                {state === 'similar' && groups.some((g) => g[0] === b) && <h2 className="pt-3 text-sm font-semibold">Nearly the same</h2>}
+                {!unit && state !== 'similar' && heading(b) !== heading(visible[i - 1]) && <h2 className="pt-3 text-sm font-semibold">{heading(b)}</h2>}
                 <div
                   ref={b.id === wanted ? scrollOnce : undefined}
                   onContextMenu={(e) => openMenu(e, questionMenu({ onDuplicate: () => update((w) => ({ ...w, bank: [...w.bank, toBank(fromBank(b), b.unitId, b.source, b.topicId)] })), onDelete: () => void deleteItem(b.id) }), `Question ${i + 1}`)}
@@ -161,8 +247,18 @@ export default function BankView() {
                   defaultOpen={b.id === wanted}
                   q={b}
                   number={i + 1}
+                  handle={<input type="checkbox" aria-label={`Select question ${i + 1}`} checked={chosen.has(b.id)} onChange={(e) => setChosen(new Set(e.target.checked ? [...chosen, b.id] : [...chosen].filter((x) => x !== b.id)))} className="mt-1 h-5 w-5 shrink-0" />}
                   onChange={(nq) => setItem({ ...b, ...nq })}
                   actions={
+                    <>
+                    {b.source === 'ai' && <Badge>AI</Badge>}
+                    {b.status === 'final' ? (
+                      <Badge tone="good">Approved</Badge>
+                    ) : (
+                      <Button size="sm" disabled={incomplete(b)} title={incomplete(b) ? 'Choose the correct option first' : 'You checked this question'} onClick={() => setItem({ ...b, status: 'final' })}>
+                        Approve
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -170,11 +266,17 @@ export default function BankView() {
                       icon={<Trash2 className="h-3.5 w-3.5" />}
                       onClick={() => void deleteItem(b.id)}
                     />
+                    </>
                   }
                 />
                 </div>
                 </Fragment>
               ))}
+              {list.length > visible.length && (
+                <Button className="w-full" onClick={() => setShown(visible.length + PAGE)}>
+                  Show more ({list.length - visible.length} left)
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -234,6 +336,9 @@ export default function BankView() {
               >
                 New question
               </Button>
+              <Button className="mt-2 w-full" onClick={() => setImporting(true)}>
+                Import from Word, PDF or Excel
+              </Button>
               <LinkButton className="mt-2 w-full" to="/assessments/new" query={{ unit: unit.id, topic: topicId || undefined }}>
                 Build a paper from the bank
               </LinkButton>
@@ -242,6 +347,7 @@ export default function BankView() {
         </aside>
       </div>
       {question}
+      {importing && unit && <QuestionImport unit={unit} topicId={topic?.id} onClose={() => setImporting(false)} />}
     </Page>
   );
 }

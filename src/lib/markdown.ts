@@ -4,7 +4,9 @@
 export type Block =
   | { type: 'heading'; level: number; text: string }
   | { type: 'para'; text: string }
-  | { type: 'list'; ordered: boolean; items: { text: string; depth: number }[] }
+  | { type: 'list'; ordered: boolean; items: { text: string; depth: number }[]; lettered?: boolean } // lettered: options, which carry their own letter
+  | { type: 'space'; lines: number } // room to write an answer
+  | { type: 'page' }
   | { type: 'table'; rows: string[][] }
   | { type: 'quote'; text: string }
   | { type: 'code'; text: string }
@@ -48,6 +50,12 @@ export function parseMarkdown(src: string): Block[] {
       blocks.push({ type: 'code', text: body.join('\n') });
       continue;
     }
+    const room = /^\[\[(?:lines:(\d{1,2})|page)\]\]$/.exec(trimmed);
+    if (room) {
+      blocks.push(room[1] ? { type: 'space', lines: Number(room[1]) } : { type: 'page' });
+      i += 1;
+      continue;
+    }
     const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
     if (heading) {
       blocks.push({ type: 'heading', level: heading[1].length, text: heading[2].replace(/#+$/, '').trim() });
@@ -89,7 +97,8 @@ export function parseMarkdown(src: string): Block[] {
           i += 1;
         } else break;
       }
-      blocks.push({ type: 'list', ordered, items });
+      const lettered = !ordered && items.length > 1 && items.every((it, k) => !it.depth && it.text.startsWith(`${String.fromCharCode(65 + k)}. `));
+      blocks.push({ type: 'list', ordered, items, ...(lettered ? { lettered } : {}) });
       continue;
     }
     const body = [trimmed];

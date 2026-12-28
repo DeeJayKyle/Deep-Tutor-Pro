@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import type { Question, QuestionType } from '../lib/model';
-import { TYPE_LABEL } from '../lib/papers';
+import { questionLines, TYPE_LABEL, withAnswer } from '../lib/papers';
 import { Button, EditableText, Field, Select, Textarea, cx } from './kit';
 import { Markdown } from './Markdown';
 
@@ -23,9 +23,11 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
             <Textarea aria-label="Question" rows={3} disabled={locked} value={q.prompt} onChange={(e) => set({ prompt: e.target.value })} />
           ) : (
             <button className="w-full text-left text-sm" onClick={() => setOpen(true)}>
-              {q.prompt || <span className="text-muted">Empty question — click to write it</span>}
+              {q.prompt.includes('\n') ? <span className="line-clamp-1">{q.prompt.split('\n')[0]}</span> : q.prompt || <span className="text-muted">Empty question — click to write it</span>}
             </button>
           )}
+          {!open && q.prompt.includes('\n') && <Markdown source={questionLines(q.prompt.split('\n').slice(1).join('\n'), '', '').join('\n')} className="text-sm" />}
+          {!locked && hasOptions && q.answerIndex === null && q.prompt.trim() && <p className="mt-1 text-xs text-warn">No correct option is chosen: open the question and choose it.</p>}
           {!open && hasOptions && (
             <ol className="mt-1 grid gap-x-4 text-xs text-muted sm:grid-cols-2">
               {q.options.map((o, i) => (
@@ -58,7 +60,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
                 value={q.type}
                 onChange={(e) => {
                   const type = e.target.value as QuestionType;
-                  set({ type, options: type === 'true_false' ? ['True', 'False'] : type === 'mcq' && q.options.length < 2 ? ['', '', '', ''] : q.options, answerIndex: type === 'mcq' || type === 'true_false' ? q.answerIndex : null });
+                  onChange(withAnswer({ ...q, type, options: type === 'true_false' ? ['True', 'False'] : type === 'mcq' && q.options.length < 2 ? ['', '', '', ''] : q.options, answerIndex: type === 'mcq' || type === 'true_false' ? q.answerIndex : null }));
                 }}
               >
                 {Object.entries(TYPE_LABEL).map(([k, v]) => (
@@ -85,16 +87,16 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
               <div className="space-y-1.5">
                 {q.options.map((o, i) => (
                   <div key={i} className="flex items-center gap-2">
-                    <input type="radio" aria-label={`Option ${letter(i)} is correct`} checked={q.answerIndex === i} onChange={() => set({ answerIndex: i, answer: `${letter(i)}. ${o}` })} className="h-4 w-4" />
+                    <input type="radio" aria-label={`Option ${letter(i)} is correct`} checked={q.answerIndex === i} onChange={() => onChange(withAnswer({ ...q, answerIndex: i }))} className="h-4 w-4" />
                     <span className="w-5 text-sm font-semibold">{letter(i)}.</span>
-                    <EditableText value={o} ariaLabel={`Option ${letter(i)}`} onCommit={(v) => set({ options: q.options.map((x, j) => (j === i ? v : x)) })} />
+                    <EditableText value={o} ariaLabel={`Option ${letter(i)}`} onCommit={(v) => onChange(withAnswer({ ...q, options: q.options.map((x, j) => (j === i ? v : x)) }))} />
                     {q.type === 'mcq' && (
                       <Button
                         size="sm"
                         variant="ghost"
                         aria-label="Remove option"
                         icon={<Trash2 className="h-3.5 w-3.5" />}
-                        onClick={() => set({ options: q.options.filter((_, j) => j !== i), answerIndex: q.answerIndex === i ? null : q.answerIndex !== null && q.answerIndex > i ? q.answerIndex - 1 : q.answerIndex })}
+                        onClick={() => onChange(withAnswer({ ...q, options: q.options.filter((_, j) => j !== i), answerIndex: q.answerIndex === i ? null : q.answerIndex !== null && q.answerIndex > i ? q.answerIndex - 1 : q.answerIndex }))}
                       />
                     )}
                   </div>

@@ -198,7 +198,7 @@ test('exams follow a reference paper format and export with a marking scheme', a
 
   // Questions went to the bank too.
   await page.goto('/#/bank');
-  await expect(page.getByText('5 questions', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^5 questions/)).toBeVisible();
 });
 
 test('students: biodata, marks with weighted grades, persistence after reload', async ({ page }) => {

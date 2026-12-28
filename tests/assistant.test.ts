@@ -71,7 +71,7 @@ describe('the assistant working the app', () => {
   });
   it('says in words what a deletion takes with it', async () => {
     const { plan } = await ask({ do: 'delete', id: 'U1' });
-    expect(plan!.steps[0].text).toMatch(/Delete the unit “PHA 101.*1 note.*recycle bin for 30 days/);
+    expect(plan!.steps[0].text).toMatch(/Delete the unit “PHA 101.*1 lecture note.*recycle bin for 30 days/);
     await carryOutPlan(plan!, () => undefined);
     expect(store.get().units.map((u) => u.id)).toEqual(['b']);
     expect(store.get().notes).toEqual([]);

@@ -61,7 +61,7 @@ export function Markdown({ source, className, citations }: { source: string; cla
           case 'list': {
             const Tag = b.ordered ? 'ol' : 'ul';
             return (
-              <Tag key={i}>
+              <Tag key={i} style={b.lettered ? { listStyle: 'none', paddingLeft: '1em' } : undefined}>
                 {b.items.map((it, j) => (
                   <li key={j} style={{ marginLeft: `${it.depth * 1.2}em` }}>
                     <Inline text={it.text} />

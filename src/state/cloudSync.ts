@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { cloudAvailable, cloudEpoch, cloudSession, deleteAllShared, deleteCloudCopy, listChanged, loadCloudSession, onCloudSession, pushChanges, readRows, signOut, startCloudCopy, type Change, type Row } from '../lib/cloud';
 import { CLOUD_KINDS, contentStamp, holdsStudents, isCloudKind, outgoing, staysHere, withLocalRemarks, type CloudKind } from '../lib/cloudRules';
 import { dbDelete, dbGet, dbSet } from '../lib/db';
+import { forgetDeletions, keepLosing } from '../lib/keep';
 import { mergeWorkspaces } from '../lib/merge';
 import type { ClassGroup, Student, Workspace } from '../lib/model';
 import { ApiError, isOnline } from '../lib/net';
@@ -29,6 +30,8 @@ interface Memory {
   epoch: string;
   cursor: number;
   known: Record<string, Known>;
+  /** When everything was last the same on both sides. */
+  settled?: string;
 }
 export interface CloudStatus {
   phase: 'off' | 'idle' | 'syncing' | 'offline' | 'error';
@@ -37,16 +40,22 @@ export interface CloudStatus {
   message: string;
   /** Names of what stays on this device because a student is named in it. */
   held: string[];
+  /** Kinds the database of this project does not know yet. */
+  behind: CloudKind[];
+  /** Names of what was changed on two devices at once, since the app was opened. */
+  clashes: string[];
 }
 
 const STORED = 'cloud-memory';
 const PAGE_BYTES = 3_000_000;
 const PUSH_BYTES = 1_000_000;
 const PUSH_ITEMS = 100;
+/** Kinds that came with a later file of supabase/migrations: a project without it lacks them. */
+const NEWER_KINDS: CloudKind[] = ['lessons'];
 const ROUNDS = 5;
 
 let memory: Memory | null = null;
-let status: CloudStatus = { phase: 'off', at: '', message: '', held: [] };
+let status: CloudStatus = { phase: 'off', at: '', message: '', held: [], behind: [], clashes: [] };
 const listeners = new Set<() => void>();
 const set = (next: Partial<CloudStatus>) => {
   status = { ...status, ...next };
@@ -105,7 +114,14 @@ async function takeIn(rows: Row[]): Promise<void> {
   for (const kind of CLOUD_KINDS) (incoming as unknown as Record<string, unknown>)[kind] = (clean[kind] as { id: string }[]).filter((x) => ids.has(keyOf(kind, x.id)));
   incoming.formats = incoming.formats.filter((f) => usable.some((r) => r.kind === 'formats' && r.id === f.id));
   incoming.classes = incoming.classes.map((c) => withLocalRemarks(c, local.classes.find((x) => x.id === c.id)));
-  absorb(mergeWorkspaces(local, incoming));
+  const unsent = (kind: string, id: string) => {
+    const k = mem.known[keyOf(kind, id)];
+    const mine = isCloudKind(kind) && itemOf(local, kind, id);
+    return !!k?.stamp && !!mine && k.stamp !== stampOf(kind as CloudKind, mine);
+  };
+  const { next, names } = keepLosing(local, incoming, mergeWorkspaces(local, incoming), unsent, mem.settled ?? '', now());
+  if (names.length) set({ clashes: [...new Set([...status.clashes, ...names])] });
+  absorb(next);
   await flush();
   // What was not written to the device must be fetched again.
   if (store.saveError()) throw new Error(store.saveError());
@@ -198,11 +214,13 @@ async function collect(): Promise<{ todo: Todo[]; lost: string[]; held: string[]
     if (k && !k.gone && !k.held && k.stamp === stamp) return;
     todo.push({ kind, id, base, data: JSON.stringify(outgoing(kind, item)), deleted_at: null, next: { rev: 0, stamp } });
   };
-  for (const kind of CLOUD_KINDS)
+  for (const kind of CLOUD_KINDS) {
+    if (status.behind.includes(kind)) continue;
     for (const item of ws[kind] as { id: string; title?: string; name?: string; builtIn?: boolean; edits?: object; prompt?: string }[]) {
       if (item.builtIn && !item.edits) continue;
       await look(kind, item.id, item.title ?? item.name ?? item.prompt?.slice(0, 60) ?? '', item);
     }
+  }
   if (ws.settings.updatedAt) await look('settings', 'settings', 'Settings', ws.settings);
   const lost: string[] = [];
   for (const [key, k] of Object.entries(known)) {
@@ -225,7 +243,20 @@ async function push(todo: Todo[]): Promise<boolean> {
       part.push(todo[i]);
       bytes += todo[i].data?.length ?? 0;
     }
-    const { saved, conflicts } = await pushChanges(mem.epoch, part.map(({ next: _next, ...c }) => c));
+    let answer: Awaited<ReturnType<typeof pushChanges>>;
+    try {
+      answer = await pushChanges(mem.epoch, part.map(({ next: _next, ...c }) => c));
+    } catch (err) {
+      // The database refuses a kind it has no place for, and with it the whole
+      // package: sent again kind by kind, everything else gets through.
+      if (!(err instanceof ApiError && err.detail === '23514')) throw err;
+      const kinds = [...new Set(part.map((c) => c.kind as CloudKind))];
+      if (kinds.length > 1) for (const kind of kinds) clean = (await push(part.filter((c) => c.kind === kind))) && clean;
+      else if (NEWER_KINDS.includes(kinds[0])) set({ behind: [...status.behind, kinds[0]] });
+      else throw err;
+      continue;
+    }
+    const { saved, conflicts } = answer;
     const next = new Map(part.map((c) => [keyOf(c.kind, c.id), c.next]));
     for (const s of saved) mem.known[keyOf(s.kind, s.id)] = { ...next.get(keyOf(s.kind, s.id))!, rev: s.rev };
     if (conflicts.length) clean = false;
@@ -300,6 +331,8 @@ export function syncNow(): Promise<void> {
         settled = store.get() === before ? before : settled;
         set({ held });
       } while (wanted);
+      if (memory) memory.settled = now();
+      await remember();
       set({ phase: 'idle', at: now(), message: '' });
     } catch (err) {
       const e = err as Error;
@@ -330,9 +363,13 @@ let started = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Call once, after the workspace is loaded. Settles when the first comparison is done, or at once when signed out. */
 export async function startCloud(): Promise<void> {
-  if (started || !cloudAvailable()) return;
+  if (started) return;
   started = true;
   memory = (await dbGet<Memory>(STORED).catch(() => undefined)) ?? null;
+  const waiting = new Set(Object.entries(memory?.known ?? {}).filter(([, k]) => !k.gone).map(([key]) => key.slice(key.indexOf('/') + 1)));
+  const lean = forgetDeletions(store.get(), (id) => waiting.has(id));
+  if (lean !== store.get()) absorb(lean);
+  if (!cloudAvailable()) return;
   await loadCloudSession();
   const soon = (ms: number) => {
     clearTimeout(timer);

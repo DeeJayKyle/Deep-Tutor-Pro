@@ -1,5 +1,6 @@
 import { dbDelete, dbGet, dbSet } from './db';
 import { ApiError, send, type Reply } from './net';
+import { setClockSkew } from './workspace';
 
 // The optional cloud copy, kept in the owner's Supabase project
 // (supabase/migrations). This file only talks to it: signing in, and reading
@@ -30,6 +31,8 @@ export interface Session {
   refresh: string;
   /** Seconds since 1970. */
   expires: number;
+  /** The cloud's clock minus this device's, in milliseconds, when the sign-in was renewed. */
+  skew?: number;
 }
 
 const STORED = 'cloud-session';
@@ -42,11 +45,14 @@ export const onCloudSession = (l: () => void): (() => void) => {
 };
 async function setSession(next: Session | null): Promise<void> {
   session = next;
+  setClockSkew(next?.skew ?? 0);
   await (next ? dbSet(STORED, next) : dbDelete(STORED));
   listeners.forEach((l) => l());
 }
 export async function loadCloudSession(): Promise<void> {
   session = cloudAvailable() ? ((await dbGet<Session>(STORED)) ?? null) : null;
+  // Measured at most an hour ago: the clock may have been put right since.
+  setClockSkew(session && session.expires > Date.now() / 1000 ? (session.skew ?? 0) : 0);
   listeners.forEach((l) => l());
 }
 
@@ -81,10 +87,19 @@ async function auth(path: string, body: object, access?: string, method = 'POST'
   if (!res.ok) throw refused(res);
   return (res.json ?? {}) as Record<string, unknown>;
 }
+/** The cloud's time from a token it made just now. */
+function skewOf(token: string): number {
+  try {
+    const made = (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { iat?: number }).iat;
+    return made ? made * 1000 - Date.now() : 0;
+  } catch {
+    return 0;
+  }
+}
 function toSession(r: Record<string, unknown>): Session | null {
   const user = r.user as { id?: string; email?: string } | undefined;
   if (typeof r.access_token !== 'string' || typeof r.refresh_token !== 'string' || !user?.id) return null;
-  return { userId: user.id, email: user.email ?? '', access: r.access_token, refresh: r.refresh_token, expires: Math.floor(Date.now() / 1000) + (Number(r.expires_in) || 3600) };
+  return { userId: user.id, email: user.email ?? '', access: r.access_token, refresh: r.refresh_token, expires: Math.floor(Date.now() / 1000) + (Number(r.expires_in) || 3600), skew: skewOf(r.access_token) };
 }
 const need = (s: Session | null): Session => {
   if (!s) throw new ApiError('The cloud copy gave an answer that could not be used. Try again.', 502);
@@ -148,6 +163,13 @@ async function rest(path: string, opts: { method?: string; body?: object; prefer
     if (!res.ok) throw refused(res);
     return res.json;
   }
+}
+
+/** For the optional function that passes AI requests on (supabase/functions/gemini). */
+export async function cloudFunction(path: string): Promise<{ url: string; headers: Record<string, string> }> {
+  if (!session) throw new ApiError('Sign in to the cloud copy again.', 401);
+  const s = session.expires - 60 < Date.now() / 1000 ? await renew() : session;
+  return { url: `${URL_}/functions/v1/${path}`, headers: headers(s.access) };
 }
 
 export interface RowInfo {

@@ -1,3 +1,4 @@
+import { cloudAvailable, cloudSession, onCloudSession } from '../cloud';
 import { dbDelete, dbGet, dbSet } from '../db';
 
 // The Gemini key. Release builds carry a built-in one (repository secret
@@ -6,6 +7,9 @@ import { dbDelete, dbGet, dbSet } from '../db';
 // only, never in the workspace or in backups.
 
 const BUILT_IN = ((import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ?? '').trim();
+// Instead of building the key in, the owner can keep it in the cloud project
+// (supabase/functions/gemini): then AI works for people who are signed in.
+export const AI_BY_CLOUD = !BUILT_IN && import.meta.env.VITE_AI_BY_CLOUD === '1' && cloudAvailable();
 const STORED = 'gemini-key';
 // Reading shared Google Drive folders needs a key with the Drive API enabled:
 // the optional repository secret GOOGLE_DRIVE_API_KEY, or the tutor's own.
@@ -16,15 +20,20 @@ let own = '';
 let ownDrive = '';
 const listeners = new Set<() => void>();
 
-export const aiKey = () => own || BUILT_IN;
+/** Whether requests go through the cloud project now. */
+export const viaCloud = () => AI_BY_CLOUD && !own && !!cloudSession();
+/** The key requests are made with; 'cloud' when the cloud project adds it. */
+export const aiKey = () => own || BUILT_IN || (viaCloud() ? 'cloud' : '');
 /** The Gemini key is the last resort: it works when its Google project also has the Drive API enabled. */
-export const driveKey = () => ownDrive || DRIVE_BUILT_IN || aiKey();
+export const driveKey = () => ownDrive || DRIVE_BUILT_IN || own || BUILT_IN;
 export type KeySource = 'own' | 'built-in' | 'none';
-export const keySource = (): KeySource => (own ? 'own' : BUILT_IN ? 'built-in' : 'none');
+export const keySource = (): KeySource => (own ? 'own' : aiKey() ? 'built-in' : 'none');
 export const onKey = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
+
+if (AI_BY_CLOUD) onCloudSession(() => listeners.forEach((l) => l()));
 
 export async function loadKey(): Promise<void> {
   own = (await dbGet<string>(STORED)) ?? '';

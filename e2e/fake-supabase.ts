@@ -18,6 +18,8 @@ export class FakeSupabase {
   sent: string[] = [];
   codes = new Map<string, string>();
   confirmEmail = false;
+  /** Kinds the database has no place for: its newest file was not run. */
+  missing: string[] = [];
   /** Runs before a push is handled, as another device that is quicker. */
   beforePush: (() => void) | null = null;
   private n = 0;
@@ -105,7 +107,7 @@ export class FakeSupabase {
       this.beforePush = null;
       before?.();
       if (!space || space.epoch !== input.copy) return { status: 410, json: { code: 'PT410', message: 'This cloud copy was deleted.' } };
-      if (input.changes.some((c: Item) => !KINDS.includes(c.kind))) return { status: 400, json: { code: '23514', message: 'violates check constraint' } };
+      if (input.changes.some((c: Item) => !KINDS.includes(c.kind) || this.missing.includes(c.kind))) return { status: 400, json: { code: '23514', message: 'violates check constraint' } };
       const saved: object[] = [];
       const conflicts: object[] = [];
       for (const c of input.changes) {

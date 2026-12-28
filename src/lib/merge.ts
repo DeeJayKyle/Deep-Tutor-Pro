@@ -54,12 +54,20 @@ function stampUnder(item: Item, path: string): string {
 
 // ---------------------------------------------------------------- stamping --
 
+/** `stamp`, moved to just after `last`. */
+function after(last: string, stamp: string): string {
+  const time = Date.parse(last.slice(0, last.indexOf('|')));
+  return Number.isNaN(time) || time > 8e15 ? stamp : `${new Date(time + 1).toISOString()}${stamp.slice(stamp.indexOf('|'))}`;
+}
+
 /** The item's stamps after changing it from `was` to `item` at `stamp`. */
 export function stampEdits(was: Item, item: Item, stamp: string): Edits {
   const edits: Edits = { [BASE]: baseOf(was), ...was.edits };
   const mark = (path: string) => {
+    // Edited before under a clock that was ahead: this edit is still the newer one.
+    const last = max(stampAt(was, path), stampUnder(was, path));
     for (const p of Object.keys(edits)) if (p.startsWith(`${path}/`)) delete edits[p];
-    edits[path] = stamp;
+    edits[path] = last.slice(0, last.indexOf('|')) <= stamp.slice(0, stamp.indexOf('|')) ? stamp : after(last, stamp);
   };
   const walk = (path: string, a: unknown, b: unknown) => {
     if (same(a, b)) return;

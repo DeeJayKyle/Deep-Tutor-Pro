@@ -6,7 +6,7 @@ import { applyDelta, diffWorkspace } from '../lib/engine/diff';
 import type { WorkspaceDelta } from '../lib/engine/protocol';
 import { deviceId } from '../lib/prefs';
 import { isFirst, ownKey } from '../lib/profiles';
-import { stampEdits } from '../lib/merge';
+import { stampEdits, stampOf } from '../lib/merge';
 import { emptyWorkspace, migrateLegacy, normalizeWorkspace, now } from '../lib/workspace';
 import { dropOrphanVersions, keepDeleted, keepVersions } from '../lib/keep';
 import { hideNow, preparePad, showHidden, vaultOpen } from '../lib/vault';
@@ -175,7 +175,8 @@ export function stampChanges(prev: Workspace, next: Workspace, t = now()): Works
     for (const id of old.keys()) {
       if (!seen.has(id)) {
         if (deleted === next.deleted) deleted = { ...deleted };
-        deleted[id] = t;
+        const last = stampOf(old.get(id) as object as Record<string, unknown>);
+        deleted[id] = last > t ? last : t; // deleted after its last edit, whatever the clocks said
       }
     }
   }

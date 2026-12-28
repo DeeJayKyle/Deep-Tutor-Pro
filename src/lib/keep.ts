@@ -1,5 +1,6 @@
 import type { Collection, NoteVersion, TrashEntry, Workspace } from './model';
 import { COLLECTIONS } from './model';
+import { collisions, same } from './merge';
 import { fullName, normalizeWorkspace, uid } from './workspace';
 
 // Nothing the tutor made disappears at once: what is deleted goes to the
@@ -94,6 +95,60 @@ export function keepVersions(prev: Workspace, next: Workspace, t: string, versio
   const drop = new Set<string>();
   for (const id of touched) kept.filter((v) => v.noteId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(VERSIONS).forEach((v) => drop.add(v.id));
   return { ...next, versions: kept.filter((v) => !drop.has(v.id)) };
+}
+
+/**
+ * Two devices changed the same field: the newer edit counts, and the item with
+ * the older one is kept here. A note becomes an earlier version; anything else
+ * goes to the recycle bin as an item of its own. `changed` tells what this
+ * device had not sent yet, `since` when both sides were last the same.
+ */
+export function keepLosing(local: Workspace, incoming: Workspace, merged: Workspace, changed: (kind: Collection, id: string) => boolean, since: string, t: string): { next: Workspace; names: string[] } {
+  const names: string[] = [];
+  const versions: NoteVersion[] = [];
+  const trash: TrashEntry[] = [];
+  if (!since) return { next: merged, names };
+  const paths = new Map<string, string[]>();
+  for (const c of collisions(local, incoming, since)) {
+    if (c.collection === 'settings' || !changed(c.collection, c.id)) continue;
+    const key = `${c.collection}/${c.id}`;
+    paths.set(key, [...(paths.get(key) ?? []), c.path]);
+  }
+  for (const [key, fields] of paths) {
+    const at = key.indexOf('/');
+    const [kind, id] = [key.slice(0, at) as Collection, key.slice(at + 1)];
+    const of = (ws: Workspace) => (ws[kind] as { id: string }[]).find((x) => x.id === id) as (Record<string, unknown> & { id: string }) | undefined;
+    const [mine, theirs, out] = [of(local), of(incoming), of(merged)];
+    if (!mine || !theirs || !out) continue;
+    const lost = (item: object) => fields.some((p) => !same(valueAt(item, p), valueAt(out, p)));
+    const losers = [mine, theirs].filter(lost);
+    if (!losers.length) continue;
+    names.push(label({ [kind]: [out] }));
+    for (const item of losers) {
+      if (kind === 'notes') {
+        const text = String(item.markdown ?? '');
+        if (text.trim() && text !== out.markdown) versions.push({ id: uid('v-'), noteId: id, title: String(item.title ?? ''), markdown: text, createdAt: t });
+      } else {
+        const named = 'title' in item ? 'title' : 'name' in item ? 'name' : '';
+        const copy = { ...item, id: uid('x-'), edits: undefined, ...(named ? { [named]: `${String(item[named])} (other device)` } : {}) };
+        trash.push({ id: uid('tr-'), label: `${label({ [kind]: [out] })}: the other version`, items: { [kind]: [copy] }, createdAt: t });
+      }
+    }
+  }
+  if (!versions.length && !trash.length) return { next: merged, names: [] };
+  return { next: { ...merged, versions: [...merged.versions, ...versions], trash: [...merged.trash, ...trash] }, names };
+}
+function valueAt(item: object, path: string): unknown {
+  let v: unknown = item;
+  for (const part of path.split('/')) v = Array.isArray(v) ? v.find((x: { id?: string }) => x?.id === part) : (v as Record<string, unknown> | undefined)?.[part];
+  return v;
+}
+
+const DELETIONS = 90 * 864e5;
+/** Forget what was deleted long ago: by then every device has heard of it. `waiting` was not told yet. */
+export function forgetDeletions(ws: Workspace, waiting: (id: string) => boolean, today = Date.now()): Workspace {
+  const kept = Object.entries(ws.deleted).filter(([id, t]) => !(Date.parse(t) < today - DELETIONS) || waiting(id));
+  return kept.length === Object.keys(ws.deleted).length ? ws : { ...ws, deleted: Object.fromEntries(kept) };
 }
 
 /** Versions of notes that are gone for good. */

@@ -3,7 +3,7 @@ import { Cloud, CloudOff, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { askNewPassword, cloudAvailable, cloudSession, onCloudSession, setNewPassword, signIn, signOut, signUp } from '../lib/cloud';
 import { linkedEmail, removeCloudCopy, syncNow, useCloudStatus, type CloudStatus } from '../state/cloudSync';
 import { plural } from '../state/helpers';
-import { Button, Card, Field, Input, useAction, useUi } from './kit';
+import { A, Button, Card, Field, Input, useAction, useUi } from './kit';
 import { Problem } from './Problem';
 
 export const useCloudSession = () => useSyncExternalStore(onCloudSession, cloudSession, cloudSession);
@@ -62,6 +62,20 @@ function SignedIn({ email, status }: { email: string; status: CloudStatus }) {
       <p role="status" className="mt-1 text-sm text-muted">
         {cloudLine(status)}
       </p>
+      {status.behind.length > 0 && (
+        <p className="mt-2 text-sm text-warn">The timetable stays on this device for now: the database of the cloud project is not up to date. Its owner has to run the newest database file (“Cloud copy” in the read-me). Everything else is saved.</p>
+      )}
+      {status.clashes.length > 0 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-muted">{plural(status.clashes.length, 'item')} changed on two devices at once</summary>
+          <p className="mt-1 text-xs text-muted">The newer change counts. The other version is kept on this device: of a note under “Earlier versions”, of anything else in the <A to="/bin">recycle bin</A>.</p>
+          <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted">
+            {status.clashes.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {status.held.length > 0 && (
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer text-muted">{plural(status.held.length, 'item')} kept on this device because of students</summary>

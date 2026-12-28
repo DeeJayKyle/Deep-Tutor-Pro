@@ -8,6 +8,7 @@ import { formatDate, plural } from '../state/helpers';
 import { acceptCode, leaveCourse, openCode, publish, receive, stopSharing, updateCourses, useSharing, type Subscription } from '../state/sharing';
 import { useWorkspace } from '../state/store';
 import { useCloudSession } from '../ui/Cloud';
+import { Handout } from '../ui/Handout';
 import { ScopeFilter } from '../ui/ScopeFilter';
 import { A, Button, Card, Checkbox, Field, FileButton, Input, Modal, Page, useAction, useUi } from '../ui/kit';
 
@@ -18,11 +19,12 @@ const outcome = (r: { added: number; updated: number; kept: number }) =>
 export default function ShareView() {
   const session = useCloudSession();
   return (
-    <Page title="Share with colleagues" subtitle="Give course units with their notes and questions to other tutors, and use theirs.">
+    <Page title="Share" subtitle="Give course units to other tutors and use theirs, or give notes and practice questions to students.">
       <div className="grid gap-5 lg:grid-cols-2">
         <Give signedIn={!!session} />
         <Receive signedIn={!!session} />
         {session && <Mine key={session.userId} />}
+        <Handout />
       </div>
     </Page>
   );

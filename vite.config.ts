@@ -22,10 +22,35 @@ function precacheManifest(): Plugin {
   };
 }
 
+/**
+ * What the built page may load and run: only its own scripts, never code from
+ * elsewhere or written into the page. It may fetch from any https address,
+ * because tutors add documents by link.
+ */
+const POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.wikimedia.org",
+  "media-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' data: blob: https:",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+const contentPolicy = (): Plugin => ({
+  name: 'dtp-content-policy',
+  apply: 'build',
+  transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY }, injectTo: 'head-prepend' }],
+});
+
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), precacheManifest()],
+  plugins: [react(), tailwindcss(), precacheManifest(), contentPolicy()],
   build: { chunkSizeWarningLimit: 1200 },
   worker: { format: 'es' }, // the engine worker loads its parts (SQLite, pdf.js, docx…) on demand
   // Both find their .wasm file beside them.

@@ -17,6 +17,7 @@ import {
   Share2,
   Sparkles,
   Trash2, Users,
+  ChartColumn,
   X,
 } from 'lucide-react';
 import { useRoute, href } from './state/router';
@@ -67,6 +68,7 @@ const SolveView = lazy(() => import('./views/Solve'));
 const ResearchView = lazy(() => import('./views/Research'));
 const StudentsView = lazy(() => import('./views/Students'));
 const TimetableView = lazy(() => import('./views/Timetable'));
+const DepartmentView = lazy(() => import('./views/Department'));
 const ShareView = lazy(() => import('./views/Share'));
 const BinView = lazy(() => import('./views/Bin'));
 const SettingsView = lazy(() => import('./views/Settings'));
@@ -84,7 +86,8 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Create' },
   { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Create' },
   { to: '/students', label: 'Students & marks', icon: Users, group: 'Students' },
-  { to: '/share', label: 'Share with colleagues', icon: Share2, group: 'App' },
+  { to: '/department', label: 'Department overview', icon: ChartColumn, group: 'Students' },
+  { to: '/share', label: 'Share', icon: Share2, group: 'App' },
   { to: '/bin', label: 'Recycle bin', icon: Trash2, group: 'App' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
@@ -117,6 +120,8 @@ function routeView(first: string | undefined): React.ReactNode {
       return <StudentsView />;
     case 'timetable':
       return <TimetableView />;
+    case 'department':
+      return <DepartmentView />;
     case 'share':
       return <ShareView />;
     case 'bin':

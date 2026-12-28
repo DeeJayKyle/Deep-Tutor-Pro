@@ -5,7 +5,7 @@ import type { Guidance, Reference } from '../model';
 import type { PlainPaper } from '../papers';
 import { AnswerSchema, BooksSchema, CurriculumSchema, ExamFormatSchema, ExamPaperSchema, LectureNotesSchema, MarkdownSchema, parseAi, QuestionSetSchema, UnitOutlineSchema } from '../schemas';
 import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './gemini';
-import { aiKey } from './key';
+import { AI_BY_CLOUD, aiKey } from './key';
 import { normaliseFormat, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
 import * as prompts from './prompts';
 import type { AssessmentBody, CommandBody, MatchBody, NotesBody, QuestionsBody, SolveBody, SuggestBody, Turn, UnitCtx, UpdateBody } from './types';
@@ -20,7 +20,7 @@ export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './type
 
 export class NeedsKey extends Error {
   constructor() {
-    super('This copy of the app has no built-in AI key. Add a free Gemini key in Settings › AI & notes. Everything else works without it.');
+    super(`${AI_BY_CLOUD ? 'AI works after you sign in to the cloud under Settings › Accounts & cloud. You can also add' : 'This copy of the app has no built-in AI key. Add'} a free Gemini key in Settings › AI & notes. Everything else works without it.`);
   }
 }
 

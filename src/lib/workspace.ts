@@ -41,7 +41,13 @@ export function fingerprint(text: string): string {
   return `${text.length}.${h.toString(36)}`;
 }
 
-export const now = (): string => new Date().toISOString();
+let skew = 0;
+/** How far this device's clock is behind the cloud's. Small differences do not count. */
+export const setClockSkew = (ms: number): void => {
+  skew = Number.isFinite(ms) && Math.abs(ms) > 5000 ? ms : 0;
+};
+/** The time edits are stamped with: the cloud's when it is known, so that a wrong clock does not decide which edit is newer. */
+export const now = (): string => new Date(Date.now() + skew).toISOString();
 
 export function currentAcademicYear(date = new Date()): string {
   const y = date.getFullYear();

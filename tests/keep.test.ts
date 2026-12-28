@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createBackup, NEEDS_PASSWORD, readBackup } from '../src/lib/backup';
-import { keepDeleted, keepVersions, restoreTrash, VERSIONS } from '../src/lib/keep';
+import { forgetDeletions, keepDeleted, keepVersions, restoreTrash, VERSIONS } from '../src/lib/keep';
 import { aiMayRead, namesStudents, setStudents } from '../src/lib/private';
 import type { Note, Reference, Workspace } from '../src/lib/model';
 import { closeVault, isSealed, newVault, openVault, sealDelta, sealWorkspace, unsealStored } from '../src/lib/vault';
 import { makeLock, tryLock } from '../src/lib/pin';
+import { mergeItem, stampEdits } from '../src/lib/merge';
 import { diffWorkspace } from '../src/lib/engine/diff';
 import { emptyWorkspace, normalizeWorkspace } from '../src/lib/workspace';
 import { stampChanges, store, undoable, update } from '../src/state/store';
@@ -115,4 +116,22 @@ it('AI is not given documents about students until the tutor allows it', () => {
   expect(aiMayRead(ref('Class list Year 2.pdf', 'scanned'))).toBe(false);
   expect(aiMayRead(ref('letter.docx', 'Dear Amina Nakato, your placement…', true))).toBe(true);
   expect(namesStudents('What is the dose for a 14 kg child?')).toBe(false);
+});
+
+describe('clocks and old deletions', () => {
+  it('an edit is newer than one made under a clock that was ahead', () => {
+    const was = { id: 'n', title: 'a', updatedAt: '2027-05-01T00:00:00.000Z', edits: { '*': '2026-01-01T00:00:00.000Z|x', title: '2027-05-01T00:00:00.000Z|x' } };
+    const item = { ...was, title: 'b' };
+    const mine = { ...item, edits: stampEdits(was, item, '2026-06-01T00:00:00.000Z|y') };
+    expect(mine.edits.title).toBe('2027-05-01T00:00:00.001Z|y');
+    expect(mergeItem(was, mine).title).toBe('b');
+    expect(stampEdits(was, { ...was, title: 'c' }, '2028-01-01T00:00:00.000Z|y').title).toBe('2028-01-01T00:00:00.000Z|y');
+  });
+  it('are forgotten after 90 days, unless the cloud was not told yet', () => {
+    const ws = { ...emptyWorkspace(), deleted: { old: '2026-01-01T00:00:00.000Z', waits: '2026-01-01T00:00:00.000Z', fresh: '2026-06-01T00:00:00.000Z' } };
+    const today = Date.parse('2026-06-20T00:00:00Z');
+    expect(Object.keys(forgetDeletions(ws, (id) => id === 'waits', today).deleted)).toEqual(['waits', 'fresh']);
+    const lean = { ...ws, deleted: { fresh: ws.deleted.fresh } };
+    expect(forgetDeletions(lean, () => false, today)).toBe(lean);
+  });
 });

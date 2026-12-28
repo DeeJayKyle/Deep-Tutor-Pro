@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Download, KeyRound, Upload } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
-import { keySource, onKey, setOwnKey } from '../lib/ai/key';
+import { AI_BY_CLOUD, keySource, onKey, setOwnKey } from '../lib/ai/key';
 import { backupSaved, useLastBackup } from '../state/backups';
 import { formatDate, plural } from '../state/helpers';
 import { cloudSession } from '../lib/cloud';
@@ -73,7 +73,7 @@ function Ai() {
       <Card title="Google Gemini">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge tone={source === 'none' ? 'bad' : 'good'}>{source === 'own' ? 'Your own key' : source === 'built-in' ? 'Built in' : 'No key'}</Badge>
-          {source === 'none' ? 'This copy of the app has no built-in key. Add a free one below.' : 'All AI features are ready to use.'}
+          {source === 'none' ? (AI_BY_CLOUD ? 'Sign in under “Accounts & cloud” to use AI, or add a free key of your own below.' : 'This copy of the app has no built-in key. Add a free one below.') : 'All AI features are ready to use.'}
         </div>
         <p className="mt-3 text-xs text-muted">
           The best available Gemini model is chosen for each task, and the next one takes over when its free requests are used up. Offline, long AI tasks wait and continue by themselves, and Deep Solve shows matching passages from your library.

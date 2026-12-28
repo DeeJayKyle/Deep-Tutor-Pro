@@ -58,6 +58,7 @@ beforeEach(() => {
   );
 });
 
+const tick = () => new Promise((r) => setTimeout(r, 15));
 describe('the cloud copy', () => {
   it('brings the work to another device, and never students, marks, remarks or conversations', async () => {
     const a = await device(base());
@@ -129,6 +130,65 @@ describe('the cloud copy', () => {
     expect(a.store.get().units).toHaveLength(1);
     expect(a.store.get().marks).toHaveLength(1);
     expect(server.read('units', 'u')).toMatchObject({ code: 'PHA 101' });
+  });
+
+  it('keeps the version that loses when two devices change the same thing', async () => {
+    const a = await device(base());
+    const b = await device();
+    await tick();
+    a.update((w) => ({ ...w, notes: w.notes.map((n) => ({ ...n, markdown: 'From A.' })), units: w.units.map((u) => ({ ...u, title: 'Title A' })) }));
+    await tick();
+    b.update((w) => ({ ...w, notes: w.notes.map((n) => ({ ...n, markdown: 'From B.' })), units: w.units.map((u) => ({ ...u, title: 'Title B', overview: 'B only' })) }));
+    await b.sync.syncNow();
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    for (const d of [a, b]) expect([d.store.get().notes[0].markdown, d.store.get().units[0].title]).toEqual(['From B.', 'Title B']);
+    expect(a.store.get().versions.map((v) => v.markdown)).toContain('From A.');
+    expect(a.store.get().trash.at(-1)!.items.units![0]).toMatchObject({ title: 'Title A (other device)' });
+    expect(a.sync.cloudStatus().clashes).toEqual(['Title B', 'Suspensions']);
+    // The other device was only told the result, and different fields are no conflict.
+    expect(b.sync.cloudStatus().clashes).toEqual([]);
+    expect(b.store.get().trash).toEqual([]);
+    expect(server.sent.join('')).not.toContain('other device');
+  });
+
+  it('goes on without the timetable when the database has no place for it', async () => {
+    server.missing = ['lessons'];
+    const lesson = { id: 'l', unitId: 'u', day: 1, start: '08:00', end: '10:00', from: '2026-08-03', until: '2026-11-30' };
+    const a = await device(base({ lessons: [lesson] }));
+    expect(a.sync.cloudStatus()).toMatchObject({ phase: 'idle', behind: ['lessons'] });
+    expect(server.read('notes', 'n')).toMatchObject({ title: 'Suspensions' });
+    a.update((w) => ({ ...w, notes: w.notes.map((n) => ({ ...n, title: 'Changed' })) }));
+    await a.sync.syncNow();
+    expect(server.read('notes', 'n')).toMatchObject({ title: 'Changed' });
+    expect(a.store.get().lessons).toHaveLength(1);
+    server.missing = ['notes'];
+    a.update((w) => ({ ...w, notes: w.notes.map((n) => ({ ...n, title: 'Again' })) }));
+    await a.sync.syncNow();
+    expect(a.sync.cloudStatus()).toMatchObject({ phase: 'error', message: expect.stringContaining('newest database files') });
+  });
+
+  it('stamps edits with the time of the cloud when the clock of the device is wrong', async () => {
+    const { now, setClockSkew } = await import('../src/lib/workspace');
+    const token = (iat: number) => `x.${btoa(JSON.stringify({ iat }))}.y`;
+    const cloud = await import('../src/lib/cloud');
+    const real = server.handle.bind(server);
+    server.handle = (...args) => {
+      const out = real(...args);
+      const json = out.json as { access_token?: string } | null;
+      if (json?.access_token) {
+        const made = token(Math.floor(Date.now() / 1000) + 86_400);
+        server.tokens.set(made, server.tokens.get(json.access_token)!);
+        json.access_token = made;
+      }
+      return out;
+    };
+    await cloud.signUp('late@example.org', 'long enough');
+    expect(Date.parse(now()) - Date.now()).toBeGreaterThan(86_000_000);
+    await cloud.signOut();
+    expect(Math.abs(Date.parse(now()) - Date.now())).toBeLessThan(1000);
+    setClockSkew(3000);
+    expect(Math.abs(Date.parse(now()) - Date.now())).toBeLessThan(1000);
   });
 
   it('sends nothing when nothing changed, and survives damaged rows', async () => {

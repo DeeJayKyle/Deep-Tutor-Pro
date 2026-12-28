@@ -1,8 +1,8 @@
 # Contributing
 
-Create a feature branch from `main` and submit a pull request to `main`.
-This repository contains a standalone React app, not the upstream Python DeepTutor service.
-Use Node.js 22. Run:
+Work on a branch of its own and open a pull request to `main`. `AGENTS.md` describes how the app is built and the rules it keeps; above all that students and marks never leave the device.
+
+With Node.js 22:
 
 ```sh
 npm ci
@@ -14,7 +14,4 @@ npm run test:e2e
 python3 scripts/check_workspace_hygiene.py
 ```
 
-When changing data types, run `npm run schemas` and commit the generated validators.
-GitHub Actions runs the same checks. Keep generated installers, build output, and dependencies out of Git.
-Use descriptive commits (`fix:`, `test:`, `docs:`, `build:`). Add regression coverage for functional changes.
-See `CODE_REVIEW.md` for known limitations and the scope of the application review.
+GitHub Actions runs the same checks. Add a regression test for every fix, above all for lost data, damaged imports and calculations. Keep build output, installers, dependencies, keys and personal data out of Git.

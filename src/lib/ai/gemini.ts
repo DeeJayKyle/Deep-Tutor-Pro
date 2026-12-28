@@ -1,6 +1,7 @@
 import { countRequest } from './usage';
 import { ApiError, send, type Reply } from '../net';
-import { aiKey, keySource } from './key';
+import { cloudFunction } from '../cloud';
+import { aiKey, keySource, viaCloud } from './key';
 import type { Turn } from './types';
 
 // Google Gemini, called straight from the app.
@@ -65,7 +66,7 @@ export const isWebUsedUp = (err: unknown): boolean => err instanceof ApiError &&
 export const isKeyRefused = (err: unknown): boolean => err instanceof ApiError && err.detail === 'key-refused';
 
 interface ErrorBody {
-  error?: { message?: string; details?: { '@type'?: string; reason?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[] };
+  error?: { message?: string; status?: string; details?: { '@type'?: string; reason?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[] };
 }
 interface GenerateBody {
   promptFeedback?: { blockReason?: string };
@@ -105,6 +106,9 @@ const pause = (ms: number, signal?: AbortSignal) =>
 /** Why a model did not answer, and for how long to leave it alone. */
 function blockFor(res: Reply): Block | null {
   const details = (res.json as ErrorBody | null)?.error?.details ?? [];
+  const reason = (res.json as ErrorBody | null)?.error?.status;
+  if (reason === 'NOT_SET_UP') return null;
+  if (reason === 'CLOUD_DAILY_LIMIT') return { until: Date.now() + HOUR, daily: true };
   if (res.status === 404) return { until: Date.now() + 24 * HOUR, daily: false };
   if (res.status === 429) {
     const daily = details.some((d) => d.violations?.some((v) => /PerDay/i.test(v.quotaId ?? '')));
@@ -117,6 +121,8 @@ function blockFor(res: Reply): Block | null {
 
 function refuse(res: Reply): never {
   const { error } = (res.json as ErrorBody | null) ?? {};
+  if (error?.status === 'NOT_SET_UP') throw new ApiError('AI through the cloud is not set up completely. The owner of the app has to finish it, as the read-me describes.', res.status);
+  if (res.status === 401 && viaCloud()) throw new ApiError('Sign in to the cloud again to use AI, or add a Gemini key of your own.', 401);
   const keyProblem = res.status === 401 || res.status === 403 || (error?.details ?? []).some((d) => d.reason === 'API_KEY_INVALID') || /api key/i.test(error?.message ?? '');
   if (keyProblem)
     throw new ApiError(
@@ -306,16 +312,16 @@ export async function askGemini(ask: Ask): Promise<Answer> {
   const post: Post = async (model, signal, begun) => {
     const once = async (body: string) => {
       countRequest();
-      const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
+      const { url, headers } = viaCloud() ? await cloudFunction(`gemini/${model}`) : { url: `${API}/${model}`, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key } };
       // The numbered web sources come with the complete text.
-      if (ask.web) return send(`${API}/${model}:generateContent`, { headers, body, timeout: TIMEOUT, signal });
+      if (ask.web) return send(`${url}:generateContent`, { headers, body, timeout: TIMEOUT, signal });
       const answer = collect();
       const onData = (chunk: string) => {
         const writing = answer.onData(chunk);
         if (writing) begun();
         return writing;
       };
-      const res = await send(`${API}/${model}:streamGenerateContent?alt=sse`, { headers, body, timeout: TIMEOUT, signal, live: { onData, stall: STALL } });
+      const res = await send(`${url}:streamGenerateContent?alt=sse`, { headers, body, timeout: TIMEOUT, signal, live: { onData, stall: STALL } });
       return res.ok ? answer.finish(res) : res;
     };
     const res = await once(withThinking);

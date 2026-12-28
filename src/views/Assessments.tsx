@@ -1,6 +1,6 @@
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Redo2, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
+import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Redo2, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
 import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
@@ -26,11 +26,12 @@ import { verifyPaper } from '../lib/schemas';
 import { makeVariants } from '../lib/variants';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { useBinned } from '../ui/binned';
+import { Blueprint } from '../ui/Blueprint';
 import { usePaperHistory } from '../ui/paperHistory';
 import { WorkNote } from '../ui/WorkNote';
 import { useJobs } from '../state/jobs';
 import { PaperScores } from './PaperScores';
-import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function AssessmentsView() {
   const route = useRoute();
@@ -486,6 +487,9 @@ function SectionsEditor({ sections, onChange }: { sections: FormatSection[]; onC
 
 // ------------------------------------------------------------------- Editor --
 
+/** Papers with more questions than this can be gone through one by one. */
+const LONG = 8;
+
 function PaperEditor({ id }: { id: string }) {
   const ws = useWorkspace();
   const { toast, confirm } = useUi();
@@ -493,6 +497,9 @@ function PaperEditor({ id }: { id: string }) {
   const { busy, run } = useAction();
   const [bankFor, setBankFor] = useState<string | null>(null);
   const [wish, setWish] = useState('');
+  /** On a phone a long paper shows one question at a time. */
+  const [single, setSingle] = useState(() => window.matchMedia('(max-width: 639px)').matches);
+  const [at, setAt] = useState(0);
   const openMenu = useContextMenu();
   const paper = ws.papers.find((p) => p.id === id);
   const unit = ws.units.find((u) => u.id === paper?.unitId);
@@ -514,6 +521,9 @@ function PaperEditor({ id }: { id: string }) {
       </Page>
     );
   const locked = paper.status === 'final';
+  const all = numbered(paper);
+  const long = all.length > LONG;
+  const only = single && long ? all[Math.min(at, all.length - 1)] : undefined;
   const set = (c: Partial<Paper>) => patch('papers', paper.id, c);
   const changing = jobs.some((j) => j.id === paperJob(paper.id) && j.status === 'running');
   const findings = verifyPaper(paper);
@@ -698,8 +708,30 @@ function PaperEditor({ id }: { id: string }) {
             </fieldset>
           </Card>
 
+          {long && (
+            <div className={cx('flex items-center gap-2', !single && 'sm:hidden')}>
+              {only && (
+                <>
+                  <Button size="sm" aria-label="Previous question" disabled={only.number === 1} icon={<ArrowLeft className="h-4 w-4" />} onClick={() => setAt(only.number - 2)} />
+                  <Select aria-label="Question" className="min-w-0 flex-1" value={only.number - 1} onChange={(e) => setAt(Number(e.target.value))}>
+                    {all.map((x) => (
+                      <option key={x.question.id} value={x.number - 1}>
+                        {x.number} of {all.length}: {x.question.prompt.slice(0, 50) || 'Empty question'}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button size="sm" aria-label="Next question" disabled={only.number === all.length} icon={<ArrowRight className="h-4 w-4" />} onClick={() => setAt(only.number)} />
+                </>
+              )}
+              <Button size="sm" onClick={() => setSingle(!single)}>
+                {single ? 'Show all' : 'One question at a time'}
+              </Button>
+            </div>
+          )}
+
           {paper.sections.map((s, si) => (
             <Card
+              className={only && only.section.id !== s.id ? 'hidden' : undefined}
               key={s.id}
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -734,6 +766,7 @@ function PaperEditor({ id }: { id: string }) {
                 {s.questions.map((q, i) => (
                   <div
                     key={q.id}
+                    className={only && only.question.id !== q.id ? 'hidden' : undefined}
                     data-drop-item
                     onContextMenu={(e) =>
                       openMenu(
@@ -774,6 +807,7 @@ function PaperEditor({ id }: { id: string }) {
           {!locked && <Button icon={<Plus className="h-4 w-4" />} onClick={() => set({ sections: [...paper.sections, { id: uid('s-'), title: `Section ${String.fromCharCode(65 + paper.sections.length)}`, type: 'short', instructions: '', choose: 0, questions: [] }] })}>
             Add section
           </Button>}
+          {unit && unit.topics.length > 0 && all.length > 0 && <Blueprint paper={paper} unit={unit} />}
         </div>
 
         <aside className="space-y-4">

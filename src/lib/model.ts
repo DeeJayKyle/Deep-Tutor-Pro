@@ -154,7 +154,6 @@ export interface Reference extends Tracked {
   recordOnly?: boolean; // only what is known about a book; its text is not here
   handSorted?: boolean; // the tutor chose its category or units: the app does not change them
   aiOk?: boolean; // the tutor lets AI read it although it seems to name students (lib/private.ts)
-  original?: boolean; // the file itself is kept on this device (lib/originals.ts)
   keepCopy?: boolean; // the tutor wants this copy kept although the same text is there already
   addedAt: string;
   updatedAt?: string;
@@ -389,6 +388,7 @@ export interface PlanStep {
   result?: string;
   link?: string;
   failed?: boolean;
+  skipped?: boolean; // the tutor left it out
 }
 export interface Plan {
   state: 'waiting' | 'asked' | 'done' | 'dismissed';

@@ -8,6 +8,7 @@ import { dbGet, dbSet } from '../lib/db';
 import { isOnline } from '../lib/net';
 import { aiMayRead } from '../lib/private';
 import { getPrefs, setPrefs, writesAlone, type DevicePrefs } from '../lib/prefs';
+import { addDays, today as localDay } from '../lib/timetable';
 import { unitLabel } from '../lib/workspace';
 import { listsNoTopics, readUnit, suggestOutline, writeNote } from './curriculumJobs';
 import { refreshFromLibrary, refreshFromWeb, stale } from './freshness';
@@ -78,23 +79,37 @@ const inCare = (ws: Workspace) => {
   return sortUnits(ws.units.filter((u) => (u.programmeId && programmes.has(u.programmeId)) || taught(u)));
 };
 
+/** The heading of termsOf a unit is listed under. */
+const termKey = (ws: Workspace, u: Unit) => `${ws.programmes.some((p) => p.id === u.programmeId) ? u.programmeId : ''}|${u.year}|${u.semester}`;
+const inTerms = (ws: Workspace, u: Unit, keys: string[]) => !keys.length || keys.includes(termKey(ws, u));
+
+/** The semesters being taught: those with lessons around today, else those the classes are in. */
+export function termsNow(ws: Workspace, date = localDay()): string[] {
+  const taught = new Set(ws.lessons.filter((l) => l.from <= addDays(date, 21) && l.until >= date).map((l) => l.unitId));
+  const by = ws.units.filter((u) => taught.has(u.id));
+  const units = by.length ? by : ws.units.filter((u) => ws.classes.some((c) => c.semester && c.semester === u.semester && c.year === u.year && (!c.programmeId || !u.programmeId || c.programmeId === u.programmeId)));
+  return [...new Set(units.map((u) => termKey(ws, u)))];
+}
+
 /** What is missing, in the order it is made. */
 export function missing(ws: Workspace, mode: DevicePrefs['autoAi'], isDone: (item: string) => boolean = settled): { outlines: string[]; documents: string[]; content: string[] } {
   if (mode === 'off') return { outlines: [], documents: [], content: [] };
   const units = inCare(ws);
+  const { autoTerms } = getPrefs();
+  const chosen = units.filter((u) => inTerms(ws, u, autoTerms));
   const outlines = units.filter(needsOutline).map((u) => `outline:${u.id}`);
   const known = units.some((u) => !needsOutline(u));
   const documents = writesAlone(mode) && known ? ws.references.filter((r) => r.category !== 'curriculum' && !r.recordOnly && !r.handSorted && !r.unitIds.length && r.text.trim() && aiMayRead(r) && !ws.units.some((u) => u.referenceIds.includes(r.id))).map((r) => `match:${r.id}`) : [];
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));
-  const content = writesAlone(mode) ? units.filter((u) => !needsOutline(u)).flatMap((u) => {
+  const content = writesAlone(mode) ? chosen.filter((u) => !needsOutline(u)).flatMap((u) => {
     const topics = u.topics.filter((t) => t.title.trim() && t.title !== 'New topic').map((t) => `${u.id}/${t.id}`);
     return [...topics.filter((t) => !noted.has(t)).map((t) => `note:${t}`), ...topics.filter((t) => !asked.has(t)).map((t) => `bank:${t}`)];
   }) : [];
   // Papers last: they are then set like the notes and questions before them.
   if (mode === 'full') {
     const set = new Set(ws.papers.map((p) => `${p.kind}:${p.unitId}`));
-    for (const u of units) if (!needsOutline(u) && u.topics.some((t) => t.title.trim() && t.title !== 'New topic')) content.push(...PAPERS.map((k) => `${k}:${u.id}`).filter((i) => !set.has(i)));
+    for (const u of chosen) if (!needsOutline(u) && u.topics.some((t) => t.title.trim() && t.title !== 'New topic')) content.push(...PAPERS.map((k) => `${k}:${u.id}`).filter((i) => !set.has(i)));
   }
   return { outlines: outlines.filter((i) => !isDone(i)), documents: documents.filter((i) => !isDone(i)), content: content.filter((i) => !isDone(i)) };
 }
@@ -190,7 +205,8 @@ export async function tend(): Promise<boolean> {
   const mode = getPrefs().autoAi;
   if (mode === 'off' || held || !store.isLoaded() || !aiKey() || !isOnline()) return true;
   const waiting = missing(store.get(), mode);
-  const allowance = keySource() === 'own' ? OWN_BATCH : SHARED_DAILY - usedToday();
+  const { ownDaily } = getPrefs();
+  const allowance = keySource() === 'own' ? Math.min(OWN_BATCH, ownDaily ? ownDaily - usedToday() : OWN_BATCH) : SHARED_DAILY - usedToday();
   const room = Math.max(0, allowance);
   const { freshNotes } = getPrefs();
   const old = writesAlone(mode) && freshNotes !== 'off' ? stale(store.get(), inCare(store.get())) : { library: [], web: [] };
@@ -222,8 +238,8 @@ export function hold(value: boolean): void {
 
 export function setAutoAi(autoAi: DevicePrefs['autoAi']): void {
   const before = getPrefs().autoAi;
-  if (autoAi === before) return;
-  setPrefs({ autoAi });
+  if (autoAi === before) return setPrefs({ autoAsked: true });
+  setPrefs({ autoAi, autoAsked: true });
   cancelJob(JOB);
   hold(false);
 }
@@ -241,6 +257,8 @@ export async function startSteward(): Promise<void> {
   if (started) return;
   const saved = await dbGet<Memory>(JOB).catch(() => undefined);
   if (saved) memory = saved;
+  // It wrote notes and questions here before it asked first: that goes on.
+  if (!getPrefs().autoAsked && saved?.done.some((i) => /^(note|bank):/.test(i))) setPrefs({ autoAi: 'all', autoAsked: true });
   done = new Set([...(saved?.done ?? []), ...done]);
   started = true;
   store.subscribe(() => soon());
@@ -261,8 +279,11 @@ export const useHeld = (): boolean =>
 
 /** How far the programmes in its care are; null when there are none. */
 export function progress(ws: Workspace): { units: number; outlines: number; topics: number; notes: number; questions: number; papers: number } | null {
-  const units = inCare(ws);
-  if (!units.length) return null;
+  const all = inCare(ws);
+  if (!all.length) return null;
+  const { autoTerms } = getPrefs();
+  const picked = all.filter((u) => inTerms(ws, u, autoTerms));
+  const units = picked.length ? picked : all;
   const topics = units.filter((u) => !needsOutline(u)).flatMap((u) => u.topics.map((t) => `${u.id}/${t.id}`));
   const noted = new Set(ws.notes.map((n) => `${n.unitId}/${n.topicId}`));
   const asked = new Set(ws.bank.map((q) => `${q.unitId}/${q.topicId}`));

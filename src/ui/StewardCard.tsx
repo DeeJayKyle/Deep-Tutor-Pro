@@ -1,9 +1,10 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { termsOf } from '../lib/scope';
 import { keySource, onKey } from '../lib/ai/key';
 import { setPrefs, usePrefs, writesAlone, type DevicePrefs } from '../lib/prefs';
-import { hold, progress, setAutoAi, SHARED_DAILY, useHeld } from '../state/steward';
+import { hold, progress, setAutoAi, SHARED_DAILY, termsNow, useHeld } from '../state/steward';
 import { useWorkspace } from '../state/store';
-import { A, Button, Card, Field, Progress, Select } from './kit';
+import { A, Button, Card, Checkbox, Field, Progress, Select } from './kit';
 
 /** How much the AI does without being asked. */
 export function AutoAiSelect() {
@@ -15,6 +16,62 @@ export function AutoAiSelect() {
       <option value="outlines">Course outlines only</option>
       <option value="off">Nothing until I ask</option>
     </Select>
+  );
+}
+
+/** The semesters AI drafts for by itself. */
+export function TermsPicker() {
+  const ws = useWorkspace();
+  const { autoAi, autoTerms } = usePrefs();
+  const terms = termsOf(ws, ws.units);
+  if (!writesAlone(autoAi) || terms.length < 2) return null;
+  const known = autoTerms.filter((k) => terms.some((t) => t.key === k));
+  return (
+    <fieldset className="mt-3">
+      <legend className="mb-1 text-xs font-medium text-muted">Draft for these semesters</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+        <Checkbox checked={!known.length} onChange={(on) => setPrefs({ autoTerms: on ? [] : [terms[0].key] })} label="All" />
+        {terms.map((t) => (
+          <Checkbox key={t.key} checked={known.includes(t.key)} onChange={(on) => setPrefs({ autoTerms: on ? [...known, t.key] : known.filter((k) => k !== t.key) })} label={t.title} />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Asked once, before AI writes anything by itself. */
+function AskFirst() {
+  const ws = useWorkspace();
+  const terms = termsOf(ws, ws.units);
+  const [picked, setPicked] = useState<string[]>(() => termsNow(ws));
+  const chosen = picked.filter((k) => terms.some((t) => t.key === k));
+  return (
+    <Card className="mb-5" title="May AI draft notes and questions for you?">
+      <p className="text-sm text-muted">It writes lecture notes and practice questions for each topic, one after the other, from your library. Everything stays a draft until you approve it. You can change this at any time in Settings.</p>
+      {terms.length > 1 && (
+        <fieldset className="mt-3">
+          <legend className="mb-1 text-xs font-medium text-muted">For which semesters?</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {terms.map((t) => (
+              <Checkbox key={t.key} checked={chosen.includes(t.key)} onChange={(on) => setPicked(on ? [...chosen, t.key] : chosen.filter((k) => k !== t.key))} label={t.title} />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button
+          variant="primary"
+          disabled={terms.length > 1 && !chosen.length}
+          onClick={() => {
+            setPrefs({ autoTerms: chosen.length === terms.length ? [] : chosen });
+            setAutoAi('all');
+          }}
+        >
+          Yes, draft them
+        </Button>
+        <Button onClick={() => setAutoAi('outlines')}>No, I will ask</Button>
+      </div>
+    </Card>
   );
 }
 
@@ -44,11 +101,12 @@ export function MatchLibrarySelect() {
 /** What the AI is doing by itself for the programmes, on the Home page. */
 export function StewardCard() {
   const ws = useWorkspace();
-  const { autoAi } = usePrefs();
+  const { autoAi, autoAsked } = usePrefs();
   const held = useHeld();
   const source = useSyncExternalStore(onKey, keySource, keySource);
   const p = progress(ws);
   if (!p || source === 'none') return null;
+  if (!autoAsked) return <AskFirst />;
   const finished = p.outlines === p.units && (!writesAlone(autoAi) || (p.notes === p.topics && p.questions === p.topics)) && (autoAi !== 'full' || p.papers === p.outlines);
   return (
     <Card className="mb-5" title={autoAi === 'off' ? 'AI waits until you ask' : held ? 'AI is stopped' : finished ? 'AI has prepared your programmes' : 'AI is preparing your programmes'} actions={held && autoAi !== 'off' && <Button size="sm" onClick={() => hold(false)}>Continue</Button>}>

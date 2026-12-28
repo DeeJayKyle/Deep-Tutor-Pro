@@ -36,7 +36,7 @@ export function StoragePill() {
     );
   return (
     <span className={cx(pill, 'hidden bg-good/10 text-good md:flex')} title={s.kind === 'sqlite' ? 'All work is saved in a SQLite database on this device and opens without a connection.' : `Saved on this device in IndexedDB; SQLite could not be used here${s.reason ? ` (${s.reason})` : ''}.`}>
-      <Database className="h-3.5 w-3.5" /> Offline Ready • {s.kind === 'sqlite' ? 'SQLite' : 'IndexedDB'}
+      <Database className="h-3.5 w-3.5" /> Saved on this device
     </span>
   );
 }

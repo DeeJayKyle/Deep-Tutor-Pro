@@ -1,3 +1,4 @@
+import { countRequest } from './usage';
 import { ApiError, send, type Reply } from '../net';
 import { aiKey, keySource } from './key';
 import type { Turn } from './types';
@@ -25,7 +26,7 @@ const TOGETHER = 3;
 const REST = 600_000;
 
 /** Many requests a day: curricula, notes, slides, reading voice notes. */
-export const FAST_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+export const FAST_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
 /** Strongest first: solving, exams and marking. */
 export const STRONG_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest', ...FAST_MODELS];
 
@@ -165,7 +166,7 @@ function read(res: Reply, web: boolean): { text: string; web?: WebSource[] } {
 }
 
 /** Gemini 2.5 takes a budget (-1: as much as it needs), later models a level; both together are refused. */
-const thinking = (model: string, level: Ask['think']) => (!level ? {} : { thinkingConfig: /-2\.\d/.test(model) ? { thinkingBudget: -1 } : { thinkingLevel: level } });
+const thinking = (level: Ask['think']) => (level ? { thinkingConfig: { thinkingLevel: level } } : {});
 
 /** Puts the pieces of a streamed answer together. */
 function collect() {
@@ -299,11 +300,12 @@ export async function askGemini(ask: Ask): Promise<Answer> {
     generationConfig: { maxOutputTokens: 65_536, ...(ask.json ? { responseMimeType: 'application/json' } : {}) },
     ...(ask.web ? { tools: [{ google_search: {} }] } : {}),
   };
-  const bodyFor = (model: string) => JSON.stringify({ ...request, generationConfig: { ...request.generationConfig, ...thinking(model, ask.think) } });
+  const withThinking = JSON.stringify({ ...request, generationConfig: { ...request.generationConfig, ...thinking(ask.think) } });
   const idOf = (model: string) => (ask.web ? `${model}+web` : model);
 
   const post: Post = async (model, signal, begun) => {
     const once = async (body: string) => {
+      countRequest();
       const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
       // The numbered web sources come with the complete text.
       if (ask.web) return send(`${API}/${model}:generateContent`, { headers, body, timeout: TIMEOUT, signal });
@@ -316,7 +318,7 @@ export async function askGemini(ask: Ask): Promise<Answer> {
       const res = await send(`${API}/${model}:streamGenerateContent?alt=sse`, { headers, body, timeout: TIMEOUT, signal, live: { onData, stall: STALL } });
       return res.ok ? answer.finish(res) : res;
     };
-    const res = await once(bodyFor(model));
+    const res = await once(withThinking);
     // A model that does not know this setting can still answer without it.
     return ask.think && res.status === 400 && /think/i.test(res.text) ? once(JSON.stringify(request)) : res;
   };

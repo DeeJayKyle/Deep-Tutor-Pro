@@ -4,10 +4,11 @@ import { installFakeGemini } from './fake-gemini';
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url).pathname;
 
-test('from one document to outlines, linked references, notes and questions, without a tap', async ({ page }) => {
+test('from one document to outlines, linked references, notes and questions, when the tutor chose everything', async ({ page }) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.getItem('dtp-device-prefs') ?? localStorage.setItem('dtp-device-prefs', JSON.stringify({ autoAi: 'all', autoAsked: true })));
   const gemini = await installFakeGemini(page);
   gemini.noTopics = true; // the curriculum lists none, so they are suggested
   const count = (task: string) => gemini.calls.filter((c) => c.task === task).length;

@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Lesson } from '../lib/model';
-import { addDays, between, clashes, datesOf, dayName, lessonProblem, minutes, mondayOf, readiness, sessionsOf, today, unprepared, weekday, weekdayName, type Session } from '../lib/timetable';
+import { addDays, between, clashes, datesOf, dayName, daysBetween, lessonProblem, minutes, mondayOf, readiness, sessionsOf, spansOf, today, unprepared, weekday, weekdayName, type Session } from '../lib/timetable';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { unitTerm } from '../lib/scope';
 import { generateUnitNotes } from '../state/curriculumJobs';
 import { plural } from '../state/helpers';
 import { navigate, useRoute } from '../state/router';
-import { patch, remove, upsert, useWorkspace } from '../state/store';
+import { toIcs } from '../lib/ics';
+import { saveBlob } from '../lib/exporters';
+import { RegisterDialog } from '../ui/Attendance';
+import { patch, remove, setSettings, upsert, useWorkspace } from '../state/store';
 import { UnitOptions } from '../ui/ScopeFilter';
 import { TopicState } from '../ui/TopicState';
 import { useBinned } from '../ui/binned';
@@ -19,6 +22,8 @@ export default function TimetableView() {
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<Lesson | null>(null);
+  const [holidays, setHolidays] = useState(false);
+  const [register, setRegister] = useState<Session | null>(null);
   const asked = route.query.get('week') ?? '';
   const start = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(Date.parse(asked)) ? asked : today());
   const end = addDays(start, 6);
@@ -33,6 +38,11 @@ export default function TimetableView() {
     const last = ws.lessons[ws.lessons.length - 1];
     return { id: uid('l-'), unitId: '', day: 1, start: last?.start ?? '08:00', end: last?.end ?? '10:00', room: last?.room ?? '', from: last?.from ?? start, until: last?.until ?? addDays(start, 16 * 7 - 1), off: [], createdAt: now() };
   };
+  const toCalendar = () =>
+    run('ics', async () => {
+      const res = await saveBlob(new Blob([toIcs(sessions)], { type: 'text/calendar' }), 'Timetable.ics');
+      if (res.saved) toast(`Saved ${res.name}. Open it with your calendar app.`);
+    });
   const write = async () => {
     if (!(await confirm(`Write draft notes for ${plural(topics, 'topic')}?`, { ok: 'Write notes', detail: 'One AI request for each topic. They stay drafts until you approve them.' }))) return;
     void run('write', async () => {
@@ -47,9 +57,21 @@ export default function TimetableView() {
       subtitle="Your week, the topics each lesson reaches, and which of them still need notes."
       actions={
         ws.units.length > 0 && (
+          <>
+          {ws.lessons.length > 0 && (
+            <>
+              <Button icon={<CalendarOff className="h-4 w-4" />} onClick={() => setHolidays(true)}>
+                Holidays
+              </Button>
+              <Button icon={<Download className="h-4 w-4" />} busy={busy === 'ics'} onClick={() => void toCalendar()}>
+                Calendar file
+              </Button>
+            </>
+          )}
           <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing(fresh())}>
             Add lesson
           </Button>
+          </>
         )
       }
     >
@@ -88,16 +110,18 @@ export default function TimetableView() {
             {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
               const list = week.filter((s) => s.date === date);
               const none = cancelled.filter((c) => c.d === date);
-              if (!list.length && !none.length) return null;
+              const free = ws.settings.holidays.includes(date);
+              if (!list.length && !none.length && !free) return null;
               return (
                 <section key={date} aria-label={dayName(date)}>
                   <h3 className="mb-2 text-sm font-semibold text-muted">
                     {dayName(date)}
                     {date === today() && <span className="text-accent"> · today</span>}
                   </h3>
+                  {free && <p className="text-sm text-muted">Holiday: no lessons</p>}
                   <ul className="grid gap-3 lg:grid-cols-2">
                     {list.map((s) => (
-                      <Row key={s.lesson.id} s={s} clash={clash.has(s)} onEdit={() => setEditing(s.lesson)} />
+                      <Row key={s.lesson.id} s={s} clash={clash.has(s)} onEdit={() => setEditing(s.lesson)} onRegister={() => setRegister(s)} />
                     ))}
                     {none.map(({ l }) => (
                       <li key={l.id} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
@@ -116,12 +140,14 @@ export default function TimetableView() {
           </div>
         </>
       )}
+      {holidays && <Holidays onClose={() => setHolidays(false)} />}
+      {register && <RegisterDialog session={register} onClose={() => setRegister(null)} />}
       {editing && <LessonDialog lesson={editing} isNew={!ws.lessons.some((l) => l.id === editing.id)} onClose={() => setEditing(null)} />}
     </Page>
   );
 }
 
-function Row({ s, clash, onEdit }: { s: Session; clash: boolean; onEdit: () => void }) {
+function Row({ s, clash, onEdit, onRegister }: { s: Session; clash: boolean; onEdit: () => void; onRegister: () => void }) {
   const ws = useWorkspace();
   const { lesson: l, unit, date } = s;
   return (
@@ -158,10 +184,57 @@ function Row({ s, clash, onEdit }: { s: Session; clash: boolean; onEdit: () => v
       ) : (
         <p className="mt-3 text-sm text-muted">{unit.topics.length ? 'All topics are done by then: time for revision.' : 'This unit has no topics yet.'}</p>
       )}
-      <button type="button" className="mt-3 text-xs text-muted underline underline-offset-2 hover:text-ink" onClick={() => patch('lessons', l.id, { off: [...l.off, date] })}>
-        No lesson on this day
-      </button>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button size="sm" icon={<ClipboardCheck className="h-3.5 w-3.5" />} onClick={onRegister}>
+          {ws.attendance.some((a) => a.lessonId === l.id && a.date === date) ? 'Register taken' : 'Register'}
+        </Button>
+        <button type="button" className="min-h-6 text-xs text-muted underline underline-offset-2 hover:text-ink" onClick={() => patch('lessons', l.id, { off: [...l.off, date] })}>
+          No lesson on this day
+        </button>
+      </div>
     </li>
+  );
+}
+
+/** Days without lessons; the topics move on to the next lesson. */
+function Holidays({ onClose }: { onClose: () => void }) {
+  const ws = useWorkspace();
+  const [from, setFrom] = useState('');
+  const [until, setUntil] = useState('');
+  const days = daysBetween(from, until || from);
+  const { holidays } = ws.settings;
+  return (
+    <Modal open onClose={onClose} title="Holidays" footer={<Button onClick={onClose}>Close</Button>}>
+      <p className="mb-3 text-sm text-muted">No lesson of the timetable takes place on these days. Its topics move on to the next lesson.</p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!days.length) return;
+          setSettings({ holidays: [...new Set([...holidays, ...days])].sort() });
+          setFrom('');
+          setUntil('');
+        }}
+      >
+        <Field label="First day">
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label="Last day (if longer)">
+          <Input type="date" value={until} min={from} onChange={(e) => setUntil(e.target.value)} />
+        </Field>
+        <Button type="submit" variant="primary" disabled={!days.length}>
+          Add
+        </Button>
+      </form>
+      <ul className="mt-4 divide-y divide-line text-sm">
+        {spansOf(holidays).map(([a, b]) => (
+          <li key={a} className="flex items-center justify-between gap-2 py-2">
+            {a === b ? dayName(a) : `${dayName(a)} – ${dayName(b)}`}
+            <Button size="sm" variant="ghost" aria-label={`Remove ${dayName(a)}`} icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setSettings({ holidays: holidays.filter((d) => d < a || d > b) })} />
+          </li>
+        ))}
+      </ul>
+    </Modal>
   );
 }
 

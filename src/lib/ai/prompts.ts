@@ -207,8 +207,11 @@ export function questionsPrompt(req: QuestionsBody): string {
 
 export const solveSystem = (mode: SolveBody['mode'], context = '') => SOLVER_SYSTEMS[mode] + (context ? `\n\nContext from the tutor's workspace: ${context}` : '');
 
+/** Characters of an attached document that are sent. */
+export const SOLVE_TEXT = 60_000;
+
 export function solveText(req: Pick<SolveBody, 'text' | 'documents' | 'images'>): string {
-  const docs = req.documents.map((d) => `--- Attached document: ${d.title || 'document'} ---\n${d.text.slice(0, 30_000)}`).join('\n\n');
+  const docs = req.documents.map((d) => `--- Attached document: ${d.title || 'document'} ---\n${d.text.slice(0, SOLVE_TEXT)}`).join('\n\n');
   return `${req.text.trim()}\n\n${docs}`.trim() || (req.images.length ? 'Solve the question(s) in the attached image(s).' : '');
 }
 

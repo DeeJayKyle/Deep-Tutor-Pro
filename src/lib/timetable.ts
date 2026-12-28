@@ -29,6 +29,25 @@ export interface Session {
   topics: Topic[];
 }
 
+/** All days from one to another; [] when they are not dates or too far apart. */
+export function daysBetween(from: string, until: string): string[] {
+  if (!isDate(from) || !isDate(until) || until < from || toTime(until) - toTime(from) > 200 * DAY) return [];
+  const out: string[] = [];
+  for (let d = from; d <= until; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** Days that follow each other, as [first, last]. */
+export function spansOf(days: string[]): [string, string][] {
+  const out: [string, string][] = [];
+  for (const d of [...new Set(days)].sort()) {
+    const last = out[out.length - 1];
+    if (last && addDays(last[1], 1) === d) last[1] = d;
+    else out.push([d, d]);
+  }
+  return out;
+}
+
 /** What is wrong with a lesson, in words; '' when nothing is. */
 export function lessonProblem(l: Pick<Lesson, 'unitId' | 'start' | 'end' | 'from' | 'until'>): string {
   if (!l.unitId) return 'Choose the course unit.';
@@ -48,12 +67,13 @@ export function datesOf(l: Lesson, skipped = false): string[] {
 }
 
 /** All lessons of the units in the order they are given, each with its topics. */
-export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'>): Session[] {
+export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'> & { settings?: Pick<Workspace['settings'], 'holidays'> }): Session[] {
+  const free = new Set(ws.settings?.holidays);
   const all: Session[] = [];
   for (const unit of ws.units) {
     const mine = ws.lessons
       .filter((l) => l.unitId === unit.id)
-      .flatMap((lesson) => datesOf(lesson).map((date) => ({ lesson, date })))
+      .flatMap((lesson) => datesOf(lesson).filter((d) => !free.has(d)).map((date) => ({ lesson, date })))
       .sort((a, b) => a.date.localeCompare(b.date) || minutes(a.lesson.start) - minutes(b.lesson.start));
     if (!mine.length) continue;
     const length = (l: Lesson) => minutes(l.end) - minutes(l.start);

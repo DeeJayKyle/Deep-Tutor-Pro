@@ -4,6 +4,9 @@ import { categoryOf, placeOf } from '../lib/folders';
 import { inScope } from '../lib/scope';
 import { isImage, type Progress } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';
+import { keepOriginal } from '../lib/originals';
+import { getPrefs } from '../lib/prefs';
+import { aboutStudents } from '../lib/private';
 import { now, uid } from '../lib/workspace';
 import { store, upsert } from './store';
 
@@ -137,6 +140,8 @@ export async function addReference(file: File, opts: AddOptions = {}): Promise<R
     return joined;
   }
   upsert('references', ref);
+  // A copy of the file is a convenience: a full device must not lose the document.
+  if (getPrefs().keepFiles && !aboutStudents(ref)) await keepOriginal(ref.id, file).catch(() => opts.onNote?.('The text was added, but there was no space to keep the file.'));
   return ref;
 }
 
@@ -145,4 +150,12 @@ export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Keep an AI report as a document. It says what it is, and is used only for the unit it was saved for. */
+export function addResearch(title: string, markdown: string, unitId: string): Reference {
+  const text = `AI research report, saved ${now().slice(0, 10)}. Not a published source: check its statements in the sources it lists.\n\n${markdown}`;
+  const ref: Reference = { id: uid('r-'), name: `AI research: ${title || 'report'}`, category: 'other', mime: 'text/markdown', size: new Blob([text]).size, text, pages: 0, ocrPages: 0, unitIds: unitId ? [unitId] : [], handSorted: true, addedAt: now() };
+  upsert('references', ref);
+  return ref;
 }

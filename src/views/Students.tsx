@@ -16,6 +16,7 @@ import { studentMenu } from '../ui/menus';
 import { useBinned } from '../ui/binned';
 import { NewClass, NewStudent } from '../ui/CreateForms';
 import { Promote } from '../ui/Promote';
+import { ClassAttendance } from '../ui/Attendance';
 import { RosterImport, STATUSES } from '../ui/RosterImport';
 import { StudentLink } from '../ui/previews';
 import MarksView, { unitsForClass } from './MarksView';
@@ -167,7 +168,7 @@ function ClassPage({ id }: { id: string }) {
   const ws = useWorkspace();
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
-  const [tab, setTab] = useState<'students' | 'results' | 'details'>('students');
+  const [tab, setTab] = useState<'students' | 'results' | 'attendance' | 'details'>('students');
   const [q, setQ] = useState('');
   const openMenu = useContextMenu();
   const [importRows, setImportRows] = useState<string[][] | null>(null);
@@ -251,6 +252,7 @@ function ClassPage({ id }: { id: string }) {
         tabs={[
           { id: 'students', label: 'Students', count: students.length },
           { id: 'results', label: 'Results summary' },
+          { id: 'attendance', label: 'Attendance' },
           { id: 'details', label: 'Class details' },
         ]}
       />
@@ -306,6 +308,7 @@ function ClassPage({ id }: { id: string }) {
           )}
         </>
       )}
+      {tab === 'attendance' && <ClassAttendance cls={cls} students={students} units={units} />}
       {tab === 'results' && <ClassResults cls={cls} students={students} units={units} />}
       {tab === 'details' && (
         <Card>

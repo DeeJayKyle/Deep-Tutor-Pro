@@ -9,6 +9,16 @@ export interface DevicePrefs {
   inspectorOpen: boolean | null;
   /** What AI does for programmes without being asked (state/steward.ts). */
   autoAi: 'full' | 'all' | 'outlines' | 'off';
+  /** The tutor has said what AI may do by itself; until then it only completes outlines. */
+  autoAsked: boolean;
+  /** Semesters (keys of termsOf) that notes, questions and papers are drafted for by themselves; empty = all. */
+  autoTerms: string[];
+  /** With an own key: pieces AI writes by itself in a day; 0 = no limit. */
+  ownDaily: number;
+  /** Keep the files that library documents were made from (lib/originals.ts). */
+  keepFiles: boolean;
+  /** The first steps on Home were finished or put away. */
+  guideClosed: boolean;
   /** Library documents that suit a task but are not linked to its unit: used by themselves, or after asking. */
   matchLibrary: 'auto' | 'ask';
   /** Where notes are kept up to date from (state/freshness.ts). */
@@ -20,7 +30,7 @@ export interface DevicePrefs {
 /** Notes and questions are written without being asked. */
 export const writesAlone = (mode: DevicePrefs['autoAi']): boolean => mode === 'all' || mode === 'full';
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'all', matchLibrary: 'auto', freshNotes: 'web', backupDays: 7 };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'outlines', autoAsked: false, autoTerms: [], ownDaily: 100, keepFiles: false, guideClosed: false, matchLibrary: 'auto', freshNotes: 'web', backupDays: 7 };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -46,7 +56,13 @@ function load(): DevicePrefs {
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       treeOpen: typeof raw.treeOpen === 'boolean' ? raw.treeOpen : null,
       inspectorOpen: typeof raw.inspectorOpen === 'boolean' ? raw.inspectorOpen : null,
-      autoAi: raw.autoAi === 'off' || raw.autoAi === 'outlines' || raw.autoAi === 'full' ? raw.autoAi : 'all',
+      // Chosen before there was a question about it: that choice stays.
+      autoAi: raw.autoAi === 'off' || raw.autoAi === 'all' || raw.autoAi === 'full' ? raw.autoAi : 'outlines',
+      autoAsked: typeof raw.autoAsked === 'boolean' ? raw.autoAsked : raw.autoAi !== undefined,
+      autoTerms: Array.isArray(raw.autoTerms) ? raw.autoTerms.filter((t) => typeof t === 'string') : [],
+      ownDaily: typeof raw.ownDaily === 'number' && raw.ownDaily >= 0 ? Math.round(raw.ownDaily) : 100,
+      keepFiles: raw.keepFiles === true,
+      guideClosed: raw.guideClosed === true,
       matchLibrary: raw.matchLibrary === 'ask' ? 'ask' : 'auto',
       freshNotes: raw.freshNotes === 'off' || raw.freshNotes === 'library' ? raw.freshNotes : 'web',
       backupDays: raw.backupDays === 0 || raw.backupDays === 30 ? raw.backupDays : 7,

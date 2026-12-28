@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Redo2, TriangleAlert, Undo2, Upload } from 'lucide-react';
+import { Download, History, Redo2, TriangleAlert, Undo2, Upload } from 'lucide-react';
 import type { CellValue, ClassGroup, SpecialMark, Student, Unit } from '../lib/model';
 import { buildXlsx, fileName, readXlsxRows, saveBlob } from '../lib/exporters';
 import { borderline, cellText, latestAttempt, parseCell, rank, scoresFor, SPECIAL_LABEL, stats, validateBands, validateComponents } from '../lib/grading';
@@ -14,6 +14,7 @@ import { formatDate, plural } from '../state/helpers';
 import { bandCounts, ColumnChart, MeterList } from '../ui/Charts';
 import { useContextMenu } from '../ui/ContextMenu';
 import { studentMenu } from '../ui/menus';
+import { MarkLog } from '../ui/MarkLog';
 import { StudentLink } from '../ui/previews';
 import { A, Badge, Button, Card, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Stat, cx, useAction, useUi } from '../ui/kit';
 import { UnitOptions } from '../ui/ScopeFilter';
@@ -46,6 +47,7 @@ export default function MarksView({ classId }: { classId: string }) {
   const grid = useRef<HTMLDivElement>(null);
   const stepRef = useRef<(from: 'undo' | 'redo') => void>(() => undefined);
   const openMenu = useContextMenu();
+  const [log, setLog] = useState(false);
   const gate = useAuditGate();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -231,11 +233,15 @@ export default function MarksView({ classId }: { classId: string }) {
             <Button icon={<Download className="h-4 w-4" />} busy={busy === 'export'} onClick={() => gate.check({ students, units: [unit] }, () => void exportSheet())}>
               Export Excel
             </Button>
+            <Button icon={<History className="h-4 w-4" />} onClick={() => setLog(true)}>
+              Changes
+            </Button>
           </>
         )
       }
     >
       {gate.dialog}
+      {log && unit && <MarkLog cls={cls} unit={unit} onClose={() => setLog(false)} />}
       {setupIssues.length > 0 && (
         <ul className="mb-4 space-y-1 rounded-lg bg-warn/10 p-3 text-xs text-warn">
           {setupIssues.map((i) => (
@@ -421,7 +427,7 @@ export default function MarksView({ classId }: { classId: string }) {
                   <tr key={s.id} className="border-t border-line" onContextMenu={(e) => openMenu(e, studentMenu(s), fullName(s))}>
                     <td className="sticky left-0 bg-panel p-2">
                       <StudentLink student={s} />
-                      <div className="font-mono text-[10px] text-muted">{s.regNo}</div>
+                      <div className="font-mono text-[11px] text-muted">{s.regNo}</div>
                     </td>
                     {components.map((c, col) => (
                       <td key={c.id} className="p-1.5 align-top">
@@ -521,7 +527,7 @@ function ScoreInput({ cell, value, readOnly, onCommit, onReset, onKey, onPasteBl
         />
         {error && <TriangleAlert aria-hidden className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-bad" />}
       </div>
-      {error && <div className="mt-0.5 max-w-28 text-[10px] text-bad">{error}</div>}
+      {error && <div className="mt-0.5 max-w-28 text-[11px] text-bad">{error}</div>}
     </div>
   );
 }

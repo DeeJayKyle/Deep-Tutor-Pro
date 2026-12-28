@@ -13,6 +13,7 @@ import { useCloudSession } from '../ui/Cloud';
 import { backupDue, useLastBackup } from '../state/backups';
 import { SHARED_DAILY } from '../state/steward';
 import { AskBar } from '../ui/AskBar';
+import { Guide } from '../ui/Guide';
 import { completionOf } from '../state/completion';
 import { AutopilotCard } from '../ui/Autopilot';
 import { StewardCard } from '../ui/StewardCard';
@@ -90,6 +91,7 @@ export default function Home() {
   return (
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
       <AskBar ws={ws} />
+      <Guide ws={ws} needsKey={source === 'none'} />
       <AutopilotCard />
       <section className="mb-6" aria-labelledby="next-steps">
         <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">

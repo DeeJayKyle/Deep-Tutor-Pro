@@ -115,7 +115,7 @@ it('writes tests and exams by itself only when asked for everything', () => {
   expect(items('all').some((i) => /^(exam|test):/.test(i))).toBe(false);
   expect(items('full')).toContain('exam:a');
   expect(items('full')).not.toContain('exam:a2'); // no topics yet
-  expect(getPrefs().autoAi).toBe('all');
+  expect(getPrefs()).toMatchObject({ autoAi: 'outlines', autoAsked: false }); // until the tutor was asked
 });
 
 describe('documents on their way to the library', () => {

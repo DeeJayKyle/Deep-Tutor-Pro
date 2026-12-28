@@ -5,6 +5,7 @@ import { plural } from '../state/helpers';
 import { cancelJob, dismissJob, pauseJob, resumeJob, retryFailed, useJobs, type Job } from '../state/jobs';
 import { href } from '../state/router';
 import { cx } from './kit';
+import { PastTasks } from './PastTasks';
 import { Problem } from './Problem';
 
 /** "about 4 min left", from how long the finished part took. */
@@ -92,6 +93,7 @@ export function Activity() {
   const jobs = useJobs();
   const queue = useAutopilot();
   const [open, setOpen] = useState(false);
+  const [past, setPast] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const reading = queue.items.filter((i) => i.stage !== 'organising');
   const read = reading.filter((i) => ['done', 'check', 'error'].includes(i.stage));
@@ -201,8 +203,12 @@ export function Activity() {
               <JobRow key={j.id} job={j} />
             ))}
           </ul>
+          <button type="button" className={cx(text, 'mt-3 min-h-6 text-accent')} onClick={() => { setOpen(false); setPast(true); }}>
+            Earlier tasks
+          </button>
         </section>
       )}
+      {past && <PastTasks onClose={() => setPast(false)} />}
     </div>
   );
 }

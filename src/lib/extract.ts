@@ -258,11 +258,16 @@ async function loadPdfjs() {
   return lib;
 }
 
-export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, signal?: AbortSignal): Promise<Extracted> {
+/** A PDF, to read or to show. End with loadingTask.destroy(). */
+export async function openPdf(file: Blob) {
   const pdfjs = await loadPdfjs();
   const inWorker = typeof document === 'undefined';
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...(inWorker ? { CanvasFactory: OffscreenCanvasFactory, FilterFactory: NoFilterFactory, disableFontFace: true } : {}) });
-  const doc = await task.promise;
+  return pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...(inWorker ? { CanvasFactory: OffscreenCanvasFactory, FilterFactory: NoFilterFactory, disableFontFace: true } : {}) }).promise;
+}
+
+export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, signal?: AbortSignal): Promise<Extracted> {
+  const doc = await openPdf(file);
+  const task = doc.loadingTask;
   const pages: string[] = [];
   const scanned: number[] = [];
   try {

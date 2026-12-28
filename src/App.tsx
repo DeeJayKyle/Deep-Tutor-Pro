@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookOpen,
-  BrainCircuit,
+  
   CalendarDays,
   ClipboardList,
   FileText,
@@ -39,6 +39,7 @@ import { Inspector } from './ui/Inspector';
 import { AiPill, PathBar, StoragePill, useHistoryKeys } from './ui/StatusBar';
 import { UnitTree } from './ui/UnitTree';
 import { useTheme } from './ui/theme';
+import { dropOriginals } from './lib/originals';
 import { getPrefs, setPrefs, usePrefs } from './lib/prefs';
 import './state/curriculumJobs';
 import './state/autopilot';
@@ -75,7 +76,6 @@ import { APP_VERSION } from './lib/version';
 const NAV: { to: string; label: string; short?: string; icon: typeof Home; group: string }[] = [
   { to: '/', label: 'Home', icon: Home, group: '' },
   { to: '/research', label: 'Assistant', icon: Sparkles, group: '' },
-  { to: '/solve', label: 'Deep Solve', icon: BrainCircuit, group: '' },
   { to: '/timetable', label: 'Timetable', icon: CalendarDays, group: 'Courses' },
   { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
   { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
@@ -144,7 +144,7 @@ function Shell() {
   const saveError = useSaveError();
   const [menu, setMenu] = useState(false);
   const active = '/' + (route.parts[0] ?? '');
-  const isActive = (to: string) => (to === '/' ? active === '/' : active === to || (to === '/units' && active === '/classes') || (to === '/curriculum' && active === '/programmes'));
+  const isActive = (to: string) => (to === '/' ? active === '/' : active === to || (to === '/research' && active === '/solve') || (to === '/units' && active === '/classes') || (to === '/curriculum' && active === '/programmes'));
 
   useEffect(() => {
     setMenu(false);
@@ -175,7 +175,7 @@ function Shell() {
         return (
           <React.Fragment key={item.to}>
             {showGroup && slim && <hr className="mx-1 my-1" />}
-            {showGroup && !slim && <div className="mt-3 px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
+            {showGroup && !slim && <div className="mt-3 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
             <a
               href={href(item.to)}
               aria-current={isActive(item.to) ? 'page' : undefined}
@@ -198,7 +198,7 @@ function Shell() {
           <Sparkles className="h-5 w-5 shrink-0 text-accent" />
           <div className={treeOpen ? 'sr-only' : undefined}>
             <div className="font-bold leading-tight">Deep Tutor Pro</div>
-            <div className="text-[10px] text-muted">Version {APP_VERSION}</div>
+            <div className="text-[11px] text-muted">Version {APP_VERSION}</div>
           </div>
         </a>
         <div className="flex-1 overflow-y-auto">{navList(treeOpen)}</div>
@@ -271,7 +271,7 @@ function Shell() {
           {NAV.filter((n) => MOBILE_NAV.includes(n.to)).map((item) => {
             const Icon = item.icon;
             return (
-              <a key={item.to} href={href(item.to)} className={cx('flex flex-col items-center gap-0.5 py-2 text-[10px]', isActive(item.to) ? 'text-accent' : 'text-muted')}>
+              <a key={item.to} href={href(item.to)} className={cx('flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive(item.to) ? 'text-accent' : 'text-muted')}>
                 <Icon className="h-5 w-5" />
                 {item.short ?? item.label}
               </a>
@@ -311,6 +311,9 @@ export function App() {
         if (cancelled) return;
         setReady(true);
         startTidying();
+        // Files of documents that are gone for good, also from the recycle bin.
+        const { references, trash } = store.get();
+        void dropOriginals(new Set([...references, ...trash.flatMap((x) => x.items.references ?? [])].map((r) => r.id))).catch(() => undefined);
         startAutoBackups();
         watchIdle();
         // AI works by itself only after the first look at the cloud copy, so that

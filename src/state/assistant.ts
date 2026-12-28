@@ -603,9 +603,13 @@ export async function carryOut(step: PlanStep): Promise<{ result: string; link?:
 }
 
 /** Carry out a plan the tutor agreed to, one step after the other; a step that fails does not stop the rest. */
+/** Steps that a yes to the whole plan is not enough for, when there are several. */
+export const needsOwnYes = (plan: Plan, i: number): boolean => plan.steps.length > 1 && (plan.steps[i].action.do === 'delete' || (plan.steps[i].action.do === 'approve' && plan.steps[i].action.approved !== false));
+
 export async function carryOutPlan(plan: Plan, onStep: (plan: Plan) => void): Promise<Plan> {
   let now_ = { ...plan, state: 'done' as const };
   for (let i = 0; i < plan.steps.length; i += 1) {
+    if (plan.steps[i].skipped) continue;
     let changes: Partial<PlanStep>;
     try {
       // A stored plan may be older than this version of the app.

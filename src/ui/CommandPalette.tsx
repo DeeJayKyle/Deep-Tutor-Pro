@@ -1,6 +1,7 @@
 import { unitTerm } from '../lib/scope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Library, ListChecks, Zap, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
+import { searchLibrary } from '../lib/db';
 import { getPrefs, setPrefs } from '../lib/prefs';
 import { TYPE_LABEL } from '../lib/papers';
 import { setSettings, useWorkspace } from '../state/store';
@@ -80,6 +81,7 @@ const SCREENS: [string, string][] = [
   ['Grading settings', '/settings?tab=grading'],
   ['Accounts & cloud', '/settings?tab=accounts'],
   ['Backup & data', '/settings?tab=data'],
+  ['Appearance', '/settings?tab=look'],
 ];
 
 /** Another dialog (a form, a question) is open: leave it in charge of the keyboard. */
@@ -146,7 +148,30 @@ function Palette({ onClose }: { onClose: () => void }) {
     return out;
   }, [ws]);
 
-  const results = useMemo(() => rankItems(items, q, 12), [items, q]);
+  // What is written inside notes and documents, below what matches by name.
+  const [inside, setInside] = useState<{ q: string; items: Item[] }>({ q: '', items: [] });
+  const query = q.trim();
+  useEffect(() => {
+    if (query.length < 3) return;
+    let on = true;
+    const t = setTimeout(async () => {
+      const words = query.toLowerCase();
+      const notes = ws.notes.flatMap((n): Item[] => {
+        const at = n.markdown.toLowerCase().indexOf(words);
+        if (at < 0) return [];
+        const from = Math.max(0, at - 40);
+        return [{ id: `in-${n.id}`, label: n.title, sub: `In these notes: …${n.markdown.slice(from, at + 80).replace(/[\s#*|>]+/g, ' ')}…`, to: `/notes/${n.id}`, kind: 'Note', hay: '' }];
+      });
+      const hits = await searchLibrary(query, ws.references, { limit: 6 }).catch(() => []);
+      const documents = hits.map((h, i): Item => ({ id: `in-${h.refId}-${i}`, label: ws.references.find((r) => r.id === h.refId)?.name ?? 'Document', sub: `In this document${h.place ? `, ${h.place}` : ''}: …${h.text.replace(/\s+/g, ' ').slice(0, 120)}…`, to: `/library/${h.refId}`, kind: 'Document', hay: '' }));
+      if (on) setInside({ q: query, items: [...notes.slice(0, 6), ...documents] });
+    }, 150);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [query, ws.notes, ws.references]);
+  const results = useMemo(() => [...rankItems(items, q, 12), ...(inside.q === query && query ? inside.items : [])], [items, q, query, inside]);
   const go = (item?: Item) => {
     if (!item) return;
     onClose();

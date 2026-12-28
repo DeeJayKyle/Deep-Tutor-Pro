@@ -6,6 +6,10 @@ import { searchLibrary } from '../lib/db';
 import { Snippet } from '../ui/previews';
 import { lookAlikes, replaceWith } from '../lib/duplicates';
 import { fromDrop } from '../lib/folders';
+import { dropOriginals, originalOf, originalsSize } from '../lib/originals';
+import { setPrefs, usePrefs } from '../lib/prefs';
+import { unitLabel } from '../lib/workspace';
+import { PageViewer } from '../ui/PageViewer';
 import { extractTextFromMedia } from '../lib/ocr';
 import { aboutStudents, aiMayRead } from '../lib/private';
 import { inScope, termsOf, type Scope } from '../lib/scope';
@@ -21,16 +25,18 @@ import { requireAi } from '../lib/ai/router';
 import { CATEGORY_LABEL, formatBytes } from '../state/library';
 import { formatDate, plural } from '../state/helpers';
 import { useBinned } from '../ui/binned';
-import { A, Badge, Button, Card, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Checkbox, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, useAction, useUi } from '../ui/kit';
 
-type Order = 'term' | 'category' | 'newest' | 'name';
-const ORDER_LABEL: Record<Order, string> = { term: 'By year and semester', category: 'By kind of document', newest: 'Newest first', name: 'By name' };
+type Order = 'term' | 'unit' | 'category' | 'newest' | 'name' | 'size';
+const PAGE = 60;
+const ORDER_LABEL: Record<Order, string> = { term: 'By year and semester', category: 'By kind of document', unit: 'By course unit', newest: 'Newest first', name: 'By name', size: 'Largest first' };
 const KINDS = Object.keys(CATEGORY_LABEL) as ReferenceCategory[];
 
 /** The documents under the headings they belong to; each is listed once. */
 export function shelves(ws: Workspace, list: Reference[], order: Order): { title: string; items: Reference[] }[] {
   const byName = (a: Reference, b: Reference) => a.name.localeCompare(b.name, undefined, { numeric: true });
   if (order === 'newest') return [{ title: '', items: [...list].sort((a, b) => b.addedAt.localeCompare(a.addedAt)) }];
+  if (order === 'size') return [{ title: '', items: [...list].sort((a, b) => b.size - a.size) }];
   if (order === 'name') return [{ title: '', items: [...list].sort(byName) }];
   if (order === 'category') return KINDS.map((k) => ({ title: CATEGORY_LABEL[k], items: list.filter((r) => r.category === k).sort(byName) })).filter((g) => g.items.length);
   const terms = termsOf(ws, ws.units);
@@ -41,6 +47,12 @@ export function shelves(ws: Workspace, list: Reference[], order: Order): { title
   const first = (r: Reference) => Math.min(place.size, ...unitsOf.get(r.id)!.map((id) => place.get(id)!));
   // In a semester: unit by unit, the textbooks of each before its slides and papers.
   const sorted = [...list].sort((a, b) => first(a) - first(b) || KINDS.indexOf(a.category) - KINDS.indexOf(b.category) || byName(a, b));
+  if (order === 'unit') {
+    const units = terms.flatMap((t) => t.units);
+    const shared = sorted.filter((r) => unitsOf.get(r.id)!.length > 1);
+    const none = sorted.filter((r) => !unitsOf.get(r.id)!.length);
+    return [...units.map((u) => ({ title: unitLabel(u), items: sorted.filter((r) => unitsOf.get(r.id)!.length === 1 && unitsOf.get(r.id)![0] === u.id) })), { title: 'Used in several units', items: shared }, { title: 'Not linked to a course unit yet', items: none }].filter((g) => g.items.length);
+  }
   const groups = new Map<string, Reference[]>();
   const put = (title: string, r: Reference) => groups.set(title, [...(groups.get(title) ?? []), r]);
   for (const r of sorted) {
@@ -49,6 +61,16 @@ export function shelves(ws: Workspace, list: Reference[], order: Order): { title
   }
   return ['Curricula', ...terms.map((t) => t.title), 'Used in several semesters', 'Not linked to a course unit yet'].filter((t, i, all) => groups.has(t) && all.indexOf(t) === i).map((title) => ({ title, items: groups.get(title)! }));
 }
+
+/** As many documents as are shown at first, under their headings. */
+const firstOf = (groups: { title: string; items: Reference[] }[], limit: number) => {
+  let room = limit;
+  return groups.flatMap((g) => {
+    const items = g.items.slice(0, Math.max(0, room));
+    room -= items.length;
+    return items.length ? [{ title: g.title, items, of: g.items.length }] : [];
+  });
+};
 
 /** What the app did to keep the library in order, and what it leaves to the tutor. */
 function LibraryNotices() {
@@ -127,6 +149,36 @@ function LibraryNotices() {
   );
 }
 
+/** Whether the files are kept besides their text, and what that takes. */
+function KeepFiles() {
+  const { keepFiles } = usePrefs();
+  const { confirm } = useUi();
+  const count = useWorkspace().references.length;
+  const [size, setSize] = useState(0);
+  useEffect(() => void originalsSize().then(setSize, () => undefined), [count, keepFiles]);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+      <Checkbox checked={keepFiles} onChange={(on) => setPrefs({ keepFiles: on })} label={<span className="text-xs">Keep the files too, to look at their pages (new documents, this device only, not in backups)</span>} />
+      {size > 0 && (
+        <span className="flex items-center gap-2 text-muted">
+          {formatBytes(size)} used
+          <button
+            type="button"
+            className="min-h-6 text-accent hover:underline"
+            onClick={async () => {
+              if (!(await confirm('Delete the kept files?', { danger: true, ok: 'Delete files', detail: 'The documents and their text stay in the library. Only their original pages are deleted.' }))) return;
+              await dropOriginals();
+              setSize(0);
+            }}
+          >
+            Delete the files
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function LibraryView() {
   const ws = useWorkspace();
   const route = useRoute();
@@ -138,6 +190,7 @@ export default function LibraryView() {
   const unitFilter = scope.unitId ?? '';
   const [finding, setFinding] = useState(false);
   const [order, setOrder] = useState<Order>('term');
+  const [limit, setLimit] = useState(PAGE);
   // Added while one unit is shown: for that unit.
   const options = useMemo(() => (unitFilter ? { unitIds: [unitFilter] } : undefined), [unitFilter]);
   const take = useTakeFolder(undefined, options);
@@ -204,6 +257,7 @@ export default function LibraryView() {
       >
         Drop files or folders here — PDF (including scanned), Word, PowerPoint, Excel, OpenDocument, text, HTML, photos of pages or handwriting. Pages that are hard to read are read by AI.
       </div>
+      <KeepFiles />
       <UploadQueue />
       <LibraryNotices />
 
@@ -253,11 +307,11 @@ export default function LibraryView() {
           Upload reference books and materials. Link them to course units so lecture notes and exams are written from them.
         </Empty>
       ) : (
-        shelves(ws, list, order).map((shelf) => (
+        firstOf(shelves(ws, list, order), limit).map((shelf) => (
         <section key={shelf.title} className="mb-6">
         {shelf.title && (
           <h2 className="mb-2 text-lg font-semibold">
-            {shelf.title} <span className="text-sm font-normal text-muted">{plural(shelf.items.length, 'document')}</span>
+            {shelf.title} <span className="text-sm font-normal text-muted">{plural(shelf.of, 'document')}</span>
           </h2>
         )}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -330,6 +384,12 @@ export default function LibraryView() {
         ))
       )}
 
+      {list.length > limit && (
+        <div className="mb-6 text-center">
+          <Button onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, list.length - limit)} more of {list.length - limit}</Button>
+        </div>
+      )}
+
       {open && <ReferenceDialog key={open.id} reference={open} />}
       {finding && <FindBooks onClose={() => setFinding(false)} />}
     </Page>
@@ -347,7 +407,14 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
   };
   const { busy, run } = useAction();
   const [step, setStep] = useState('');
-  /** The file itself is not kept, only its text, so it is picked again. */
+  const [file, setFile] = useState<Blob | null>(null);
+  const [pages, setPages] = useState(false);
+  useEffect(() => {
+    let off = false;
+    originalOf(r.id).then((f) => !off && setFile(f ?? null), () => undefined);
+    return () => void (off = true);
+  }, [r.id]);
+  /** Unless the file was kept, only its text is here, and it is picked again. */
   const readAgain = (file: File) =>
     run('read', async () => {
       if (!aiMayRead(r) && !(await confirm('Send this file to the AI?', { ok: 'Send it', detail: 'It seems to hold students’ details. Its scanned pages are sent to Google Gemini.' }))) return;
@@ -449,15 +516,26 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
           )}
           {(r.ocrPages > 0 || r.category === 'image') && (
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-              <FileButton accept=".pdf,image/*" icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onFiles={(f) => void readAgain(f[0])}>
-                Read again with AI
-              </FileButton>
-              <span className="min-w-0 flex-1">{step || 'For handwriting or poor scans: choose the same file again, and AI reads its scanned pages.'}</span>
+              {file ? (
+                <Button icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onClick={() => void readAgain(new File([file], r.name, { type: file.type || r.mime }))}>
+                  Read again with AI
+                </Button>
+              ) : (
+                <FileButton accept=".pdf,image/*" icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onFiles={(f) => void readAgain(f[0])}>
+                  Read again with AI
+                </FileButton>
+              )}
+              <span className="min-w-0 flex-1">{step || `For handwriting or poor scans: ${file ? '' : 'choose the same file again, and '}AI reads ${file ? 'the' : 'its'} scanned pages.`}</span>
             </div>
           )}
-          <Field label={`Extracted text (${text.length.toLocaleString()} characters) — correct OCR mistakes here`}>
+          {file && /pdf|image/.test(file.type || r.mime) && (
+            <Button size="sm" className="mb-2" aria-pressed={pages} onClick={() => setPages(!pages)}>
+              {pages ? 'Show the text' : 'Show the original pages'}
+            </Button>
+          )}
+          {pages && file ? <PageViewer file={file} /> : <Field label={`Extracted text (${text.length.toLocaleString()} characters) — correct OCR mistakes here`}>
             <Textarea className="h-[55vh] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
-          </Field>
+          </Field>}
         </div>
       </div>
     </Modal>

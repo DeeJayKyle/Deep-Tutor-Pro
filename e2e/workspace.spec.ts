@@ -36,7 +36,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 test('marks sheet: arrow keys, Enter, Escape, Excel paste, undo and redo', async ({ page }) => {
   test.skip(phone(), 'Covered on desktop');
   await page.goto('/#/students/class/c1/marks?unit=u0');
-  await expect(page.getByText('Offline Ready • SQLite')).toBeVisible();
+  await expect(page.getByText('Saved on this device')).toBeVisible();
   // Alphabetical by surname: Achieng, Akello, Atim, …
   const first = cell(page, 'CAT 1', 'Grace Achieng');
   await first.click();

@@ -5,6 +5,7 @@ import { isDailyLimit, isKeyRefused } from '../lib/ai/gemini';
 import { ApiError } from '../lib/net';
 import { deleteQueuedJob, listQueuedJobs, saveQueuedJob } from '../lib/db';
 import { now } from '../lib/workspace';
+import { remember } from './taskHistory';
 
 // Long AI tasks (analysing a whole curriculum, writing notes for every topic
 // of a unit) run as background jobs: they keep going while the tutor moves
@@ -243,6 +244,7 @@ function run(q: QueuedJob): Promise<Job> {
       await forget(q.id);
     }
     emit();
+    if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') void remember({ label: job.label, link: job.link, status: job.status, done: job.done, total: job.total, problems: job.errors });
     return job;
   })();
 }

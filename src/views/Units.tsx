@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ChevronDown, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { belongings, removeUnits, formatHours, hourRanges, moveItem, needsOutline, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
@@ -31,7 +31,7 @@ import { useContextMenu, type MenuItems } from '../ui/ContextMenu';
 import { landing, startDrag } from '../ui/drag';
 import { topicMenu, unitMenu } from '../ui/menus';
 import { ApprovalBadge } from '../ui/previews';
-import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinesEditor, LinkButton, Modal, Page, Progress, Select, Tabs, Textarea, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinesEditor, LinkButton, Modal, Page, Progress, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function UnitsView() {
   const route = useRoute();
@@ -287,7 +287,13 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
   // Topic changes go through here so that the hours of linked notes follow.
   const setTopics = (topics: Topic[]) => update((w) => withTopics(w, unit.id, topics, now()));
   const setTopic = (tid: string, changes: Partial<Topic>) => setTopics(unit.topics.map((t) => (t.id === tid ? { ...t, ...changes } : t)));
-  const addAfter = (i: number) => setTopics([...unit.topics.slice(0, i + 1), { id: uid('t-'), title: 'New topic', hours: 2, objectives: [], subtopics: [], practicals: '' }, ...unit.topics.slice(i + 1)]);
+  /** One topic is open at a time, so that a long outline stays a list. */
+  const [openTopic, setOpenTopic] = useState('');
+  const addAfter = (i: number) => {
+    const id = uid('t-');
+    setOpenTopic(id);
+    setTopics([...unit.topics.slice(0, i + 1), { id, title: 'New topic', hours: 2, objectives: [], subtopics: [], practicals: '' }, ...unit.topics.slice(i + 1)]);
+  };
   const deleteTopic = async (t: Topic) => {
     const note = ws.notes.some((n) => n.topicId === t.id);
     if (await confirm(`Delete “${t.title}” from the outline?`, { danger: true, ok: 'Delete', detail: note ? 'Its lecture notes are kept under “Other notes”.' : undefined })) setTopics(unit.topics.filter((x) => x.id !== t.id));
@@ -457,18 +463,25 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
                     <Button size="sm" variant="ghost" aria-label="Move down" disabled={i === unit.topics.length - 1} icon={<ArrowDown className="h-3.5 w-3.5" />} onClick={() => move(i, 1)} />
                     <Button size="sm" variant="ghost" aria-label="Delete topic" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => void deleteTopic(t)} />
                   </div>
-                  <div className="grid gap-2 md:grid-cols-2">
+                  <button type="button" aria-expanded={openTopic === t.id} className="flex min-h-7 items-center gap-1.5 text-xs text-muted hover:text-ink" onClick={() => setOpenTopic(openTopic === t.id ? '' : t.id)}>
+                    <ChevronDown className={cx('h-3.5 w-3.5 transition', openTopic === t.id && 'rotate-180')} />
+                    {plural(t.objectives.length, 'objective')} · {plural(t.subtopics.length, 'subtopic')}
+                    {t.practicals && ' · practical'}
+                  </button>
+                  {openTopic === t.id && <div className="mt-2 grid gap-2 md:grid-cols-2">
                     <Field label="Learning objectives">
                       <LinesEditor value={t.objectives} onCommit={(v) => setTopic(t.id, { objectives: v })} rows={3} />
                     </Field>
                     <Field label="Subtopics / content">
                       <LinesEditor value={t.subtopics} onCommit={(v) => setTopic(t.id, { subtopics: v })} rows={3} />
                     </Field>
-                  </div>
+                  </div>}
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <EditableText value={t.practicals} placeholder="Practicals / activities" onCommit={(v) => setTopic(t.id, { practicals: v })} ariaLabel="Practicals" />
-                    </div>
+                    {openTopic === t.id && (
+                      <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                        <EditableText value={t.practicals} placeholder="Practicals / activities" onCommit={(v) => setTopic(t.id, { practicals: v })} ariaLabel="Practicals" />
+                      </div>
+                    )}
                     {note ? (
                       <A to={`/notes/${note.id}`}>
                         <FileText className="mr-1 inline h-3.5 w-3.5" />

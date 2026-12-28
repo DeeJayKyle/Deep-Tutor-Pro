@@ -298,7 +298,7 @@ const normProposal = (v: unknown): NoteProposal | undefined =>
 
 const normPlan = (p: Raw): Plan => ({
   state: oneOf(p.state, ['waiting', 'asked', 'done', 'dismissed'] as const, 'dismissed'),
-  steps: arr(p.steps).map((s) => ({ action: isObj(s.action) ? s.action : {}, text: str(s.text), result: str(s.result) || undefined, link: /^\/[^/]/.test(str(s.link)) ? str(s.link) : undefined, failed: Boolean(s.failed) || undefined })),
+  steps: arr(p.steps).map((s) => ({ action: isObj(s.action) ? s.action : {}, text: str(s.text), result: str(s.result) || undefined, link: /^\/[^/]/.test(str(s.link)) ? str(s.link) : undefined, failed: Boolean(s.failed) || undefined, skipped: Boolean(s.skipped) || undefined })),
 });
 
 export function normalizeWorkspace(input: unknown): Workspace {
@@ -442,7 +442,6 @@ function normalizeFields(input: unknown): Workspace {
         recordOnly: Boolean(x.recordOnly) || undefined,
         handSorted: Boolean(x.handSorted) || undefined,
         aiOk: x.aiOk === true || undefined,
-        original: Boolean(x.original) || undefined,
         keepCopy: Boolean(x.keepCopy) || undefined,
         addedAt: str(x.addedAt, t),
         updatedAt: str(x.updatedAt) || undefined,

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrainCircuit, Camera, Copy, FileText, ImagePlus, Loader2, MessageSquarePlus, Mic, Paperclip, Send, Square, Trash2, X } from 'lucide-react';
+import { BrainCircuit, Camera, Copy, FileText, ImagePlus, Loader2, Mic, Paperclip, Send, Square, X } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
 import type { SourceText } from '../lib/ai/types';
+import { SOLVE_TEXT } from '../lib/ai/prompts';
 import { ai, isConnectionLoss, requireAi } from '../lib/ai/router';
 import { ACCEPT, imageToDataUrl, isImage } from '../lib/extract';
 import { extractTextFromMedia } from '../lib/ocr';
@@ -10,10 +11,12 @@ import { namesStudents } from '../lib/private';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
 import { PHOTOS_READY, takePhotos } from '../state/photos';
-import { remove, update, upsert, useWorkspace } from '../state/store';
-import { formatDate, programmeTitle } from '../state/helpers';
+import { update, upsert, useWorkspace } from '../state/store';
+import { programmeTitle } from '../state/helpers';
 import { Markdown } from '../ui/Markdown';
-import { useBinned } from '../ui/binned';
+import { AiTabs } from '../ui/AiTabs';
+import { ChatHistory, ChatList } from '../ui/ChatList';
+import { DoseCheck } from '../ui/DoseCheck';
 import { Button, FileButton, Select, Textarea, cx, useUi } from '../ui/kit';
 import { UnitOptions } from '../ui/ScopeFilter';
 
@@ -25,19 +28,29 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 ];
 
 interface Pending {
-  images: { name: string; dataUrl: string }[];
+  images: { name: string; dataUrl: string; /** Kept with the conversation. */ small?: string }[];
   documents: (SourceText & { name: string })[];
   voice: string[];
 }
 
 const EMPTY: Pending = { images: [], documents: [], voice: [] };
+const MAX_IMAGES = 6;
+/** What was last attached to a conversation: follow-up questions are about it too. */
+function attachedTo(chat: Chat | undefined): Pending {
+  const last = chat?.messages.filter((m) => m.role === 'user' && m.attachments.some((a) => a.text || a.image)).pop();
+  if (!last) return EMPTY;
+  return {
+    images: last.attachments.flatMap((a) => (a.image ? [{ name: a.name, dataUrl: a.image }] : [])),
+    documents: last.attachments.flatMap((a, i) => (a.text ? [{ id: `${last.id}-${i}`, name: a.name, title: a.name, text: a.text }] : [])),
+    voice: [],
+  };
+}
 
 export default function SolveView() {
   const ws = useWorkspace();
   const route = useRoute();
   const { toast, confirm } = useUi();
-  const binned = useBinned();
-  const chats = ws.chats.filter((c) => c.kind === 'solve').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const chats = ws.chats.filter((c) => c.kind === 'solve');
   const chatId = route.parts[1];
   const chat = chats.find((c) => c.id === chatId);
   const [mode, setMode] = useState<Mode>((route.query.get('mode') as Mode) || 'solve');
@@ -47,6 +60,7 @@ export default function SolveView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [recorder, setRecorder] = useState<Recorder | null>(null);
   const [seconds, setSeconds] = useState(0);
+  const [leftOut, setLeftOut] = useState<string>();
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const unit = ws.units.find((u) => u.id === unitId);
@@ -63,17 +77,23 @@ export default function SolveView() {
 
   const addFiles = async (files: File[]) => {
     setBusy('reading');
+    let room = MAX_IMAGES - pending.images.length;
     try {
       for (const f of files) {
         if (isImage(f)) {
           const dataUrl = await imageToDataUrl(f);
-          setPending((p) => ({ ...p, images: [...p.images, { name: f.name || 'photo.jpg', dataUrl }].slice(0, 6) }));
+          const small = await imageToDataUrl(f, 1000, 0.6);
+          room -= 1;
+          if (room < 0) continue;
+          setPending((p) => ({ ...p, images: [...p.images, { name: f.name || 'photo.jpg', dataUrl, small }].slice(0, MAX_IMAGES) }));
         } else {
           const ex = await extractTextFromMedia(f);
           if (!ex.text.trim()) throw new Error(`No text could be read from ${f.name}.`);
-          setPending((p) => ({ ...p, documents: [...p.documents, { id: uid('d'), name: f.name, title: f.name, text: ex.text.slice(0, 60_000) }] }));
+          setPending((p) => ({ ...p, documents: [...p.documents, { id: uid('d'), name: f.name, title: f.name, text: ex.text.slice(0, SOLVE_TEXT) }] }));
+          if (ex.text.length > SOLVE_TEXT) toast(`${f.name} is long: the AI gets its first ${Math.round((SOLVE_TEXT / ex.text.length) * 100)}%. Attach the part you need if it comes later.`, 'info');
         }
       }
+      if (room < 0) toast(`${MAX_IMAGES} images fit in one question. ${-room} ${room === -1 ? 'was' : 'were'} left out.`, 'info');
     } catch (err) {
       toast((err as Error).message, 'bad');
     } finally {
@@ -141,7 +161,7 @@ export default function SolveView() {
       id: uid('msg-'),
       role: 'user',
       content: body || (pending.images.length ? 'Solve the question(s) in the attached image(s).' : 'See the attached document.'),
-      attachments: [...pending.images.map((i) => ({ kind: 'image' as const, name: i.name })), ...pending.documents.map((d) => ({ kind: 'document' as const, name: d.name })), ...pending.voice.map((v) => ({ kind: 'voice' as const, name: v }))],
+      attachments: [...pending.images.map((i) => ({ kind: 'image' as const, name: i.name, image: i.small })), ...pending.documents.map((d) => ({ kind: 'document' as const, name: d.name, text: d.text })), ...pending.voice.map((v) => ({ kind: 'voice' as const, name: v }))],
       createdAt: t,
     };
     let current: Chat = chat ?? { id: uid('ch-'), kind: 'solve', title: (body || pending.images[0]?.name || pending.documents[0]?.name || 'New question').slice(0, 80), unitId: unitId || undefined, messages: [], createdAt: t, updatedAt: t };
@@ -149,7 +169,10 @@ export default function SolveView() {
     current = { ...current, messages: [...current.messages, userMsg], updatedAt: t };
     upsert('chats', current);
     if (!chat) navigate(`/solve/${current.id}`, undefined, true);
+    // A follow-up is about the same photos and documents, unless new ones came.
+    const again = pending.images.length || pending.documents.length || leftOut === chatId ? EMPTY : attachedTo(chat);
     const sent = pending;
+    if (sent.images.length || sent.documents.length) setLeftOut(undefined);
     setText('');
     setPending(EMPTY);
     setBusy('answering');
@@ -157,7 +180,7 @@ export default function SolveView() {
     const context = unit ? `${programmeTitle(ws, unit)} — ${unitLabel(unit)} (Year ${unit.year})` : '';
     let reply: ChatMessage;
     try {
-      const res = await ai.solve({ mode, text: body, history, images: sent.images.map((i) => i.dataUrl), documents: sent.documents.map(({ id, title, text: tx }) => ({ id, title, text: tx })), context }, abort.current.signal);
+      const res = await ai.solve({ mode, text: body, history, images: [...sent.images, ...again.images].map((i) => i.dataUrl), documents: [...sent.documents, ...again.documents].map(({ id, title, text: tx }) => ({ id, title, text: tx })), context }, abort.current.signal);
       reply = { id: uid('msg-'), role: 'assistant', content: res.answer, attachments: [], model: res.model, ...(res.sources?.length ? { sources: res.sources } : {}), createdAt: now() };
     } catch (err) {
       reply = { id: uid('msg-'), role: 'assistant', content: (err as Error).message, attachments: [], error: true, createdAt: now() };
@@ -181,46 +204,27 @@ export default function SolveView() {
     navigate(`/notes/${note.id}`);
   };
 
+  const list = { kind: 'solve' as const, activeId: chatId, hrefOf: (id: string) => `#/solve/${id}`, newLabel: 'New question', onNew: () => navigate('/solve', unitId ? { unit: unitId } : undefined) };
+  const inUse = !pending.images.length && !pending.documents.length && leftOut !== chatId ? attachedTo(chat) : EMPTY;
+
   return (
     <div className="flex h-full min-h-0">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-panel md:flex">
-        <div className="p-3">
-          <Button className="w-full" variant="primary" icon={<MessageSquarePlus className="h-4 w-4" />} onClick={() => navigate('/solve', unitId ? { unit: unitId } : undefined)}>
-            New question
-          </Button>
+        <div className="flex min-h-0 flex-1 p-3">
+          <ChatList {...list} />
         </div>
-        <ul className="flex-1 overflow-y-auto px-2 pb-3">
-          {chats.map((c) => (
-            <li key={c.id} className="group flex items-center">
-              <a href={`#/solve/${c.id}`} className={cx('min-w-0 flex-1 rounded-lg px-3 py-2 text-sm', c.id === chatId ? 'bg-accent/15 text-accent' : 'hover:bg-panel2')}>
-                <div className="truncate">{c.title}</div>
-                <div className="text-[10px] text-muted">{formatDate(c.updatedAt)}</div>
-              </a>
-              <button
-                aria-label={`Delete ${c.title}`}
-                className="hidden p-1 text-muted hover:text-bad group-hover:block"
-                onClick={async () => {
-                  if (await confirm('Delete this conversation?', { danger: true, ok: 'Delete' })) {
-                    remove('chats', c.id);
-                    binned(c.title);
-                    if (c.id === chatId) navigate('/solve');
-                  }
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">
+        <div className="px-4 pt-2 [&>div]:mb-0">
+          <AiTabs value="solve" />
+        </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
           <BrainCircuit className="h-5 w-5 text-accent" />
           <h1 className="font-semibold">Deep Solve</h1>
           <div className="flex rounded-lg border border-line p-0.5">
             {MODES.map((m) => (
-              <button key={m.id} title={m.hint} onClick={() => setMode(m.id)} className={cx('rounded-md px-2.5 py-1 text-xs', mode === m.id ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
+              <button key={m.id} title={m.hint} onClick={() => setMode(m.id)} aria-pressed={mode === m.id} className={cx('min-h-7 rounded-md px-2.5 py-1 text-xs', mode === m.id ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
                 {m.label}
               </button>
             ))}
@@ -229,7 +233,7 @@ export default function SolveView() {
             <option value="">No course unit</option>
             <UnitOptions units={ws.units} />
           </Select>
-          <Button size="sm" className="md:hidden" onClick={() => navigate('/solve')} icon={<MessageSquarePlus className="h-4 w-4" />} aria-label="New question" />
+          <ChatHistory {...list} className="md:hidden" />
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -248,14 +252,15 @@ export default function SolveView() {
             </div>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
-              {chat.messages.map((m) => (
+              {chat.messages.map((m, i) => (
                 <div key={m.id} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
                   <div className={cx('max-w-[92%] rounded-2xl px-4 py-3', m.role === 'user' ? 'bg-accent-solid text-accent-ink' : m.error ? 'border border-bad/40 bg-bad/10' : 'border border-line bg-panel')}>
                     {m.role === 'user' ? <div className="whitespace-pre-wrap text-sm">{m.content}</div> : <Markdown source={m.content} />}
+                    {m.role === 'assistant' && !m.error && <DoseCheck question={chat.messages[i - 1]?.content ?? ''} answer={m.content} />}
                     {m.attachments.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
-                        {m.attachments.map((a, i) => (
-                          <span key={i} className="rounded bg-black/15 px-1.5 py-0.5 text-[11px]">
+                        {m.attachments.map((a, j) => (
+                          <span key={j} className="rounded bg-black/15 px-1.5 py-0.5 text-[11px]">
                             {a.kind === 'image' ? '🖼' : a.kind === 'voice' ? '🎙' : '📄'} {a.name}
                           </span>
                         ))}
@@ -264,10 +269,10 @@ export default function SolveView() {
                     {m.role === 'assistant' && !m.error && (
                       <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
                         {m.model && <span>{m.model}</span>}
-                        <button className="flex items-center gap-1 hover:text-ink" onClick={() => void navigator.clipboard?.writeText(m.content).then(() => toast('Copied'))}>
+                        <button className="flex min-h-6 items-center gap-1 hover:text-ink" onClick={() => void navigator.clipboard?.writeText(m.content).then(() => toast('Copied'))}>
                           <Copy className="h-3 w-3" /> Copy
                         </button>
-                        <button className="flex items-center gap-1 hover:text-ink" onClick={() => saveAsNote(m)}>
+                        <button className="flex min-h-6 items-center gap-1 hover:text-ink" onClick={() => saveAsNote(m)}>
                           <FileText className="h-3 w-3" /> Save as notes
                         </button>
                       </div>
@@ -290,6 +295,18 @@ export default function SolveView() {
 
         <div className="border-t border-line bg-panel px-3 py-3">
           <div className="mx-auto max-w-3xl">
+            {(inUse.images.length > 0 || inUse.documents.length > 0) && (
+              <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <Paperclip className="h-3.5 w-3.5" /> Still using {[...inUse.images, ...inUse.documents].map((x) => x.name).join(', ')}
+                <button
+                  type="button"
+                  className="rounded px-1.5 py-1 text-accent hover:underline"
+                  onClick={() => setLeftOut(chatId)}
+                >
+                  Leave out
+                </button>
+              </p>
+            )}
             {(pending.images.length > 0 || pending.documents.length > 0) && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {pending.images.map((img, i) => (

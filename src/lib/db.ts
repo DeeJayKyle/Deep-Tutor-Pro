@@ -4,6 +4,7 @@ import { callData, workersAvailable } from './engine/client';
 import { diffWorkspace } from './engine/diff';
 import { chunkText, ftsTerms } from './engine/text';
 import { idbDelete, idbGet, idbKeys, idbSet, openIdb } from './idb';
+import { dropOriginals } from './originals';
 import { currentProfile, ownKey, profiles, setLock } from './profiles';
 import { isLock } from './pin';
 import { sealDelta, sealWorkspace, unsealStored, VaultClosed, vaultOpen } from './vault';
@@ -123,6 +124,7 @@ export async function deleteProfileData(id: string): Promise<void> {
   const prefix = ownKey('', id);
   const keys = await idbKeys().catch((): string[] => []);
   for (const k of keys) if (k.startsWith(prefix)) await idbDelete(k);
+  await dropOriginals(new Set(), id).catch(() => undefined);
 }
 
 // --------------------------------------------------------------- workspace --

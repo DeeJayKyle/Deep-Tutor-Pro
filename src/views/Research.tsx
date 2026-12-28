@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Loader2, MessageSquarePlus, Search, Send, Telescope, Trash2, Video } from 'lucide-react';
+import { BookMarked, ExternalLink, FileText, Image as ImageIcon, Library, Loader2, Search, Send, Telescope, Video } from 'lucide-react';
 import type { Chat, ChatMessage, Plan } from '../lib/model';
 import { findMedia, youtubeSearch, type ResearchItem } from '../lib/research';
 import { now, uid, unitLabel } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
-import { remove, update, upsert, useWorkspace } from '../state/store';
-import { formatDate } from '../state/helpers';
+import { update, upsert, useWorkspace } from '../state/store';
+import { addResearch } from '../state/library';
 import { takeAsked } from '../state/ask';
 import { ai, requireAi } from '../lib/ai/router';
 import { soundsLikeCommand, understand } from '../state/assistant';
 import { Markdown } from '../ui/Markdown';
 import { PlanCard } from '../ui/PlanCard';
-import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
+import { AiTabs } from '../ui/AiTabs';
+import { ChatHistory, ChatList } from '../ui/ChatList';
+import { DoseCheck } from '../ui/DoseCheck';
+import { Badge, Button, Card, Checkbox, Empty, Input, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
 import { UnitOptions } from '../ui/ScopeFilter';
 
 type Tab = 'chat' | 'research' | 'find';
@@ -21,15 +24,7 @@ export default function ResearchView() {
   const tab = (route.parts[1] as Tab) || 'chat';
   return (
     <Page title="Assistant" subtitle="Ask a question, or say what to do in the app. It uses your library and Google Search.">
-      <Tabs<Tab>
-        value={tab}
-        onChange={(t) => navigate(`/research/${t}`)}
-        tabs={[
-          { id: 'chat', label: 'Chat & tasks' },
-          { id: 'research', label: 'Deep Research' },
-          { id: 'find', label: 'Find articles & images' },
-        ]}
-      />
+      <AiTabs value={tab} />
       {tab === 'find' ? <Finder /> : <AgentChat kind={tab === 'research' ? 'research' : 'tutor'} />}
     </Page>
   );
@@ -38,8 +33,8 @@ export default function ResearchView() {
 function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   const ws = useWorkspace();
   const route = useRoute();
-  const { toast, confirm } = useUi();
-  const chats = ws.chats.filter((c) => c.kind === kind).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const { toast } = useUi();
+  const chats = ws.chats.filter((c) => c.kind === kind);
   const chatId = route.query.get('chat') ?? '';
   const chat = chats.find((c) => c.id === chatId);
   const [text, setText] = useState('');
@@ -94,25 +89,14 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
     setBusy(false);
   };
 
+  const list = { kind, activeId: chatId, hrefOf: (id: string) => `#${base}?chat=${id}`, newLabel: kind === 'research' ? 'New research' : 'New chat', onNew: () => navigate(base) };
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
       <aside aria-label="Conversations" className="space-y-3">
-        <Button className="w-full" variant="primary" icon={<MessageSquarePlus className="h-4 w-4" />} onClick={() => navigate(base)}>
-          New {kind === 'research' ? 'research' : 'chat'}
-        </Button>
-        <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto">
-          {chats.map((c) => (
-            <li key={c.id} className="group flex items-center">
-              <a href={`#${base}?chat=${c.id}`} className={cx('min-w-0 flex-1 rounded-lg px-3 py-1.5 text-sm', c.id === chatId ? 'bg-accent/15 text-accent' : 'hover:bg-panel2')}>
-                <div className="truncate">{c.title}</div>
-                <div className="text-[10px] text-muted">{formatDate(c.updatedAt)}</div>
-              </a>
-              <button aria-label={`Delete ${c.title}`} className="hidden p-1 text-muted hover:text-bad group-hover:block" onClick={async () => (await confirm('Delete this conversation?', { danger: true, ok: 'Delete' })) && remove('chats', c.id)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="hidden max-h-[60vh] lg:flex">
+          <ChatList {...list} />
+        </div>
+        <ChatHistory {...list} className="lg:hidden" />
         <Card title="Use these sources">
           <div className="space-y-2">
           <Checkbox checked={web} onChange={setWeb} label={<span className="text-xs">Web search</span>} />
@@ -130,7 +114,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
                 : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library, and work in the app for you: “Look for the Diploma in Pharmacy curriculum”, “Write lecture notes for Year 1 Semester 1”, “Set an exam for Pharmacology”, “Pause everything”. It shows what it will do and waits for your yes.'}
             </Empty>
           ) : (
-            chat?.messages.map((m) => <Bubble key={m.id} m={m} onPlan={(plan) => setPlan(chat.id, m.id, plan)} />)
+            chat?.messages.map((m, i) => <Bubble key={m.id} m={m} question={chat.messages[i - 1]?.content ?? ''} onPlan={(plan) => setPlan(chat.id, m.id, plan)} />)
           )}
           {busy && (
             <div role="status" className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 text-xs text-muted">
@@ -166,7 +150,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
 
 const setPlan = (chatId: string, messageId: string, plan: Plan) => update((w) => ({ ...w, chats: w.chats.map((c) => (c.id === chatId ? { ...c, messages: c.messages.map((x) => (x.id === messageId ? { ...x, plan } : x)) } : c)) }));
 
-function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void }) {
+function Bubble({ m, question, onPlan }: { m: ChatMessage; question: string; onPlan: (plan: Plan) => void }) {
   const ws = useWorkspace();
   const { toast } = useUi();
   const [unitId, setUnitId] = useState('');
@@ -176,10 +160,11 @@ function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void })
         <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl bg-accent-solid px-4 py-2.5 text-sm text-accent-ink">{m.content}</div>
       </div>
     );
+  const title = m.content.match(/^#\s+(.+)$/m)?.[1]?.slice(0, 100);
+  const md = `${m.content}${m.sources?.length ? `\n\n## Sources\n${m.sources.map((s) => `- ${s.url ? `[${s.title}](${s.url})` : s.title}`).join('\n')}` : ''}`;
   const save = () => {
     const t = now();
-    const md = `${m.content}${m.sources?.length ? `\n\n## Sources\n${m.sources.map((s) => `- ${s.url ? `[${s.title}](${s.url})` : s.title}`).join('\n')}` : ''}`;
-    const note = { id: uid('n-'), unitId, title: m.content.match(/^#\s+(.+)$/m)?.[1]?.slice(0, 100) ?? 'Research notes', markdown: md, hourStart: 1, hourEnd: 1, status: 'draft' as const, sourceIds: [], model: m.model ?? '', createdAt: t, updatedAt: t };
+    const note = { id: uid('n-'), unitId, title: title ?? 'Research notes', markdown: md, hourStart: 1, hourEnd: 1, status: 'draft' as const, sourceIds: [], model: m.model ?? '', createdAt: t, updatedAt: t };
     upsert('notes', note);
     toast('Saved as lecture notes');
     navigate(`/notes/${note.id}`);
@@ -187,6 +172,7 @@ function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void })
   return (
     <div className={cx('rounded-2xl border px-4 py-3', m.error ? 'border-bad/40 bg-bad/10' : 'border-line')}>
       <Markdown source={m.content} />
+      {!m.error && !m.plan && <DoseCheck question={question} answer={m.content} />}
       {m.sources && m.sources.length > 0 && (
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer text-xs text-muted">Sources ({m.sources.length})</summary>
@@ -214,6 +200,16 @@ function Bubble({ m, onPlan }: { m: ChatMessage; onPlan: (plan: Plan) => void })
           </Select>
           <Button size="sm" icon={<FileText className="h-3.5 w-3.5" />} onClick={save}>
             Save as lecture notes
+          </Button>
+          <Button
+            size="sm"
+            icon={<Library className="h-3.5 w-3.5" />}
+            onClick={() => {
+              addResearch(title ?? question.slice(0, 100), md, unitId);
+              toast('Saved to the library');
+            }}
+          >
+            Save to library
           </Button>
         </div>
       )}

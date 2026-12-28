@@ -21,6 +21,9 @@ import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { SHARED_DAILY } from '../state/steward';
+import { useRequestsToday } from '../lib/ai/usage';
+import { PastTasks } from '../ui/PastTasks';
+import { TermsPicker } from '../ui/StewardCard';
 import { AccountSettings } from '../ui/Accounts';
 import { AutoBackup } from '../ui/AutoBackup';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
@@ -33,6 +36,7 @@ const TABS = [
   { id: 'institution', label: 'Institution' },
   { id: 'grading', label: 'Grading' },
   { id: 'data', label: 'Backup & data' },
+  { id: 'look', label: 'Appearance' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -51,6 +55,7 @@ export default function SettingsView() {
       {tab === 'grading' && <Grading />}
       {tab === 'accounts' && <AccountSettings />}
       {tab === 'data' && <Data />}
+      {tab === 'look' && <Appearance />}
     </Page>
   );
 }
@@ -60,6 +65,9 @@ function Ai() {
   const { busy, run } = useAction();
   const source = useSyncExternalStore(onKey, keySource, keySource);
   const [key, setKey] = useState('');
+  const requests = useRequestsToday();
+  const [past, setPast] = useState(false);
+  const { ownDaily } = usePrefs();
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card title="Google Gemini">
@@ -71,6 +79,19 @@ function Ai() {
           The best available Gemini model is chosen for each task, and the next one takes over when its free requests are used up. Offline, long AI tasks wait and continue by themselves, and Deep Solve shows matching passages from your library.
         </p>
         <p className="mt-2 text-xs text-muted">What you ask, and the documents or photos an AI task needs, are sent to Google. On free keys Google may use them to improve its products, so leave out students’ names and other personal details.</p>
+        <p className="mt-2 text-xs text-muted">Requests sent today from this device: {requests}. How many are free depends on the model and is set by Google.</p>
+        {source === 'own' && (
+          <Field label="Notes, question sets and papers AI may write by itself in a day" className="mt-3">
+            <Select value={ownDaily} onChange={(e) => setPrefs({ ownDaily: Number(e.target.value) })}>
+              {[...new Set([25, 50, 100, 200, ownDaily])].filter(Boolean).sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+              <option value={0}>No limit</option>
+            </Select>
+          </Field>
+        )}
         <form
           className="mt-4 grid gap-2 border-t border-line pt-4"
           onSubmit={(e) => {
@@ -112,6 +133,11 @@ function Ai() {
       </Card>
       <Card title="AI by itself">
         <AutoAiSelect />
+        <TermsPicker />
+        <Button size="sm" className="mt-3" onClick={() => setPast(true)}>
+          Tasks of the last 30 days
+        </Button>
+        {past && <PastTasks onClose={() => setPast(false)} />}
         <div className="mt-3">
           <Field label="Keep notes up to date" hint="Drafts are updated directly. For notes you approved or edited, an update is proposed and you decide.">
             <FreshNotesSelect />
@@ -158,26 +184,13 @@ function Ai() {
   );
 }
 
-function Institution() {
+function Appearance() {
   const prefs = usePrefs();
-  const ws = useWorkspace();
-  const s = ws.settings;
+  const s = useWorkspace().settings;
   return (
-    <Card title="Shown on exported documents">
+    <Card title="How the app looks">
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
-        <Field label="Institution name">
-          <EditableText value={s.institution} onCommit={(v) => setSettings({ institution: v })} placeholder="e.g. Kampala School of Pharmacy" />
-        </Field>
-        <Field label="Department">
-          <EditableText value={s.department} onCommit={(v) => setSettings({ department: v })} />
-        </Field>
-        <Field label="Your name">
-          <EditableText value={s.tutorName} onCommit={(v) => setSettings({ tutorName: v })} />
-        </Field>
-        <Field label="Current academic year">
-          <EditableText value={s.academicYear} onCommit={(v) => setSettings({ academicYear: v })} />
-        </Field>
-        <Field label="Appearance">
+        <Field label="Colours">
           <Select value={s.theme} onChange={(e) => setSettings({ theme: e.target.value as Workspace['settings']['theme'] })}>
             {(['light', 'dark', 'system'] as const).map((t) => (
               <option key={t} value={t}>
@@ -194,6 +207,29 @@ function Institution() {
               </option>
             ))}
           </Select>
+        </Field>
+      </div>
+    </Card>
+  );
+}
+
+function Institution() {
+  const ws = useWorkspace();
+  const s = ws.settings;
+  return (
+    <Card title="Shown on exported documents">
+      <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
+        <Field label="Institution name">
+          <EditableText value={s.institution} onCommit={(v) => setSettings({ institution: v })} placeholder="e.g. Kampala School of Pharmacy" />
+        </Field>
+        <Field label="Department">
+          <EditableText value={s.department} onCommit={(v) => setSettings({ department: v })} />
+        </Field>
+        <Field label="Your name">
+          <EditableText value={s.tutorName} onCommit={(v) => setSettings({ tutorName: v })} />
+        </Field>
+        <Field label="Current academic year">
+          <EditableText value={s.academicYear} onCommit={(v) => setSettings({ academicYear: v })} />
         </Field>
       </div>
     </Card>

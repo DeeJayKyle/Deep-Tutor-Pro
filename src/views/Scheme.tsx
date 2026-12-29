@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Download, LockOpen, PenLine, Plus, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Download, LockOpen, PenLine, Plus, Presentation, Table2, Trash2 } from 'lucide-react';
 import { buildXlsx, exportDocument, fileName, saveBlob } from '../lib/exporters';
 import type { LessonPlan, LessonStage, Unit } from '../lib/model';
-import { fitStages, hoursOf, isPlanned, lessonMarkdown, lessonTitle, objectivesOf, paceOf, SCHEME_HEAD, schemeMarkdown, schemeOf, schemeRows, usualStages, type SchemeLesson } from '../lib/scheme';
+import { fitStages, hoursOf, isPlanned, lessonMarkdown, lessonTitle, objectivesOf, paceOf, planMinutes, SCHEME_HEAD, schemeMarkdown, schemeOf, schemeRows, usualStages, type SchemeLesson } from '../lib/scheme';
 import { unitsIn, unitTerm, type Scope } from '../lib/scope';
 import { dayName } from '../lib/timetable';
 import { unitLabel } from '../lib/workspace';
@@ -12,6 +12,9 @@ import { navigate, useRoute } from '../state/router';
 import { planLessons, savePlan } from '../state/scheme';
 import { patch, remove, store, useWorkspace } from '../state/store';
 import { ScopeFilter } from '../ui/ScopeFilter';
+import { RecordButton, RecordCard } from '../ui/Record';
+import { FormButtons } from '../ui/WordForms';
+import { planContent } from '../lib/wordForm';
 import { useBinned } from '../ui/binned';
 import { A, Badge, Button, Card, EditableText, Empty, Field, Input, LinesEditor, LinkButton, Page, Progress, useAction, useUi } from '../ui/kit';
 
@@ -178,6 +181,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
           </li>
         ))}
       </ol>
+      <RecordCard unit={unit} />
       {scheme.spare.length > 0 && <Spare plans={scheme.spare} unit={unit} />}
     </div>
   );
@@ -226,7 +230,7 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
   const { toast, confirm } = useUi();
   const { run, busy } = useAction();
   const { plan } = l;
-  const length = Math.round(l.minutes);
+  const length = planMinutes(l);
   const final = plan?.status === 'final';
   const stages = plan?.stages ?? [];
   const total = stages.reduce((n, s) => n + s.minutes, 0);
@@ -283,6 +287,12 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
         <p className="text-sm text-muted">{[`Week ${l.week}`, l.session && `${dayName(l.session.date)}, ${l.session.lesson.start}`, `${length} minutes`].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {notes.some((n) => n.markdown.trim()) && (
+          <LinkButton to="/teach" query={{ unit: unit.id, lesson: String(l.number) }} icon={<Presentation className="h-4 w-4" />}>
+            Teach
+          </LinkButton>
+        )}
+        {l.session && <RecordButton session={l.session} />}
         {!final && (
           <Button variant={isPlanned(l) ? 'secondary' : 'primary'} icon={<PenLine className="h-4 w-4" />} busy={working || busy === 'write'} onClick={() => void write()}>
             {isPlanned(l) ? 'Write again' : 'Write this plan'}
@@ -310,6 +320,7 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
             <Button icon={<Download className="h-4 w-4" />} busy={busy === 'pdf'} onClick={() => void exportAs('pdf')}>
               PDF
             </Button>
+            <FormButtons kind="plan" title={`Lesson plan ${l.number} ${unitLabel(unit)}`} content={() => planContent(ws, l, unit, classNameOf(ws, unit))} />
           </>
         )}
       </div>

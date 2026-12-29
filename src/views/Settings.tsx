@@ -26,6 +26,7 @@ import { PastTasks } from '../ui/PastTasks';
 import { TermsPicker } from '../ui/StewardCard';
 import { AccountSettings } from '../ui/Accounts';
 import { LetterheadFields } from '../ui/LetterheadFields';
+import { WordForms } from '../ui/WordForms';
 import { WritingSamples } from '../ui/WritingSamples';
 import { AutoBackup } from '../ui/AutoBackup';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
@@ -53,7 +54,12 @@ export default function SettingsView() {
         tabs={[...TABS]}
       />
       {tab === 'ai' && <Ai />}
-      {tab === 'institution' && <Institution />}
+      {tab === 'institution' && (
+        <div className="space-y-4">
+          <Institution />
+          <WordForms />
+        </div>
+      )}
       {tab === 'grading' && <Grading />}
       {tab === 'accounts' && <AccountSettings />}
       {tab === 'data' && <Data />}

@@ -12,6 +12,7 @@ import { NextLessons } from '../ui/NextLessons';
 import { useCloudSession } from '../ui/Cloud';
 import { backupDue, useLastBackup } from '../state/backups';
 import { SHARED_DAILY } from '../state/steward';
+import { RecordPrompt } from '../ui/Record';
 import { AskBar } from '../ui/AskBar';
 import { Guide } from '../ui/Guide';
 import { completionOf } from '../state/completion';
@@ -98,6 +99,7 @@ export default function Home() {
       {empty && <Guide ws={ws} needsKey={source === 'none'} />}
       {(empty || adding) && <AutopilotCard />}
       <NextLessons />
+      <RecordPrompt />
       <section className="mb-6" aria-labelledby="next-steps">
         <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">
           What needs you

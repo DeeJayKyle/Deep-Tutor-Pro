@@ -70,7 +70,7 @@ describe('sharing a course', () => {
   it('refuses other files, and ignores students somebody put in', () => {
     for (const bad of ['', 'null', '[]', '{"app":"x"}', '{"app":"deep-tutor-pro-course","items":{"units":[]}}']) expect(() => unpackCourse(bad)).toThrow();
     const sneaky = unpackCourse(JSON.stringify({ app: 'deep-tutor-pro-course', items: { units: [{ id: 'u', title: 'U' }], students: [{ id: 's' }], settings: { passMark: 1 } } }));
-    expect(Object.keys(sneaky.items).sort()).toEqual(['bank', 'notes', 'papers', 'plans', 'programmes', 'references', 'units']);
+    expect(Object.keys(sneaky.items).sort()).toEqual(['bank', 'notes', 'papers', 'pictures', 'plans', 'programmes', 'references', 'units']);
   });
   it('never writes over approved or own work, nor brings back what was deleted', () => {
     const { items } = unpackCourse(JSON.stringify({ app: 'deep-tutor-pro-course', items: courseOf(mine(), {}, { title: 'x', papers: false }).items }));

@@ -32,6 +32,7 @@ import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
 import { restoreJobs, resumeJobs } from './state/jobs';
 import { startAutoBackups } from './state/autoBackup';
+import { startReminders } from './state/reminders';
 import { startTidying } from './state/tidy';
 import { AccountMenu } from './ui/Accounts';
 import { Activity } from './ui/Activity';
@@ -49,6 +50,7 @@ const ResearchView = lazy(() => import('./views/Research'));
 const StudentsView = lazy(() => import('./views/Students'));
 const TimetableView = lazy(() => import('./views/Timetable'));
 const SchemeView = lazy(() => import('./views/Scheme'));
+const TeachView = lazy(() => import('./views/Teach'));
 const DepartmentView = lazy(() => import('./views/Department'));
 const ShareView = lazy(() => import('./views/Share'));
 const BinView = lazy(() => import('./views/Bin'));
@@ -104,6 +106,8 @@ function routeView(first: string | undefined): React.ReactNode {
       return <TimetableView />;
     case 'scheme':
       return <SchemeView />;
+    case 'teach':
+      return <TeachView />;
     case 'department':
       return <DepartmentView />;
     case 'share':
@@ -306,6 +310,7 @@ export function App() {
         void dropOriginals(new Set([...references, ...trash.flatMap((x) => x.items.references ?? [])].map((r) => r.id))).catch(() => undefined);
         startAutoBackups();
         watchIdle();
+        startReminders();
         // AI works by itself only after the first look at the cloud copy, so that
         // it does not write what another device has written already.
         const compared = Promise.race([startCloud().catch(() => undefined), new Promise((r) => setTimeout(r, 20_000))]);

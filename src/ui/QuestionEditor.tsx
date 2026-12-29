@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import type { Question, QuestionType } from '../lib/model';
-import { questionLines, TYPE_LABEL, withAnswer } from '../lib/papers';
-import { Button, EditableText, Field, Select, Textarea, cx } from './kit';
-import { Markdown } from './Markdown';
+import { alone, blocksOf, questionLines, TYPE_LABEL, withAnswer } from '../lib/papers';
+import { Button, EditableText, Field, Select, cx } from './kit';
+import { Inline, Markdown } from './Markdown';
+import { LineText, QuestionText } from './QuestionText';
 
 const letter = (i: number) => String.fromCharCode(65 + i);
 
@@ -13,6 +14,9 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
   const set = (changes: Partial<Question>) => onChange({ ...q, ...changes });
   const pointsTotal = q.markingPoints.reduce((s, p) => s + p.marks, 0);
   const hasOptions = q.type === 'mcq' || q.type === 'true_false';
+  // Closed, the first line opens the question and the rest stands below it.
+  const [first = '', ...rest] = open ? [] : blocksOf(q.prompt);
+  const below = first && alone(first) ? [first, ...rest] : rest;
   return (
     <div className="rounded-lg border border-line bg-panel">
       <div className="flex flex-wrap items-start gap-2 p-3 sm:flex-nowrap">
@@ -20,19 +24,19 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
         {number !== undefined && <span className="mt-1 w-7 shrink-0 text-sm font-bold text-accent">{number}.</span>}
         <div className="min-w-0 flex-1">
           {open ? (
-            <Textarea aria-label="Question" rows={3} disabled={locked} value={q.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+            <QuestionText label="Question" showLabel={false} disabled={locked} value={q.prompt} onChange={(prompt) => set({ prompt })} />
           ) : (
             <button className="w-full text-left text-sm" onClick={() => setOpen(true)}>
-              {q.prompt.includes('\n') ? <span className="line-clamp-1">{q.prompt.split('\n')[0]}</span> : q.prompt || <span className="text-muted">Empty question, click to write it</span>}
+              {!first ? <span className="text-muted">Empty question, click to write it</span> : alone(first) ? <span className="text-muted">Open the question</span> : <Inline text={first} />}
             </button>
           )}
-          {!open && q.prompt.includes('\n') && <Markdown source={questionLines(q.prompt.split('\n').slice(1).join('\n'), '', '').join('\n')} className="text-sm" />}
+          {!open && below.length > 0 && <Markdown source={questionLines(below.join('\n\n'), '', '').join('\n')} className="text-sm" />}
           {!locked && hasOptions && q.answerIndex === null && q.prompt.trim() && <p className="mt-1 text-xs text-warn">No correct option is chosen: open the question and choose it.</p>}
           {!open && hasOptions && (
             <ol className="mt-1 grid gap-x-4 text-xs text-muted sm:grid-cols-2">
               {q.options.map((o, i) => (
                 <li key={i} className={cx(q.answerIndex === i && 'font-semibold text-good')}>
-                  {letter(i)}. {o}
+                  {letter(i)}. <Inline text={o} />
                 </li>
               ))}
             </ol>
@@ -89,7 +93,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
                   <div key={i} className="flex items-center gap-2">
                     <input type="radio" aria-label={`Option ${letter(i)} is correct`} checked={q.answerIndex === i} onChange={() => onChange(withAnswer({ ...q, answerIndex: i }))} className="h-4 w-4" />
                     <span className="w-5 text-sm font-semibold">{letter(i)}.</span>
-                    <EditableText value={o} ariaLabel={`Option ${letter(i)}`} onCommit={(v) => onChange(withAnswer({ ...q, options: q.options.map((x, j) => (j === i ? v : x)) }))} />
+                    <LineText value={o} label={`Option ${letter(i)}`} onCommit={(v) => onChange(withAnswer({ ...q, options: q.options.map((x, j) => (j === i ? v : x)) }))} />
                     {q.type === 'mcq' && (
                       <Button
                         size="sm"
@@ -110,9 +114,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
             </div>
           )}
           {!hasOptions && (
-            <Field label="Expected answer (short)">
-              <Textarea rows={2} value={q.answer} onChange={(e) => set({ answer: e.target.value })} />
-            </Field>
+            <QuestionText label="Expected answer (short)" disabled={locked} value={q.answer} onChange={(answer) => set({ answer })} />
           )}
           <div>
             <div className="mb-1 flex items-center justify-between text-xs font-medium text-muted">
@@ -124,9 +126,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
             <div className="space-y-1.5">
               {q.markingPoints.map((p, i) => (
                 <div key={i} className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <EditableText value={p.point} ariaLabel={`Marking point ${i + 1}`} onCommit={(v) => set({ markingPoints: q.markingPoints.map((x, j) => (j === i ? { ...x, point: v } : x)) })} />
-                  </div>
+                  <LineText value={p.point} label={`Marking point ${i + 1}`} onCommit={(v) => set({ markingPoints: q.markingPoints.map((x, j) => (j === i ? { ...x, point: v } : x)) })} />
                   <div className="w-16">
                     <EditableText type="number" ariaLabel="Marks for point" value={String(p.marks)} onCommit={(v) => set({ markingPoints: q.markingPoints.map((x, j) => (j === i ? { ...x, marks: Math.max(0, Number(v) || 0) } : x)) })} />
                   </div>
@@ -138,15 +138,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
               Add marking point
             </Button>
           </div>
-          <Field label="Worked solution / model answer (Markdown)">
-            <Textarea rows={5} value={q.solution} onChange={(e) => set({ solution: e.target.value })} />
-          </Field>
-          {q.solution && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-xs text-muted">Preview solution</summary>
-              <Markdown source={q.solution} className="mt-2" />
-            </details>
-          )}
+          <QuestionText label="Worked solution / model answer" disabled={locked} value={q.solution} onChange={(solution) => set({ solution })} />
         </fieldset>
       )}
     </div>

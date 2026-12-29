@@ -24,7 +24,7 @@ const WEB_ROOT = path.join(__dirname, 'web');
 
 // Only these permissions are ever granted: microphone (voice notes) and
 // sanitized clipboard writes. Everything else is denied.
-const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write']);
+const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write', 'notifications']);
 
 // Must run before the app is ready.
 protocol.registerSchemesAsPrivileged([

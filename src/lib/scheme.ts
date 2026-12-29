@@ -155,7 +155,7 @@ export function lessonMarkdown(l: SchemeLesson, unitName: string, className: str
   const list = (items: string[]) => items.map((x) => `- ${x.replace(/\n+/g, ' ')}`).join('\n');
   return [
     `# Lesson ${l.number}: ${lessonTitle(l)}`,
-    table(['Course unit', 'Class', 'Week', 'Date and time', 'Length'], [[cell(unitName), cell(className), l.week, when(l) || '…………', `${Math.round(l.minutes)} minutes`]]),
+    table(['Course unit', 'Class', 'Week', 'Date and time', 'Length'], [[cell(unitName), cell(className), l.week, when(l) || '…………', `${planMinutes(l)} minutes`]]),
     l.subtopics.length ? `## Content\n\n${list(l.subtopics)}` : '',
     objectivesOf(l).length ? `## Objectives\n\nBy the end of the lesson, learners should be able to:\n\n${list(objectivesOf(l))}` : '',
     plan?.methods.length ? `## Methods\n\n${list(plan.methods)}` : '',
@@ -167,4 +167,13 @@ export function lessonMarkdown(l: SchemeLesson, unitName: string, className: str
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/** Whether a lesson of the timetable has a plan; each unit is worked out once. */
+export function planLookup(ws: Ws): (s: Session) => boolean {
+  const planned = new Map<string, Set<string>>();
+  return ({ unit, lesson, date }) => {
+    if (!planned.has(unit.id)) planned.set(unit.id, new Set(schemeOf(ws, unit).lessons.filter((l) => l.session && isPlanned(l)).map((l) => `${l.session!.lesson.id}/${l.session!.date}`)));
+    return planned.get(unit.id)!.has(`${lesson.id}/${date}`);
+  };
 }

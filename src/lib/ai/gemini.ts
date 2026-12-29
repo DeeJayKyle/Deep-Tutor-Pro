@@ -1,3 +1,4 @@
+import { repairTex } from '../mathText';
 import { countRequest } from './usage';
 import { ApiError, send, type Reply } from '../net';
 import { cloudFunction } from '../cloud';
@@ -363,7 +364,10 @@ export function parseJson(text: string): Record<string, unknown> {
   const from = text.indexOf('{');
   const to = text.lastIndexOf('}');
   try {
-    const value: unknown = JSON.parse(text.slice(from, to + 1));
+    // TeX in an answer needs its backslashes doubled. One that was not is either no
+    // JSON at all (\sqrt) or has silently become another character (\frac).
+    const json = text.slice(from, to + 1).replace(/\\(?:\\|(u(?![\da-fA-F]{4})|[^"/bfnrtu\\]))/g, (m, bad?: string) => (bad ? `\\\\${bad}` : m));
+    const value: unknown = JSON.parse(json, (_, v: unknown) => (typeof v === 'string' ? repairTex(v) : v));
     if (from >= 0 && typeof value === 'object' && value) return value as Record<string, unknown>;
   } catch {
     /* reported below */

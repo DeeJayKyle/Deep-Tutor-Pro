@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { plainText } from '../lib/markdown';
 import { scoresFor, parseScore } from '../lib/grading';
 import { ENOUGH, itemStats, onScale, scriptTotal, unmarked } from '../lib/itemAnalysis';
 import { applyCells, type CellChange } from '../lib/marksheet';
@@ -122,7 +123,7 @@ function Sheet({ paper, unitId, classId, componentId, students }: { paper: Paper
             <tr className="text-xs text-muted">
               <th className="sticky left-0 bg-panel p-1.5 text-left">Student</th>
               {questions.map(({ question: q, number }) => (
-                <th key={q.id} className="p-1.5 font-normal" title={q.prompt}>
+                <th key={q.id} className="p-1.5 font-normal" title={plainText(q.prompt)}>
                   <strong>{number}</strong>
                   <br />/{q.marks}
                 </th>

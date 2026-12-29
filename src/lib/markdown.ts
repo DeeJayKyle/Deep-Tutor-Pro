@@ -2,7 +2,7 @@
 // and every exporter (Word, PowerPoint, PDF), so formatting stays consistent.
 
 import { INLINE_MATH, mathText, texOf } from './mathText';
-import { readPicture } from './pictures';
+import { PICTURE_LINE, readPicture } from './pictures';
 
 export type Block =
   | { type: 'heading'; level: number; text: string }
@@ -215,7 +215,7 @@ function styledRuns(src: string): Run[] {
 }
 
 export const plainText = (text: string): string =>
-  inlineRuns(text)
+  inlineRuns(text.includes('](pic:') ? text.replace(new RegExp(PICTURE_LINE, 'gm'), (_, caption: string) => caption && `[${caption}]`) : text)
     .map((r) => r.text)
     .join('');
 

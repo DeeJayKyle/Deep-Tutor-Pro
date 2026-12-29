@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, FileText, Lock, LockOpen, Pencil, PenLine, Presentation, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, FileText, Lock, MonitorPlay, LockOpen, Pencil, PenLine, Presentation, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
 import type { Note, NoteVersion, Unit } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
 import { exportDocument, type DocFormat } from '../lib/exporters';
@@ -288,6 +288,11 @@ function NoteEditor({ id }: { id: string }) {
             </button>
           ))}
         </div>
+        )}
+        {draft.trim() && (
+          <LinkButton size="sm" to="/teach" query={{ note: note.id }} icon={<MonitorPlay className="h-3.5 w-3.5" />}>
+            Teach
+          </LinkButton>
         )}
         <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export-docx'} onClick={() => void doExport('docx')}>
           Word

@@ -25,7 +25,7 @@ function fold(line: string): string {
 }
 const stamp = (date: string, time: string) => `${date.replace(/-/g, '')}T${time.replace(':', '').padStart(4, '0')}00`;
 
-export function toIcs(sessions: Session[], at = new Date()): string {
+export function toIcs(sessions: Session[], at = new Date(), before = 0): string {
   const made = `${at.toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Deep Tutor Pro//Timetable//EN', 'CALSCALE:GREGORIAN'];
   for (const s of sessions)
@@ -38,6 +38,8 @@ export function toIcs(sessions: Session[], at = new Date()): string {
       `SUMMARY:${text(unitLabel(s.unit))}`,
       ...(s.lesson.room ? [`LOCATION:${text(s.lesson.room)}`] : []),
       ...(s.topics.length ? [`DESCRIPTION:${text(s.topics.map((t) => t.title).join('\n'))}`] : []),
+      // Minutes before, as the calendar's own reminder.
+      ...(before && !s.record ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(unitLabel(s.unit))}`, `TRIGGER:-PT${before}M`, 'END:VALARM'] : []),
       'END:VEVENT',
     );
   return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n');

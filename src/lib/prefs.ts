@@ -25,12 +25,16 @@ export interface DevicePrefs {
   freshNotes: 'web' | 'library' | 'off';
   /** Days after which a backup is asked for; 0 = never. */
   backupDays: 0 | 7 | 30;
+  /** Size of the text in teach mode, from small to large. */
+  teachSize: number;
+  /** Minutes before a lesson to be reminded of it; 0 = never (state/reminders.ts). */
+  remindBefore: number;
 }
 
 /** Notes and questions are written without being asked. */
 export const writesAlone = (mode: DevicePrefs['autoAi']): boolean => mode === 'all' || mode === 'full';
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'outlines', autoAsked: false, autoTerms: [], ownDaily: 100, keepFiles: false, guideClosed: false, matchLibrary: 'auto', freshNotes: 'web', backupDays: 7 };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'outlines', autoAsked: false, autoTerms: [], ownDaily: 100, keepFiles: false, guideClosed: false, matchLibrary: 'auto', freshNotes: 'web', backupDays: 7, teachSize: 2, remindBefore: 0 };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -66,6 +70,8 @@ function load(): DevicePrefs {
       matchLibrary: raw.matchLibrary === 'ask' ? 'ask' : 'auto',
       freshNotes: raw.freshNotes === 'off' || raw.freshNotes === 'library' ? raw.freshNotes : 'web',
       backupDays: raw.backupDays === 0 || raw.backupDays === 30 ? raw.backupDays : 7,
+      teachSize: typeof raw.teachSize === 'number' && raw.teachSize >= 0 && raw.teachSize < 6 ? Math.round(raw.teachSize) : 2,
+      remindBefore: [10, 15, 30, 60].includes(raw.remindBefore as number) ? raw.remindBefore! : 0,
     };
   } catch {
     return DEFAULTS;
@@ -81,11 +87,11 @@ export function setPrefs(changes: Partial<DevicePrefs>): void {
   write(KEY, JSON.stringify(prefs));
   listeners.forEach((l) => l());
 }
-const subscribe = (l: () => void) => {
+export const onPrefs = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
-export const usePrefs = () => useSyncExternalStore(subscribe, getPrefs, getPrefs);
+export const usePrefs = () => useSyncExternalStore(onPrefs, getPrefs, getPrefs);
 
 let id = '';
 /** A random name for this device, used only to tell simultaneous edits apart. */

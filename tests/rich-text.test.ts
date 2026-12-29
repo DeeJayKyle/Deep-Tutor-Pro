@@ -118,4 +118,19 @@ describe('notes as formatted text', () => {
     e.commands.insertContentAt(e.state.doc.content.size, '<h2 style="color:red">Title</h2><p>a <u>b</u> <b>c</b><script>x()</script></p><ul><li><p>one</p><p>two</p></li></ul><p><a href="javascript:x()">bad</a> <a href="https://e.org">good</a></p>');
     expect(saved()).toBe('Start\n\n## Title\n\na b **c**\n\n- one two\n\nbad [good](https://e.org)\n');
   });
+
+  it('keeps pictures and equations, untouched and written anew', () => {
+    const md = 'Dose $\\frac{a}{b}$ and $5 or $10\n\n![The heart](pic:p1?w=35)\n\n$$\nx^2 + 1\n$$\n\n- item $\\ce{H2O}$\n';
+    const { editor: e, saved } = open(md);
+    expect(saved()).toBe(md);
+    expect(openRichText('').save(e.getJSON() as RichNode)).toBe(md);
+    e.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'picture') e.commands.setNodeSelection(pos);
+    });
+    e.commands.updateAttributes('picture', { caption: 'New', width: 100 });
+    expect(saved()).toContain('![New](pic:p1?w=100)');
+    e.commands.insertContentAt(1, { type: 'equation', attrs: { tex: 'y_1' } });
+    expect(saved()).toMatch(/^\$y_1\$/);
+    expect(parseMarkdown(saved()).map((b) => b.type)).toEqual(['para', 'picture', 'math', 'list']);
+  });
 });

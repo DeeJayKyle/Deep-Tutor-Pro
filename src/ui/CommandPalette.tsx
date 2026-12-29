@@ -1,3 +1,4 @@
+import { plainText } from '../lib/markdown';
 import { unitTerm } from '../lib/scope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Library, ListChecks, Zap, FileText, GraduationCap, Search, User, Users, CornerDownLeft } from 'lucide-react';
@@ -146,7 +147,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     for (const c of ws.classes) add({ id: c.id, label: c.name, sub: `Class · Year ${c.year}`, to: `/students/class/${c.id}`, kind: 'Class' });
     for (const s of ws.students) add({ id: s.id, label: fullName(s), sub: `Student · ${s.regNo || 'no reg. no.'}`, to: `/students/${s.id}`, kind: 'Student' });
     for (const r of ws.references) add({ id: r.id, label: r.name, sub: 'Library document', to: `/library/${r.id}`, kind: 'Document' });
-    for (const b of ws.bank) if (b.prompt.trim()) add({ id: b.id, label: b.prompt.replace(/\s+/g, ' ').slice(0, 160), sub: `Question · ${TYPE_LABEL[b.type]} · ${unitName.get(b.unitId) ?? 'no unit'}`, to: `/bank?unit=${b.unitId}&question=${b.id}`, kind: 'Question' }, b.topic);
+    for (const b of ws.bank) if (b.prompt.trim()) add({ id: b.id, label: plainText(b.prompt).replace(/\s+/g, ' ').slice(0, 160), sub: `Question · ${TYPE_LABEL[b.type]} · ${unitName.get(b.unitId) ?? 'no unit'}`, to: `/bank?unit=${b.unitId}&question=${b.id}`, kind: 'Question' }, b.topic);
     return out;
   }, [ws]);
 

@@ -24,7 +24,7 @@ export const KIND_LABEL: Record<Paper['kind'], string> = {
 };
 
 const letter = (i: number) => String.fromCharCode(65 + i);
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** Marks a candidate can score in a section (best N when they choose). */
 export function sectionMarks(s: PaperSection): number {
@@ -58,6 +58,8 @@ export interface PrintOptions {
   sheet?: boolean;
   /** Lines for those who set and checked it to sign on. */
   signatures?: boolean;
+  /** For a form that says the rest itself (lib/wordForm.ts). */
+  questionsOnly?: boolean;
 }
 
 const isTable = (line: string) => line.trim().startsWith('|');
@@ -90,7 +92,7 @@ export function blocksOf(text: string): string[] {
   return out;
 }
 /** What cannot have words beside it: a table, a picture or an equation of its own. */
-const alone = (block: string) => isTable(block) || /^\s*(!\[|\$\$|```)/.test(block);
+export const alone = (block: string) => isTable(block) || /^\s*(!\[|\$\$|```)/.test(block);
 /** A question with its number before it and its marks behind it. */
 export function questionLines(prompt: string, before: string, after: string): string[] {
   const blocks = blocksOf(prompt);
@@ -155,8 +157,9 @@ export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'sc
     `| Total marks | ${fmt(paperMarks(p))} |`,
     '',
   );
-  if (mode === 'paper' && print.candidate) out.push(...CANDIDATE);
-  if (mode === 'paper' && p.instructions) {
+  if (print.questionsOnly) out.length = 0;
+  if (mode === 'paper' && print.candidate && !print.questionsOnly) out.push(...CANDIDATE);
+  if (mode === 'paper' && p.instructions && !print.questionsOnly) {
     out.push('## Instructions to candidates', '');
     for (const line of p.instructions.split(/\n+|(?<=\.)\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean)) out.push(`- ${line}`);
     out.push('');
@@ -183,7 +186,7 @@ export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'sc
       }
     }
   }
-  if (mode === 'paper') out.push('---', '', '*END OF PAPER*');
+  if (mode === 'paper' && !print.questionsOnly) out.push('---', '', '*END OF PAPER*');
   if (mode === 'paper' && print.sheet) out.push('', ...answerSheet(p));
   return out.join('\n');
 }

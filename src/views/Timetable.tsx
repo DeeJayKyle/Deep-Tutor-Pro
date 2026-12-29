@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CalendarOff, Bell, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Lesson } from '../lib/model';
 import { addDays, between, clashes, datesOf, dayName, daysBetween, lessonProblem, minutes, mondayOf, readiness, sessionsOf, spansOf, today, unprepared, weekday, weekdayName, type Session } from '../lib/timetable';
 import { now, uid, unitLabel } from '../lib/workspace';
@@ -13,7 +13,10 @@ import { RegisterDialog } from '../ui/Attendance';
 import { patch, remove, setSettings, upsert, useWorkspace } from '../state/store';
 import { UnitOptions } from '../ui/ScopeFilter';
 import { LessonPlanLink } from '../ui/LessonPlanLink';
+import { RecordButton } from '../ui/Record';
 import { TopicState } from '../ui/TopicState';
+import { RemindersDialog } from '../ui/Reminders';
+import { usePrefs } from '../lib/prefs';
 import { useBinned } from '../ui/binned';
 import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
 
@@ -24,6 +27,8 @@ export default function TimetableView() {
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<Lesson | null>(null);
   const [holidays, setHolidays] = useState(false);
+  const [reminding, setReminding] = useState(false);
+  const { remindBefore } = usePrefs();
   const [register, setRegister] = useState<Session | null>(null);
   const asked = route.query.get('week') ?? '';
   const start = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(Date.parse(asked)) ? asked : today());
@@ -41,7 +46,7 @@ export default function TimetableView() {
   };
   const toCalendar = () =>
     run('ics', async () => {
-      const res = await saveBlob(new Blob([toIcs(sessions)], { type: 'text/calendar' }), 'Timetable.ics');
+      const res = await saveBlob(new Blob([toIcs(sessions, new Date(), remindBefore || 30)], { type: 'text/calendar' }), 'Timetable.ics');
       if (res.saved) toast(`Saved ${res.name}. Open it with your calendar app.`);
     });
   const write = async () => {
@@ -63,6 +68,9 @@ export default function TimetableView() {
             <>
               <Button icon={<CalendarOff className="h-4 w-4" />} onClick={() => setHolidays(true)}>
                 Holidays
+              </Button>
+              <Button icon={<Bell className="h-4 w-4" />} onClick={() => setReminding(true)}>
+                Reminders
               </Button>
               <Button icon={<Download className="h-4 w-4" />} busy={busy === 'ics'} onClick={() => void toCalendar()}>
                 Calendar file
@@ -141,6 +149,7 @@ export default function TimetableView() {
           </div>
         </>
       )}
+      {reminding && <RemindersDialog onClose={() => setReminding(false)} />}
       {holidays && <Holidays onClose={() => setHolidays(false)} />}
       {register && <RegisterDialog session={register} onClose={() => setRegister(null)} />}
       {editing && <LessonDialog lesson={editing} isNew={!ws.lessons.some((l) => l.id === editing.id)} onClose={() => setEditing(null)} />}
@@ -176,7 +185,9 @@ function Row({ s, clash, onEdit, onRegister }: { s: Session; clash: boolean; onE
           <AlertTriangle className="h-3.5 w-3.5" /> At the same time as another lesson
         </p>
       )}
-      {s.topics.length ? (
+      {s.record?.state === 'not' ? (
+        <p className="mt-3 text-sm text-muted">Not taught: its topics moved to the next lesson.{s.record.remark && ` ${s.record.remark}`}</p>
+      ) : s.topics.length ? (
         <ul className="mt-3 space-y-1.5">
           {s.topics.map((t) => (
             <TopicState key={t.id} unitId={unit.id} title={t.title} {...readiness(ws, unit.id, t.id)} />
@@ -187,6 +198,7 @@ function Row({ s, clash, onEdit, onRegister }: { s: Session; clash: boolean; onE
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <LessonPlanLink session={s} />
+        <RecordButton session={s} />
         <Button size="sm" icon={<ClipboardCheck className="h-3.5 w-3.5" />} onClick={onRegister}>
           {ws.attendance.some((a) => a.lessonId === l.id && a.date === date) ? 'Register taken' : 'Register'}
         </Button>

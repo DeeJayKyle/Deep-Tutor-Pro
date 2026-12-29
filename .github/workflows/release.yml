@@ -383,6 +383,11 @@ jobs:
           lines = ''.join(f'    <uses-permission android:name="{p}" />\n' for p in wanted if p not in xml)
           if lines:
               xml = xml.replace('</manifest>', lines + '</manifest>', 1)
+          # Reminders of lessons may come some minutes late; the permission for
+          # exact alarms, which the plugin brings along, is not wanted.
+          if 'xmlns:tools' not in xml:
+              xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+          xml = xml.replace('</manifest>', '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />\n</manifest>', 1)
           # Students and marks stay on the device: no copy to the owner's Google
           # account, and none to a new phone (the tutor's own backup file does that).
           xml, n = re.subn(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', xml, count=1)

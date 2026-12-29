@@ -85,7 +85,7 @@ describe('the page for students', () => {
     const html = handoutHtml(unit, { institution: 'A & B', tutor: '' }, notes, questions, true);
     const page = new DOMParser().parseFromString(html, 'text/html');
     expect(page.querySelectorAll('script, img, iframe, link, [onclick]')).toHaveLength(0);
-    expect(page.querySelector('meta[http-equiv]')!.getAttribute('content')).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    expect(page.querySelector('meta[http-equiv]')!.getAttribute('content')).toBe("default-src 'none'; img-src data:; style-src 'unsafe-inline'");
     expect([...page.querySelectorAll('article a')].map((a) => a.textContent)).toEqual(['good']);
     expect(page.querySelector('article h2')!.textContent).toBe('Suspensions <b>');
     expect(page.body.textContent).toContain('<script>alert(1)</script>');

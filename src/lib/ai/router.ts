@@ -4,6 +4,7 @@ import { searchLibrary } from '../db';
 import type { Guidance, Reference } from '../model';
 import type { PlainPaper } from '../papers';
 import { AnswerSchema, BooksSchema, LessonPlansSchema, MoreBooksSchema, CurriculumSchema, ExamFormatSchema, ExamPaperSchema, LectureNotesSchema, MarkdownSchema, parseAi, QuestionSetSchema, UnitOutlineSchema } from '../schemas';
+import { keepPictures } from '../pictures';
 import { askGemini, FAST_MODELS, parseJson, STRONG_MODELS, type Ask } from './gemini';
 import { AI_BY_CLOUD, aiKey } from './key';
 import { normaliseFormat, normaliseLessons, normaliseOutline, normalisePaper, normaliseQuestions, normaliseUnit } from './normalise';
@@ -189,7 +190,7 @@ export const ai = {
     const reply = unfence(text);
     if (/^\W*UNCHANGED\b/i.test(reply)) return null;
     const [, summary = '', rest = reply] = /^\W*CHANGES:[ *]*([^\n]*)\n+([\s\S]*)$/i.exec(reply) ?? [];
-    return { ...parseAi(LectureNotesSchema, { markdown: unfence(rest) }, 'the updated notes'), summary: summary.trim().slice(0, 300), model };
+    return { ...parseAi(LectureNotesSchema, { markdown: keepPictures(body.markdown, unfence(rest)) }, 'the updated notes'), summary: summary.trim().slice(0, 300), model };
   },
 
   /** What is new on a topic, with the pages it was found on; null when nothing is, or nothing could be searched. */
@@ -223,7 +224,7 @@ export const ai = {
 
   revise: async (instruction: string, content: string, context: string, signal?: AbortSignal) => {
     const { text, model } = await ask({ models: FAST_MODELS, system: guided(prompts.AUTHOR_SYSTEM, 'notes'), text: prompts.revisePrompt(instruction, content, context), signal });
-    return { ...parseAi(MarkdownSchema, { markdown: unfence(text) }, 'the revised text'), model };
+    return { ...parseAi(MarkdownSchema, { markdown: keepPictures(content, unfence(text)) }, 'the revised text'), model };
   },
 
   /** The text of a photographed or scanned page, handwriting included. `image`: a data URL. */

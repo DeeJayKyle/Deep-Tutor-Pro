@@ -3,6 +3,7 @@ import { unitLabel } from '../lib/workspace';
 import { addDays, between, dayName, readiness, sessionsOf, today } from '../lib/timetable';
 import { useWorkspace } from '../state/store';
 import { LessonPlanLink } from './LessonPlanLink';
+import { RecordButton } from './Record';
 import { TopicState } from './TopicState';
 import { A } from './kit';
 
@@ -35,8 +36,9 @@ export function NextLessons() {
                 <TopicState key={t.id} unitId={s.unit.id} title={t.title} {...readiness(ws, s.unit.id, t.id)} />
               ))}
             </ul>
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <LessonPlanLink session={s} />
+              <RecordButton session={s} />
             </div>
           </li>
         ))}

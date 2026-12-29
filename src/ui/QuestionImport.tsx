@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { plainText } from '../lib/markdown';
 import { ACCEPT, extOf, extractFile } from '../lib/extract';
 import { buildXlsx, readXlsxRows, saveBlob } from '../lib/exporters';
 import { parseClipboard } from '../lib/marksheet';
@@ -116,11 +117,11 @@ export function QuestionImport({ unit, topicId, onClose }: { unit: Unit; topicId
           <ul className="space-y-2">
             {found.map(({ q, take }, i) => (
               <li key={q.id} className="rounded-lg border border-line p-2">
-                <Checkbox checked={take} onChange={(v) => setFound(found.map((f, k) => (k === i ? { ...f, take: v } : f)))} label={<span className="whitespace-pre-line text-sm">{q.prompt}</span>} />
+                <Checkbox checked={take} onChange={(v) => setFound(found.map((f, k) => (k === i ? { ...f, take: v } : f)))} label={<span className="whitespace-pre-line text-sm">{plainText(q.prompt)}</span>} />
                 <div className="ml-6 text-xs text-muted">
                   {q.options.map((o, k) => (
                     <div key={k} className={k === q.answerIndex ? 'font-semibold text-good' : ''}>
-                      {letter(k)}. {o}
+                      {letter(k)}. {plainText(o)}
                     </div>
                   ))}
                   {!q.options.length && q.answer && <div className="whitespace-pre-line">Answer: {q.answer}</div>}

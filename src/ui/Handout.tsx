@@ -28,7 +28,7 @@ export function Handout() {
   if (!unit) return null;
   const save = () =>
     run('handout', async () => {
-      const html = handoutHtml(unit, { institution: ws.settings.institution, tutor: ws.settings.tutorName }, notes, questions, answers);
+      const html = handoutHtml(unit, { institution: ws.settings.institution, tutor: ws.settings.tutorName }, notes, questions, answers, { math: (await import('../lib/math')).mathMl, pictures: ws.pictures });
       const res = await saveBlob(new Blob([html], { type: 'text/html' }), fileName(`${unitLabel(unit)} for students`, 'html'));
       if (res.saved) toast(`Saved ${res.name}. Send it to your class, for example by WhatsApp or e-mail.`);
     });

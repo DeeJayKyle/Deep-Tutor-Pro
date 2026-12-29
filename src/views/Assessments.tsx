@@ -1,3 +1,4 @@
+import { plainText } from '../lib/markdown';
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { MoreButton } from '../ui/MoreButton';
 import { Fragment, useEffect, useMemo, useState } from 'react';
@@ -25,6 +26,9 @@ import { questionMenu } from '../ui/questionMenu';
 import { ApprovalBadge } from '../ui/previews';
 import { verifyPaper } from '../lib/schemas';
 import { makeVariants } from '../lib/variants';
+import { unitTerm } from '../lib/scope';
+import { FormButtons } from '../ui/WordForms';
+import { examContent } from '../lib/wordForm';
 import { QuestionEditor } from '../ui/QuestionEditor';
 import { useBinned } from '../ui/binned';
 import { Blueprint } from '../ui/Blueprint';
@@ -791,7 +795,7 @@ function PaperEditor({ id }: { id: string }) {
                   <QuestionEditor
                     q={q}
                     locked={locked}
-                    handle={!locked && <DragHandle onPointerDown={(e) => startDrag(e, { kind: 'question', label: q.prompt || 'Question', onDrop: (to) => dropQuestion(q, to, false) })} />}
+                    handle={!locked && <DragHandle onPointerDown={(e) => startDrag(e, { kind: 'question', label: plainText(q.prompt) || 'Question', onDrop: (to) => dropQuestion(q, to, false) })} />}
                     number={numbering.get(q.id)}
                     onChange={(nq) => setQuestion(s.id, nq)}
                     actions={
@@ -854,6 +858,7 @@ function PaperEditor({ id }: { id: string }) {
                 <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'paper-pdf'} onClick={() => void doExport('paper', 'pdf')}>
                   PDF
                 </Button>
+                <FormButtons kind="exam" title={paper.title} content={() => examContent(ws, paper, unit, ws.classes.find((c) => c.programmeId === unit?.programmeId && c.year === unit?.year && c.semester === unit?.semester)?.name ?? (unit ? unitTerm(unit) : ''), print)} />
               </div>
               <div className="pt-2 text-xs font-medium text-muted">Marking scheme with model answers</div>
               <div className="flex gap-2">
@@ -959,9 +964,9 @@ function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onD
       <ul className="max-h-72 space-y-1.5 overflow-y-auto">
         {items.slice(0, 50).map((b) => (
           <li key={b.id} className="flex gap-1.5 rounded-lg border border-line p-2 text-xs">
-            <DragHandle label="Drag into a section" onPointerDown={(e) => startDrag(e, { kind: 'question', label: b.prompt, onDrop: (to) => onDrop(b, to) })} />
+            <DragHandle label="Drag into a section" onPointerDown={(e) => startDrag(e, { kind: 'question', label: plainText(b.prompt), onDrop: (to) => onDrop(b, to) })} />
             <span className="min-w-0">
-              <span className="line-clamp-2">{b.prompt}</span>
+              <span className="line-clamp-2">{plainText(b.prompt)}</span>
               <span className="text-muted">
                 {TYPE_LABEL[b.type]} · {b.marks} mk{b.status === 'draft' && <span className="text-warn"> · not approved</span>}
               </span>
@@ -1008,7 +1013,7 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
         <ul className="space-y-2">
           {items.map((b) => (
             <li key={b.id} className="rounded-lg border border-line p-2">
-              <Checkbox checked={chosen.includes(b.id)} onChange={(v) => setChosen(v ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} label={<span className="text-sm">{b.prompt}</span>} />
+              <Checkbox checked={chosen.includes(b.id)} onChange={(v) => setChosen(v ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} label={<span className="text-sm">{plainText(b.prompt)}</span>} />
               <div className="ml-6 text-[11px] text-muted">
                 {TYPE_LABEL[b.type]} · {b.marks} marks · {b.topic}
                 {b.status === 'draft' && <span className="text-warn"> · {b.source === 'ai' ? 'prepared by the app, ' : ''}not approved</span>}

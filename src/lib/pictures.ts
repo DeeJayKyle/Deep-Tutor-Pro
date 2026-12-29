@@ -10,6 +10,13 @@ export const PICTURE_MAX = 1_400_000;
 export const isPictureData = (v: unknown): v is string => typeof v === 'string' && v.length <= PICTURE_MAX && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(v);
 
 export const PICTURE_LINE = /^!\[([^\]]*)\]\(pic:([\w-]+)(?:\?w=(\d{1,3}))?\)$/;
+/** A rewritten text with the pictures that were lost on the way put back at its end. */
+export function keepPictures(before: string, after: string): string {
+  const lines = (s: string) => s.split('\n').filter((l) => readPicture(l));
+  const there = new Set(lines(after).map((l) => readPicture(l)!.id));
+  const lost = lines(before).filter((l) => !there.has(readPicture(l)!.id));
+  return lost.length ? `${after.trimEnd()}\n\n${lost.join('\n\n')}\n` : after;
+}
 export const WIDTHS = [35, 60, 100];
 const width = (n: number) => Math.min(100, Math.max(10, Math.round(n) || 60));
 export function readPicture(line: string): { id: string; caption: string; width: number } | null {

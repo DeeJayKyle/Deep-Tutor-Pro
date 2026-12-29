@@ -3,6 +3,7 @@ import type {
   Collection,
   GradingScheme,
   Lesson, LessonPlan,
+  Picture, TaughtLesson, WordForm,
   MarkChange,
   NoteVersion,
   ResultSheet,
@@ -28,7 +29,8 @@ import type {
   Workspace,
 } from './model';
 import { COLLECTIONS, SCHEMA_VERSION } from './model';
-import { lessonProblem } from './timetable';
+import { isPictureData } from './pictures';
+import { isDate, lessonProblem, minutes } from './timetable';
 import { fromScaled, toScaled } from './grading';
 
 export const uid = (prefix = ''): string =>
@@ -150,6 +152,9 @@ export function emptyWorkspace(): Workspace {
     chats: [],
     lessons: [],
     plans: [],
+    taught: [],
+    pictures: [],
+    forms: [],
     results: [],
     attendance: [],
     trash: [],
@@ -594,6 +599,18 @@ function normalizeFields(input: unknown): Workspace {
         }),
       )
       .filter((p) => p.unitId && p.topicId),
+    taught: arr(r.taught)
+      .map((x): TaughtLesson => {
+        const state = oneOf(x.state, ['taught', 'partly', 'not'] as const, 'taught');
+        return { id: id(x.id, 'tl-'), unitId: str(x.unitId), lessonId: str(x.lessonId), date: str(x.date), start: str(x.start), end: str(x.end), state, covered: state === 'taught' ? 100 : state === 'not' ? 0 : Math.min(95, Math.max(5, Math.round(num(x.covered, 50)))), topic: str(x.topic), remark: str(x.remark), createdAt: str(x.createdAt, t), updatedAt: str(x.updatedAt, t) };
+      })
+      .filter((x) => x.unitId && isDate(x.date) && minutes(x.end) > minutes(x.start)),
+    pictures: arr(r.pictures)
+      .map((p): Picture => ({ id: id(p.id, 'pi-'), name: str(p.name), data: isPictureData(p.data) ? p.data : '', width: Math.round(num(p.width, 0)), height: Math.round(num(p.height, 0)), createdAt: str(p.createdAt, t), updatedAt: str(p.updatedAt) || undefined }))
+      .filter((p) => p.data && p.width > 0 && p.height > 0 && /^[\w-]+$/.test(p.id)),
+    forms: arr(r.forms)
+      .map((f): WordForm => ({ id: id(f.id, 'wf-'), name: str(f.name, 'Form'), kind: oneOf(f.kind, ['exam', 'plan'] as const, 'exam'), data: str(f.data), createdAt: str(f.createdAt, t), updatedAt: str(f.updatedAt) || undefined }))
+      .filter((f) => /^[A-Za-z0-9+/]+=*$/.test(f.data)),
     results: arr(r.results).flatMap((x): ResultSheet[] => {
       const grading = normScheme(x.grading);
       if (!grading || !str(x.unitId)) return [];

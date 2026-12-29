@@ -62,12 +62,25 @@ export interface PrintOptions {
 
 const isTable = (line: string) => line.trim().startsWith('|');
 /** Text of several lines, with its tables, lists and parts (a), (b) each on lines of their own. */
-function blocksOf(text: string): string[] {
+export function blocksOf(text: string): string[] {
   const out: string[] = [];
   let table = false;
+  let fence = ''; // what ends the code or equation that is open
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trimEnd();
+    if (fence) {
+      out[out.length - 1] += `\n${line}`;
+      if (line.trim().endsWith(fence)) fence = '';
+      continue;
+    }
     if (!line.trim()) continue;
+    const opens = /^\s*(```|\$\$)(.*)$/.exec(line);
+    if (opens && !(opens[1] === '$$' && opens[2].trim().endsWith('$$'))) {
+      fence = opens[1];
+      out.push(line);
+      table = false;
+      continue;
+    }
     const row: boolean = isTable(line) || (table && line.includes('|'));
     const item = /^\s*([-*+]|\d+[.)])\s/.test(line) && /^\s*([-*+]|\d+[.)])\s/.test(out[out.length - 1]?.split('\n').pop() ?? '');
     if ((row && table) || item) out[out.length - 1] += `\n${line}`;
@@ -76,25 +89,27 @@ function blocksOf(text: string): string[] {
   }
   return out;
 }
+/** What cannot have words beside it: a table, a picture or an equation of its own. */
+const alone = (block: string) => isTable(block) || /^\s*(!\[|\$\$|```)/.test(block);
 /** A question with its number before it and its marks behind it. */
 export function questionLines(prompt: string, before: string, after: string): string[] {
   const blocks = blocksOf(prompt);
-  if (!blocks.length || isTable(blocks[0]) || /^\s*([-*+]|\d+[.)])\s/.test(blocks[0])) blocks.unshift('');
+  if (!blocks.length || alone(blocks[0]) || /^\s*([-*+]|\d+[.)])\s/.test(blocks[0])) blocks.unshift('');
   blocks[0] = `${before} ${blocks[0]}`.trim();
   const last = blocks.length - 1;
-  if (isTable(blocks[last])) blocks.push(after);
+  if (alone(blocks[last])) blocks.push(after);
   else blocks[last] = `${blocks[last]} ${after}`;
   return blocks.flatMap((b) => [b, '']);
 }
 export const answerLines = (text: string, before = ''): string[] => {
   const blocks = blocksOf(text);
   if (before) {
-    if (!blocks.length || isTable(blocks[0])) blocks.unshift(before);
+    if (!blocks.length || alone(blocks[0])) blocks.unshift(before);
     else blocks[0] = `${before} ${blocks[0]}`;
   }
   return blocks.flatMap((b) => [b, '']);
 };
-const solutionLines = (text: string): string[] => blocksOf(text).flatMap((b) => [isTable(b) ? b : b.split('\n').map((l) => `> ${l}`).join('\n'), '']);
+const solutionLines = (text: string): string[] => blocksOf(text).flatMap((b) => [alone(b) ? b : b.split('\n').map((l) => `> ${l}`).join('\n'), '']);
 
 /** Room for an answer: about a line and a half for each mark. */
 const roomFor = (q: Question): number => (q.type === 'fill' ? 1 : Math.min(40, Math.max(2, Math.ceil(q.marks * (q.type === 'essay' || q.type === 'case' ? 2 : 1.5)))));

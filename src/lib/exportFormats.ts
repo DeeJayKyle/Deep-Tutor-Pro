@@ -1,7 +1,9 @@
 // Building Word (DOCX), PowerPoint (PPTX), Excel (XLSX) and PDF files. No page
 // access, so it runs in the engine worker; libraries load on first use.
 
-import { inlineRuns, parseMarkdown, plainText, slugify, toSlides } from './markdown';
+import { inlineRuns, parseMarkdown, plainText, slugify, toSlides, type Run } from './markdown';
+import type { Picture } from './model';
+import { pictureBytes } from './pictures';
 
 export interface DocMeta {
   title?: string;
@@ -18,6 +20,8 @@ export interface DocMeta {
   status?: 'draft' | 'final';
   /** Wide pages, for a table with many columns. */
   landscape?: boolean;
+  /** The pictures the text shows. */
+  pictures?: Picture[];
 }
 
 /** How wide each column of a table should be, as shares of 1: no word broken, and more room for long texts. */
@@ -49,6 +53,9 @@ export function isNativeApp(): boolean {
 }
 
 export const fileName = (title: string | undefined, ext: string) => `${slugify(title || 'document') || 'document'}.${ext}`;
+
+const hasMath = (markdown: string) => /\$|\\[([]/.test(markdown);
+const MISSING = 'This picture is not on this device.';
 
 /** The logo with its size, at most this wide and high; null when it is no usable PNG. */
 export function logoOf(meta: DocMeta, maxWidth: number, maxHeight: number): { bytes: Uint8Array; width: number; height: number } | null {
@@ -87,10 +94,11 @@ export function withoutRepeatedTitle(markdown: string, title?: string): string {
 export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<Blob> {
   const d = await import('docx');
   const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Footer, PageBreak, PageNumber, ExternalHyperlink, BorderStyle, ShadingType, LevelFormat, LeaderType, TabStopType, ImageRun } = d;
+  const math = hasMath(markdown) ? await import('./math') : null;
   type Extra = { bold?: boolean; italics?: boolean; color?: string; size?: number };
   const runsFor = (text: string, extra: Extra = {}) =>
     inlineRuns(text).map((r) =>
-      r.link && /^https?:/.test(r.link)
+      r.math && math ? math.mathForWord(d, r.math, false) : r.link && /^https?:/.test(r.link)
         ? new ExternalHyperlink({ link: r.link, children: [new TextRun({ text: r.text, style: 'Hyperlink' })] })
         : new TextRun({
             text: r.text,
@@ -134,7 +142,13 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
           border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'C9A227', space: 8 } },
         }),
       );
-    else if (b.type === 'space') for (let i = 0; i < b.lines; i += 1) children.push(new Paragraph({ spacing: { before: 200 }, tabStops: [{ type: TabStopType.RIGHT, position: 9000, leader: LeaderType.DOT }], children: [new TextRun({ text: '\t', color: '888888' })] }));
+    else if (b.type === 'math') children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 60, after: 120 }, children: [math!.mathForWord(d, b.tex, true)] }));
+    else if (b.type === 'picture') {
+      const p = pictureBytes(meta.pictures?.find((x) => x.id === b.id), 600 * (b.width / 100), 620);
+      const caption = p ? b.caption : [b.caption, MISSING].filter(Boolean).join(': ');
+      if (p) children.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: !!caption, spacing: { before: 80, after: 60 }, children: [new ImageRun({ type: p.type, data: p.bytes, transformation: { width: Math.round(p.width), height: Math.round(p.height) }, altText: { name: b.caption || 'Picture', title: b.caption || 'Picture', description: b.caption || 'Picture' } })] }));
+      if (caption) children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 160 }, children: [new TextRun({ text: caption, italics: true, size: 19, color: '444444' })] }));
+    } else if (b.type === 'space') for (let i = 0; i < b.lines; i += 1) children.push(new Paragraph({ spacing: { before: 200 }, tabStops: [{ type: TabStopType.RIGHT, position: 9000, leader: LeaderType.DOT }], children: [new TextRun({ text: '\t', color: '888888' })] }));
     else if (b.type === 'page') children.push(new Paragraph({ children: [new PageBreak()] }));
     else if (b.type === 'code') children.push(...b.text.split('\n').map((line) => new Paragraph({ children: [new TextRun({ text: line, font: 'Consolas', size: 18 })] })));
     else if (b.type === 'hr') children.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } } }));
@@ -242,7 +256,7 @@ export async function exportPptx(markdown: string, meta: DocMeta = {}): Promise<
   if (meta.institution) titleSlide.addText(meta.institution, { x: 0.6, y: 4.5, w: 12, h: 0.6, fontSize: 16, color: 'DCE6F2' });
   for (const s of slides) {
     if (meta.title && s === slides[0] && s.title === meta.title && !s.bullets.length) continue;
-    if (!s.bullets.length && !s.tables.length) {
+    if (!s.bullets.length && !s.tables.length && !s.pictures.length) {
       const divider = pptx.addSlide({ masterName: 'DTP' });
       divider.background = { color: 'E8EEF7' };
       divider.addText(s.title, { x: 0.6, y: 2.8, w: 12, h: 1.2, fontSize: 34, bold: true, color: accent });
@@ -252,7 +266,9 @@ export async function exportPptx(markdown: string, meta: DocMeta = {}): Promise<
     // Long sections are split over several slides so text stays readable.
     const chunks: (typeof s.bullets)[] = [];
     for (let i = 0; i < Math.max(1, s.bullets.length); i += 9) chunks.push(s.bullets.slice(i, i + 9));
+    // Pictures have slides of their own, in the size they need.
     chunks.forEach((bullets, ci) => {
+      if (!bullets.length && !s.tables.length) return;
       const slide = pptx.addSlide({ masterName: 'DTP' });
       slide.addText(ci ? `${s.title} (cont.)` : s.title, { x: 0.5, y: 0.3, w: 12.3, h: 0.9, fontSize: 28, bold: true, color: accent });
       let y = 1.35;
@@ -274,6 +290,16 @@ export async function exportPptx(markdown: string, meta: DocMeta = {}): Promise<
       }
       if (s.notes.length && ci === 0) slide.addNotes(s.notes.join('\n'));
     });
+    for (const shown of s.pictures) {
+      const own = meta.pictures?.find((x) => x.id === shown.id);
+      const p = pictureBytes(own, 12.1, shown.caption ? 4.9 : 5.5);
+      if (!p) continue;
+      const slide = pptx.addSlide({ masterName: 'DTP' });
+      slide.addText(s.title, { x: 0.5, y: 0.3, w: 12.3, h: 0.9, fontSize: 28, bold: true, color: accent });
+      slide.addImage({ data: own!.data, x: 0.6 + (12.1 - p.width) / 2, y: 1.35, w: p.width, h: p.height, altText: shown.caption || 'Picture' });
+      if (shown.caption) slide.addText(shown.caption, { x: 0.6, y: 6.35, w: 12.1, h: 0.5, fontSize: 14, italic: true, align: 'center', color: '444444' });
+      if (s.notes.length && !s.bullets.length && !s.tables.length) slide.addNotes(s.notes.join('\n'));
+    }
   }
   return new Blob([(await pptx.write({ outputType: 'blob' })) as Blob], { type: MIME.pptx });
 }
@@ -353,18 +379,26 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
       y = M;
     }
   };
-  type Opts = { size?: number; style?: string; indent?: number; color?: [number, number, number]; gap?: number; bullet?: string; align?: 'center' };
-  const write = (text: string, { size = 11, style = 'normal', indent = 0, color = [30, 30, 30], gap = 6, bullet = '', align }: Opts = {}) => {
-    pdf.setFont('helvetica', style);
-    pdf.setFontSize(size);
-    pdf.setTextColor(...color);
-    const lines: string[] = pdf.splitTextToSize(text, width - indent - (bullet ? 14 : 0));
-    const lh = size * 1.35;
-    lines.forEach((line, i) => {
+  const { addSymbols, needsSymbols, textWriter } = await import('./pdfText');
+  const maths = hasMath(markdown) ? await import('./math') : null;
+  const words = [markdown, meta.title, meta.subtitle, meta.institution, meta.department, meta.contact, ...(meta.signatures ?? [])].join(' ');
+  const writer = textWriter(pdf, (!!maths || needsSymbols(words)) && (await addSymbols(pdf)));
+  const equation = (r: Run, size: number) => (maths && r.math ? maths.mathBox(writer.pen, r.math, size, false) : null);
+  type Opts = { size?: number; style?: 'normal' | 'bold' | 'italic'; indent?: number; color?: [number, number, number]; gap?: number; bullet?: string; align?: 'center' };
+  const write = (text: string | Run[], { size = 11, style = 'normal', indent = 0, color = [30, 30, 30], gap = 6, bullet = '', align }: Opts = {}) => {
+    const runs: Run[] = typeof text === 'string' ? [{ text }] : text;
+    writer.lines(runs, size, width - indent - (bullet ? 14 : 0), style, equation).forEach((line, i) => {
+      // Taller than usual when an equation stands in it.
+      const lh = Math.max(size * 1.35, line.up + line.down + size * 0.3);
       ensure(lh);
-      if (bullet && i === 0) pdf.text(bullet, M + indent, y + size);
-      if (align === 'center') pdf.text(line, W / 2, y + size, { align: 'center' });
-      else pdf.text(line, M + indent + (bullet ? 14 : 0), y + size);
+      const at = y + Math.max(size, line.up + size * 0.15);
+      pdf.setTextColor(...color);
+      if (bullet && i === 0) writer.pen.text(bullet, size).draw(M + indent, at);
+      let x = align === 'center' ? (W - line.width) / 2 : M + indent + (bullet ? 14 : 0);
+      for (const box of line.boxes) {
+        box.draw(x, at);
+        x += box.width;
+      }
       y += lh;
     });
     y += gap;
@@ -388,17 +422,40 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
     // A question and its options stay on one page.
     const next = blocks[at + 1];
     if (b.type === 'para' && next?.type === 'list' && next.lettered) {
-      pdf.setFontSize(11);
-      const lines = [b.text, ...next.items.map((x) => x.text)].reduce((n, t) => n + pdf.splitTextToSize(plainText(t), width - 30).length, 0);
+      const lines = [b.text, ...next.items.map((x) => x.text)].reduce((n, t) => n + writer.lines(inlineRuns(t), 11, width - 30).length, 0);
       ensure(Math.min(H - 2 * M, lines * 15 + next.items.length * 3 + 6));
     }
     if (b.type === 'heading') {
       y += 6;
       ensure(40);
-      write(plainText(b.text), { size: sizes[b.level - 1], style: 'bold', color: [31, 78, 121] });
-    } else if (b.type === 'para') write(plainText(b.text));
-    else if (b.type === 'list') b.items.forEach((it, i) => write(plainText(b.lettered ? it.text.slice(3) : it.text), { indent: 12 + it.depth * 16, bullet: b.lettered ? it.text.slice(0, 2) : b.ordered ? `${i + 1}.` : '•', gap: 3 }));
-    else if (b.type === 'quote') write(plainText(b.text), { style: 'italic', indent: 14, color: [107, 78, 22] });
+      write(inlineRuns(b.text), { size: sizes[b.level - 1], style: 'bold', color: [31, 78, 121] });
+    } else if (b.type === 'para') write(inlineRuns(b.text));
+    else if (b.type === 'list') b.items.forEach((it, i) => write(inlineRuns(b.lettered ? it.text.slice(3) : it.text), { indent: 12 + it.depth * 16, bullet: b.lettered ? it.text.slice(0, 2) : b.ordered ? `${i + 1}.` : '•', gap: 3 }));
+    else if (b.type === 'quote') write(inlineRuns(b.text), { style: 'italic', indent: 14, color: [107, 78, 22] });
+    else if (b.type === 'math') {
+      let box = maths!.mathBox(writer.pen, b.tex, 12, true);
+      // Too wide for the page: smaller.
+      if (box.width > width) box = maths!.mathBox(writer.pen, b.tex, Math.max(6, (12 * width) / box.width), true);
+      ensure(box.up + box.down + 14);
+      pdf.setTextColor(30, 30, 30);
+      box.draw(M + Math.max(0, (width - box.width) / 2), y + 4 + box.up);
+      y += box.up + box.down + 16;
+    } else if (b.type === 'picture') {
+      const p = pictureBytes(meta.pictures?.find((x) => x.id === b.id), width * (b.width / 100), 460);
+      let drawn = false;
+      if (p) {
+        ensure(p.height + (b.caption ? 30 : 10));
+        try {
+          pdf.addImage(p.bytes, p.type === 'png' ? 'PNG' : 'JPEG', (W - p.width) / 2, y + 4, p.width, p.height, undefined, 'FAST');
+          y += p.height + 8;
+          drawn = true;
+        } catch {
+          // Damaged inside: said in its place.
+        }
+      }
+      const caption = drawn ? b.caption : [b.caption, MISSING].filter(Boolean).join(': ');
+      if (caption) write(caption, { size: 9.5, style: 'italic', align: 'center', color: [70, 70, 70], gap: 10 });
+    }
     else if (b.type === 'page') {
       pdf.addPage();
       y = M;
@@ -420,11 +477,10 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
     } else if (b.type === 'table') {
       const widths = columnShares(b.rows).map((s) => s * width);
       const left = widths.map((_, i) => M + widths.slice(0, i).reduce((a, w) => a + w, 0));
-      pdf.setFontSize(9);
       for (const [ri, row] of b.rows.entries()) {
-        pdf.setFont('helvetica', ri === 0 ? 'bold' : 'normal');
-        const cells: string[][] = row.map((c, ci) => pdf.splitTextToSize(plainText(c), widths[ci] - 8));
-        const rh = Math.max(...cells.map((c) => c.length)) * 11 + 8;
+        const cells = row.map((c, ci) => writer.lines(inlineRuns(c), 9, widths[ci] - 8, ri === 0 ? 'bold' : 'normal', equation));
+        const high = (line: { up: number; down: number }) => Math.max(11, line.up + line.down + 2);
+        const rh = Math.max(...cells.map((c) => c.reduce((n, line) => n + high(line), 0))) + 8;
         ensure(rh);
         cells.forEach((lines, ci) => {
           if (ri === 0) {
@@ -434,7 +490,15 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
           pdf.setDrawColor(176, 183, 195);
           pdf.rect(left[ci], y, widths[ci], rh);
           pdf.setTextColor(30, 30, 30);
-          pdf.text(lines, left[ci] + 4, y + 12);
+          let top = y + 4;
+          for (const line of lines) {
+            let x = left[ci] + 4;
+            for (const box of line.boxes) {
+              box.draw(x, top + Math.max(8, line.up));
+              x += box.width;
+            }
+            top += high(line);
+          }
         });
         y += rh;
       }
@@ -464,7 +528,8 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(120);
-    pdf.text(`${footerText(meta)}  ·  Page ${p} of ${pages}`, W / 2, H - 28, { align: 'center' });
+    const foot = writer.pen.text(`${footerText(meta)}  ·  Page ${p} of ${pages}`, 8);
+    foot.draw((W - foot.width) / 2, H - 28);
   }
   return pdf.output('blob');
 }

@@ -5,7 +5,7 @@ interface Item { user_id: string; kind: string; id: string; rev: number; data: s
 interface User { id: string; email: string; password: string }
 export interface Answer { status: number; json: unknown }
 
-const KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'settings'];
+const KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'plans', 'taught', 'pictures', 'settings'];
 
 export class FakeSupabase {
   users: User[] = [];

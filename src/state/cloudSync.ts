@@ -4,7 +4,8 @@ import { CLOUD_KINDS, contentStamp, holdsStudents, isCloudKind, outgoing, staysH
 import { dbDelete, dbGet, dbSet } from '../lib/db';
 import { forgetDeletions, keepLosing } from '../lib/keep';
 import { mergeWorkspaces } from '../lib/merge';
-import type { ClassGroup, Student, Workspace } from '../lib/model';
+import type { Student, Workspace } from '../lib/model';
+import { picturesIn, picturesOf } from '../lib/pictures';
 import { ApiError, isOnline } from '../lib/net';
 import { emptyWorkspace, normalizeWorkspace, now } from '../lib/workspace';
 import { absorb, flush, onReplaced, store } from './store';
@@ -51,7 +52,7 @@ const PAGE_BYTES = 3_000_000;
 const PUSH_BYTES = 1_000_000;
 const PUSH_ITEMS = 100;
 /** Kinds that came with a later file of supabase/migrations: a project without it lacks them. */
-const NEWER_KINDS: CloudKind[] = ['lessons', 'plans'];
+const NEWER_KINDS: CloudKind[] = ['lessons', 'plans', 'taught', 'pictures'];
 const ROUNDS = 5;
 
 let memory: Memory | null = null;
@@ -113,7 +114,8 @@ async function takeIn(rows: Row[]): Promise<void> {
   const incoming: Workspace = { ...emptyWorkspace(), settings: raw.settings ? clean.settings : local.settings, deleted };
   for (const kind of CLOUD_KINDS) (incoming as unknown as Record<string, unknown>)[kind] = (clean[kind] as { id: string }[]).filter((x) => ids.has(keyOf(kind, x.id)));
   incoming.formats = incoming.formats.filter((f) => usable.some((r) => r.kind === 'formats' && r.id === f.id));
-  incoming.classes = incoming.classes.map((c) => withLocalRemarks(c, local.classes.find((x) => x.id === c.id)));
+  incoming.classes = incoming.classes.map((c) => withLocalRemarks('classes', c, local.classes.find((x) => x.id === c.id)));
+  incoming.taught = incoming.taught.map((r) => withLocalRemarks('taught', r, local.taught.find((x) => x.id === r.id)));
   const unsent = (kind: string, id: string) => {
     const k = mem.known[keyOf(kind, id)];
     const mine = isCloudKind(kind) && itemOf(local, kind, id);
@@ -169,10 +171,10 @@ async function pull(): Promise<void> {
 // ------------------------------------------------------------------- sending --
 
 let finder: { students: Student[]; names: (item: object) => boolean; seen: WeakMap<object, boolean> } | null = null;
-function namesStudent(ws: Workspace, item: object): boolean {
+function namesStudent(ws: Workspace, kind: CloudKind, item: object): boolean {
   if (finder?.students !== ws.students) finder = { students: ws.students, names: staysHere(ws.students), seen: new WeakMap() };
   let found = finder.seen.get(item);
-  if (found === undefined) finder.seen.set(item, (found = finder.names(item)));
+  if (found === undefined) finder.seen.set(item, (found = finder.names(outgoing(kind, item))));
   return found;
 }
 const stamps = new WeakMap<object, string>();
@@ -193,6 +195,8 @@ async function collect(): Promise<{ todo: Todo[]; lost: string[]; held: string[]
   const todo: Todo[] = [];
   const held: string[] = [];
   const here = new Set<string>();
+  const shown = new Set<string>();
+  const hidden = picturesIn([...ws.notes, ...ws.papers, ...ws.bank]);
   let since = performance.now();
   const look = async (kind: CloudKind, id: string, name: string, item: object) => {
     const key = keyOf(kind, id);
@@ -203,7 +207,11 @@ async function collect(): Promise<{ todo: Todo[]; lost: string[]; held: string[]
     }
     const k = known[key];
     const base = k?.rev ?? 0;
-    if (namesStudent(ws, item)) {
+    if (kind === 'notes' || kind === 'papers' || kind === 'bank') for (const p of picturesOf(item)) if (!namesStudent(ws, kind, item)) shown.add(p);
+    // A picture goes with the notes or questions that show it, and stays when they do.
+    const alone = kind === 'pictures' && !shown.has(id);
+    if (alone && !hidden.has(id)) return;
+    if (alone || namesStudent(ws, kind, item)) {
       held.push(name);
       // What was sent before the student was known is taken off the cloud.
       if (k && !k.gone && !k.held) todo.push({ kind, id, base, data: null, deleted_at: null, next: { rev: 0, stamp: '', held: 'here' } });

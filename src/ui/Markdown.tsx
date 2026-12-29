@@ -1,10 +1,13 @@
 import React from 'react';
 import { inlineRuns, outline, parseMarkdown } from '../lib/markdown';
+import { Figure } from './Figure';
+import { Formula } from './Formula';
 import { SourceTag, type Citations } from './previews';
 
 const CitationsCtx = React.createContext<Citations | undefined>(undefined);
 
-function Inline({ text }: { text: string }) {
+/** Words with their formatting and equations, inside a line. */
+export function Inline({ text }: { text: string }) {
   const citations = React.useContext(CitationsCtx);
   const runs = inlineRuns(text);
   // The sentence a source tag supports, for finding the passage in the document.
@@ -15,6 +18,7 @@ function Inline({ text }: { text: string }) {
   return (
     <>
       {runs.map((r, i) => {
+        if (r.math) return <Formula key={i} tex={r.math} />;
         if (r.bold) return <strong key={i}>{r.text}</strong>;
         if (r.italic) return <em key={i}>{r.text}</em>;
         if (r.code) return <code key={i}>{r.text}</code>;
@@ -111,6 +115,10 @@ export function Markdown({ source, className, citations }: { source: string; cla
                 <code>{b.text}</code>
               </pre>
             );
+          case 'picture':
+            return <Figure key={i} {...b} />;
+          case 'math':
+            return <Formula key={i} tex={b.tex} display />;
           case 'hr':
             return <hr key={i} />;
           default:

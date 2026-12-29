@@ -8,6 +8,7 @@
     "@capacitor/android": "8.5.3",
     "@capacitor/core": "8.5.3",
     "@capacitor/filesystem": "8.1.5",
+    "@capacitor/local-notifications": "8.3.2",
     "@capacitor/share": "8.0.3",
     "@jcesarmobile/capacitor-ocr": "0.3.0"
   },

@@ -1,4 +1,5 @@
 import { blocksWithLines, inlineRuns, LIST_ITEM, type Block } from './markdown';
+import { pictureLine } from './pictures';
 
 // Notes are kept as Markdown and edited as formatted text. This turns one into
 // the document of the editor (ui/RichEditor.tsx) and back. What the tutor did
@@ -19,6 +20,7 @@ function inline(text: string): RichNode[] {
   return inlineRuns(text)
     .filter((r) => r.text)
     .map((r): RichNode => {
+      if (r.math) return { type: 'equation', attrs: { tex: r.math } };
       if (r.source) return { type: 'sourceTag', attrs: { text: r.text } };
       const mark = r.bold ? { type: 'bold' } : r.italic ? { type: 'italic' } : r.code ? { type: 'code' } : r.link ? { type: 'link', attrs: { href: r.link } } : undefined;
       return { type: 'text', text: r.text, ...(mark ? { marks: [mark] } : {}) };
@@ -72,6 +74,10 @@ function toNode(block: Block, lines: string[]): RichNode {
       return { type: 'horizontalRule' };
     case 'list':
       return list(lines);
+    case 'picture':
+      return { type: 'picture', attrs: { id: block.id, caption: block.caption, width: block.width } };
+    case 'math':
+      return { type: 'equationBlock', attrs: { tex: block.tex } };
     case 'table':
       return { type: 'table', content: block.rows.map((row, r) => ({ type: 'tableRow', content: row.map((cell) => ({ type: r ? 'tableCell' : 'tableHeader', content: [holding('paragraph', cell)] })) })) };
     default:
@@ -120,6 +126,7 @@ function writeInline(nodes: RichNode[] = []): string {
   return nodes
     .map((n) => {
       if (n.type === 'sourceTag') return String(n.attrs?.text ?? '');
+      if (n.type === 'equation') return `$${String(n.attrs?.tex ?? '').replace(/\s+/g, ' ').trim()}$`;
       if (n.type === 'hardBreak') return '\n';
       const text = n.text ?? '';
       const has = (type: string) => n.marks?.find((m) => m.type === type);
@@ -173,6 +180,10 @@ function writeBlock(node: RichNode): string {
       return writeList(node, 0);
     case 'table':
       return writeTable(node);
+    case 'picture':
+      return pictureLine({ id: String(node.attrs?.id ?? ''), caption: String(node.attrs?.caption ?? ''), width: Number(node.attrs?.width) });
+    case 'equationBlock':
+      return `$$\n${String(node.attrs?.tex ?? '').replace(/\n\s*\n/g, '\n').trim()}\n$$`;
     case 'fixedBlock':
       return String(node.attrs?.text ?? '');
     default:

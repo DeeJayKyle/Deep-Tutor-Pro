@@ -1,5 +1,5 @@
-import type { LessonPlan, LessonStage, Topic, Unit, Workspace } from './model';
-import { mondayOf, sessionsOf, type Session } from './timetable';
+import type { LessonPlan, LessonStage, TaughtLesson, Topic, Unit, Workspace } from './model';
+import { minutes as minutesOf, mondayOf, sessionsOf, type Session } from './timetable';
 
 // The scheme of work of a unit: which lesson teaches what, and when. It is
 // worked out from the outline, its contact hours and the timetable each time it
@@ -86,16 +86,15 @@ export function paceOf(unit: Pick<Unit, 'pace' | 'topics'>): { minutes: number; 
   return { minutes, perWeek: Math.max(1, Math.ceil(unit.topics.reduce((n, t) => n + t.hours * 60, 0) / minutes / TERM_WEEKS)) };
 }
 
-type Ws = Pick<Workspace, 'lessons' | 'units' | 'plans'> & { settings?: Pick<Workspace['settings'], 'holidays'> };
-const length = (s: Session) => {
-  const at = (t: string) => Number(t.split(':')[0]) * 60 + Number(t.split(':')[1]);
-  return at(s.lesson.end) - at(s.lesson.start);
-};
+type Ws = Pick<Workspace, 'lessons' | 'units' | 'plans'> & { settings?: Pick<Workspace['settings'], 'holidays'>; taught?: TaughtLesson[] };
+/** How long a lesson is to be planned for, also when less of it was taught. */
+export const planMinutes = (l: SchemeLesson): number => Math.round(l.session?.record ? minutesOf(l.session.lesson.end) - minutesOf(l.session.lesson.start) : l.minutes);
 
 export function schemeOf(ws: Ws, unit: Unit): Scheme {
-  const sessions = sessionsOf({ units: [unit], lessons: ws.lessons, settings: ws.settings });
+  // A lesson that was not taught has no place in it; its topic is in the next one.
+  const sessions = sessionsOf({ units: [unit], lessons: ws.lessons, settings: ws.settings, taught: ws.taught }).filter((s) => s.minutes > 0);
   const pace = paceOf(unit);
-  const lengths = sessions.map(length);
+  const lengths = sessions.map((s) => s.minutes);
   const plans = ws.plans.filter((p) => p.unitId === unit.id);
   const used = new Set<string>();
   const first = sessions[0] && mondayOf(sessions[0].date);

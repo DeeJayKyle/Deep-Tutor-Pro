@@ -1,4 +1,4 @@
-import type { ClassGroup, Collection, Student, Workspace } from './model';
+import type { Collection, Student, Workspace } from './model';
 import { fingerprint } from './workspace';
 
 // What may go to the cloud copy. Students, their marks, and conversations
@@ -6,32 +6,41 @@ import { fingerprint } from './workspace';
 // else in which a student of this device is named: a class list added to the
 // library, for example. The database refuses the first three as well.
 
-export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'plans'] as const satisfies readonly Collection[];
+export const CLOUD_KINDS = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'lessons', 'plans', 'taught', 'pictures'] as const satisfies readonly Collection[];
 export type CloudKind = (typeof CLOUD_KINDS)[number] | 'settings';
 export const isCloudKind = (kind: string): kind is CloudKind => kind === 'settings' || (CLOUD_KINDS as readonly string[]).includes(kind);
 
 type Obj = Record<string, unknown>;
 
-/** The item as it may be sent: a class goes without the tutor's remarks about it. */
+/** The tutor's remarks about a class or a lesson, which stay on the device. */
+const REMARKS: Partial<Record<CloudKind, string>> = { classes: 'notes', taught: 'remark' };
+type WithEdits = Obj & { edits?: Record<string, string> };
+
+/** The item as it may be sent: without the tutor's remarks. */
 export function outgoing(kind: CloudKind, item: object): Obj {
-  if (kind !== 'classes') return item as Obj;
-  const { notes: _notes, edits, ...rest } = item as ClassGroup;
+  const field = REMARKS[kind];
+  if (!field) return item as Obj;
+  const { [field]: _remark, edits, ...rest } = item as WithEdits;
   if (!edits) return rest;
-  const { notes: _stamp, ...others } = edits;
+  const { [field]: _stamp, ...others } = edits;
   return { ...rest, edits: others };
 }
 
-/** A class from the cloud, with the remarks this device has. */
-export function withLocalRemarks(incoming: ClassGroup, local: ClassGroup | undefined): ClassGroup {
-  const { notes: _stamp, ...edits } = incoming.edits ?? {};
-  return { ...incoming, notes: local?.notes ?? '', ...(incoming.edits || local?.edits?.notes ? { edits: { ...edits, ...(local?.edits?.notes ? { notes: local.edits.notes } : {}) } } : {}) };
+/** A class or the record of a lesson from the cloud, with the remarks this device has. */
+export function withLocalRemarks<T extends object>(kind: CloudKind, item: T, here: T | undefined): T {
+  const field = REMARKS[kind];
+  if (!field) return item;
+  const [incoming, local] = [item as WithEdits, here as WithEdits | undefined];
+  const { [field]: _stamp, ...edits } = incoming.edits ?? {};
+  const mine = local?.edits?.[field];
+  return { ...incoming, [field]: local?.[field] ?? '', ...(incoming.edits || mine ? { edits: { ...edits, ...(mine ? { [field]: mine } : {}) } } : {}) } as unknown as T;
 }
 
 /** The same for the same content, in whatever order its fields were written. */
 export function contentStamp(item: Obj): string {
   // The text of a book is long, and every change of it is stamped anyway.
-  const { text, ...rest } = item;
-  return `${fingerprint(sorted(rest))}/${typeof text === 'string' ? text.length : ''}`;
+  const { text, data, ...rest } = item;
+  return `${fingerprint(sorted(rest))}/${typeof text === 'string' ? text.length : ''}${typeof data === 'string' ? `/${data.length}` : ''}`;
 }
 function sorted(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(sorted).join()}]`;
@@ -51,7 +60,7 @@ function textOf(v: unknown): string {
   if (typeof v === 'string') return v;
   if (typeof v !== 'object' || v === null) return '';
   return Object.entries(v)
-    .filter(([k]) => k !== 'edits')
+    .filter(([k]) => k !== 'edits' && k !== 'data') // the bytes of a picture are no words
     .map(([, x]) => textOf(x))
     .join(' \n ');
 }

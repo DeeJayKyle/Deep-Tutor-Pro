@@ -272,6 +272,7 @@ export function removeUnits(ws: Workspace, ids: Iterable<string>): Workspace {
     attendance: keep(ws.attendance),
     lessons: keep(ws.lessons),
     plans: keep(ws.plans),
+    taught: keep(ws.taught),
   };
 }
 
@@ -282,7 +283,7 @@ export function belongings(ws: Workspace, ids: Iterable<string>): string {
     const n = list.filter((x) => of.has(x.unitId)).length;
     return n ? [`${n} ${n === 1 ? one : many}`] : [];
   };
-  const parts = [...count(ws.notes, 'lecture note'), ...count(ws.papers, 'paper'), ...count(ws.bank, 'bank question'), ...count(ws.marks.filter((m) => m.score !== null || m.special), 'mark'), ...count(ws.results, 'set of approved results', 'sets of approved results'), ...count(ws.plans, 'lesson plan'), ...count(ws.lessons, 'weekly lesson')];
+  const parts = [...count(ws.notes, 'lecture note'), ...count(ws.papers, 'paper'), ...count(ws.bank, 'bank question'), ...count(ws.marks.filter((m) => m.score !== null || m.special), 'mark'), ...count(ws.results, 'set of approved results', 'sets of approved results'), ...count(ws.plans, 'lesson plan'), ...count(ws.lessons, 'weekly lesson'), ...count(ws.taught, 'record of a lesson', 'records of lessons')];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
 }
 

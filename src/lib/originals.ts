@@ -34,6 +34,8 @@ const keysOf = async (profile?: string): Promise<string[]> => {
   const prefix = ownKey('', profile);
   return (await run('readonly', (s) => s.getAllKeys())).map(String).filter((k) => (prefix ? k.startsWith(prefix) : !k.startsWith('@')));
 };
+/** The documents of this account whose files are kept. */
+export const originalIds = async (): Promise<string[]> => (await keysOf()).map((k) => k.slice(ownKey('').length));
 /** Bytes used by the files of this account. */
 export async function originalsSize(): Promise<number> {
   let total = 0;

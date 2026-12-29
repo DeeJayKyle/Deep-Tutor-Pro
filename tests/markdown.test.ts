@@ -124,7 +124,7 @@ describe('toSlides', () => {
     ]);
     expect(slides[2].tables).toEqual([[['Drug', 'Dose'], ['PCM', '1 g']]]);
     expect(slides[2].notes).toEqual(['Ask the class first.', 'Point one', 'Final remark']);
-    expect(slides[3]).toEqual({ title: 'Next slide', level: 2, bullets: [{ text: 'quote', depth: 0 }], notes: [], tables: [] });
+    expect(slides[3]).toEqual({ title: 'Next slide', level: 2, bullets: [{ text: 'quote', depth: 0 }], notes: [], tables: [], pictures: [] });
     expect(slides.every((s) => !('inNotes' in s))).toBe(true);
   });
   it('returns no slides for empty input', () => {

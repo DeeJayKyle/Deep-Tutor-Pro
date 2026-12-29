@@ -1,4 +1,4 @@
-import type { Lesson, Topic, Unit, Workspace } from './model';
+import type { Lesson, TaughtLesson, Topic, Unit, Workspace } from './model';
 
 // The timetable: weekly lessons, and which topics each of them reaches when a
 // unit's topics are taught one after the other. Dates are plain calendar days
@@ -27,6 +27,10 @@ export interface Session {
   date: string;
   /** What is reached in this lesson; empty when all topics are done, or none are known. */
   topics: Topic[];
+  /** What became of it, once the tutor said so. */
+  record?: TaughtLesson;
+  /** Teaching time that counts: less when it was only partly taught, none when it was not. */
+  minutes: number;
 }
 
 /** All days from one to another; [] when they are not dates or too far apart. */
@@ -66,20 +70,23 @@ export function datesOf(l: Lesson, skipped = false): string[] {
   return out;
 }
 
-/** All lessons of the units in the order they are given, each with its topics. */
-export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'> & { settings?: Pick<Workspace['settings'], 'holidays'> }): Session[] {
+/** All lessons of the units in the order they are given, each with its topics. What was not taught moves on to the next. */
+export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'> & { settings?: Pick<Workspace['settings'], 'holidays'>; taught?: TaughtLesson[] }): Session[] {
+  const records = new Map(ws.taught?.map((r) => [`${r.lessonId}/${r.date}`, r]));
   const free = new Set(ws.settings?.holidays);
   const all: Session[] = [];
   for (const unit of ws.units) {
     const mine = ws.lessons
       .filter((l) => l.unitId === unit.id)
-      .flatMap((lesson) => datesOf(lesson).filter((d) => !free.has(d)).map((date) => ({ lesson, date })))
+      .flatMap((lesson) => datesOf(lesson).filter((d) => !free.has(d)).map((date) => {
+        const record = records.get(`${lesson.id}/${date}`);
+        return { lesson, date, minutes: ((minutes(lesson.end) - minutes(lesson.start)) * (record?.covered ?? 100)) / 100, ...(record ? { record } : {}) };
+      }))
       .sort((a, b) => a.date.localeCompare(b.date) || minutes(a.lesson.start) - minutes(b.lesson.start));
     if (!mine.length) continue;
-    const length = (l: Lesson) => minutes(l.end) - minutes(l.start);
     // Topics without hours share the time evenly.
     const timed = unit.topics.some((t) => t.hours > 0);
-    const even = mine.reduce((n, s) => n + length(s.lesson), 0) / Math.max(1, unit.topics.length);
+    const even = mine.reduce((n, s) => n + s.minutes, 0) / Math.max(1, unit.topics.length);
     let at = 0;
     const spans = unit.topics.map((topic) => {
       const from = at;
@@ -88,8 +95,8 @@ export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'> & { settings
     });
     let taught = 0;
     for (const s of mine) {
-      const end = taught + length(s.lesson);
-      const reached = spans.filter((x) => (x.to > x.from ? x.from < end - 0.5 && x.to > taught + 0.5 : x.from >= taught && x.from < end));
+      const end = taught + s.minutes;
+      const reached = !s.minutes ? [] : spans.filter((x) => (x.to > x.from ? x.from < end - 0.5 && x.to > taught + 0.5 : x.from >= taught && x.from < end));
       all.push({ ...s, unit, topics: reached.map((x) => x.topic) });
       taught = end;
     }

@@ -469,6 +469,43 @@ export interface LessonPlan extends Tracked {
   updatedAt: string;
 }
 
+/** What became of one lesson of the timetable (lib/record.ts). */
+export interface TaughtLesson extends Tracked {
+  id: ID; // made from the lesson and the date
+  unitId: ID;
+  lessonId: ID;
+  date: string;
+  start: string; // as it was that day
+  end: string;
+  state: 'taught' | 'partly' | 'not';
+  covered: number; // percent of what was planned: 100, less, or 0
+  topic: string; // what was taught, or planned if it was not
+  remark: string; // stays on this device
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A picture shown in notes and questions (lib/pictures.ts). */
+export interface Picture extends Tracked {
+  id: ID;
+  name: string;
+  data: string; // a PNG or JPEG as a data address
+  width: number;
+  height: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+/** The institution's own Word form, which the app fills in (lib/wordForm.ts). Stays on this device. */
+export interface WordForm extends Tracked {
+  id: ID;
+  name: string;
+  kind: 'exam' | 'plan';
+  data: string; // the .docx file, base64
+  createdAt: string;
+  updatedAt?: string;
+}
+
 /** What documents carry besides the name of the institution. */
 export interface Letterhead {
   /** A PNG picture as a data address; empty = none. */
@@ -521,6 +558,9 @@ export interface Workspace {
   chats: Chat[];
   lessons: Lesson[];
   plans: LessonPlan[];
+  taught: TaughtLesson[];
+  pictures: Picture[];
+  forms: WordForm[];
   results: ResultSheet[];
   attendance: Attendance[];
   trash: TrashEntry[];
@@ -533,4 +573,4 @@ export interface Workspace {
 
 export type Collection = Exclude<keyof Workspace, 'schema' | 'settings' | 'updatedAt' | 'deleted'>;
 
-export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'plans', 'results', 'attendance', 'trash', 'versions'];
+export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'plans', 'taught', 'pictures', 'forms', 'results', 'attendance', 'trash', 'versions'];

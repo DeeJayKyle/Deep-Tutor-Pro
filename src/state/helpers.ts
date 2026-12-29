@@ -2,6 +2,7 @@ import type { DocMeta } from '../lib/exportFormats';
 import type { Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText, TopicCtx, UnitCtx } from '../lib/ai/types';
 import { setGuidance, setLibrary } from '../lib/ai/router';
+import { setPictures } from '../lib/exporters';
 import { aiMayRead, setStudents } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
 import { unitTotalHours } from '../lib/curriculum';
@@ -9,6 +10,7 @@ import { store } from './store';
 
 setLibrary(() => store.get().references);
 setStudents(() => store.get().students);
+setPictures(() => store.get().pictures);
 setGuidance(() => store.get().settings.guidance);
 
 export const unitCtx = (u: Unit): UnitCtx => ({ code: u.code, title: u.title, year: u.year, overview: u.overview.slice(0, 3000), total_hours: unitTotalHours(u) });

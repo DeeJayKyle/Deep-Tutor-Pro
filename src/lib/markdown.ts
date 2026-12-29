@@ -1,6 +1,9 @@
 // Minimal Markdown → block model. The same blocks drive the on-screen preview
 // and every exporter (Word, PowerPoint, PDF), so formatting stays consistent.
 
+import { INLINE_MATH, mathText, texOf } from './mathText';
+import { readPicture } from './pictures';
+
 export type Block =
   | { type: 'heading'; level: number; text: string }
   | { type: 'para'; text: string }
@@ -10,6 +13,8 @@ export type Block =
   | { type: 'table'; rows: string[][] }
   | { type: 'quote'; text: string }
   | { type: 'code'; text: string }
+  | { type: 'picture'; id: string; caption: string; width: number } // lib/pictures.ts
+  | { type: 'math'; tex: string }
   | { type: 'hr' };
 
 export interface Run {
@@ -19,6 +24,8 @@ export interface Run {
   code?: boolean;
   source?: boolean;
   link?: string;
+  /** An equation in TeX; `text` is the same in plain characters. */
+  math?: string;
 }
 
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
@@ -40,6 +47,22 @@ export function parseMarkdown(src: string): Block[] {
 export function blocksWithLines(lines: string[]): { block: Block; from: number; to: number }[] {
   const ranges: [number, number][] = [];
   return parseLines(lines, ranges).map((block, k) => ({ block, from: ranges[k][0], to: ranges[k][1] }));
+}
+
+/** An equation on lines of its own, between $$ and $$ or \\[ and \\]. */
+export function readMath(lines: string[], from: number): { tex: string; next: number } | null {
+  const first = lines[from].trim();
+  const end = first.startsWith('$$') ? '$$' : first.startsWith('\\[') ? '\\]' : '';
+  if (!end) return null;
+  let tex = first.slice(2);
+  for (let i = from; ; ) {
+    const at = tex.indexOf(end);
+    // Words after it on the same line: then it is part of a sentence.
+    if (at >= 0) return tex.slice(at + 2).trim() || !tex.slice(0, at).trim() ? null : { tex: tex.slice(0, at).trim(), next: i + 1 };
+    i += 1;
+    if (i >= lines.length || i > from + 40 || !lines[i].trim()) return null;
+    tex += `\n${lines[i]}`;
+  }
 }
 
 function parseLines(lines: string[], ranges: [number, number][] = []): Block[] {
@@ -70,6 +93,18 @@ function parseLines(lines: string[], ranges: [number, number][] = []): Block[] {
     if (room) {
       blocks.push(room[1] ? { type: 'space', lines: Number(room[1]) } : { type: 'page' });
       i += 1;
+      continue;
+    }
+    const picture = readPicture(trimmed);
+    if (picture) {
+      blocks.push({ type: 'picture', ...picture });
+      i += 1;
+      continue;
+    }
+    const math = readMath(lines, i);
+    if (math) {
+      blocks.push({ type: 'math', tex: math.tex });
+      i = math.next;
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
@@ -123,6 +158,8 @@ function parseLines(lines: string[], ranges: [number, number][] = []): Block[] {
       i < lines.length &&
       lines[i].trim() &&
       !/^(#{1,6}\s|>|```|(\s*)([-*+]|\d+[.)])\s)/.test(lines[i]) &&
+      !readPicture(lines[i]) &&
+      !readMath(lines, i) &&
       !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))
     ) {
       body.push(lines[i++].trim());
@@ -133,13 +170,36 @@ function parseLines(lines: string[], ranges: [number, number][] = []): Block[] {
   return blocks;
 }
 
+const MATH = new RegExp(INLINE_MATH, 'g');
+/** The same words with the equations in them as runs of their own. */
+function withMath(run: Run): Run[] {
+  if (!/\$|\\\(/.test(run.text) || run.code || run.source || run.link) return [run];
+  const out: Run[] = [];
+  let last = 0;
+  for (const m of run.text.matchAll(MATH)) {
+    const tex = texOf(m[0]);
+    if (!tex) continue;
+    if (m.index > last) out.push({ ...run, text: run.text.slice(last, m.index) });
+    out.push({ ...run, text: mathText(tex), math: tex });
+    last = m.index + m[0].length;
+  }
+  if (last < run.text.length || !out.length) out.push({ ...run, text: run.text.slice(last) });
+  return out;
+}
+
 /** Split inline text into styled runs. */
 export function inlineRuns(text: string): Run[] {
+  // Signs inside an equation (a*b, x_1) are no formatting: it is put aside meanwhile.
+  const kept: string[] = [];
+  const src = /\$|\\\(/.test(text ?? '') ? String(text).replace(MATH, (m) => (texOf(m) ? `\uE000${kept.push(m) - 1}\uE001` : m)) : String(text ?? '');
+  const back = (s: string) => (kept.length ? s.replace(/\uE000(\d+)\uE001/g, (_, i) => kept[Number(i)]) : s);
+  return styledRuns(src).flatMap((r) => (kept.length ? withMath({ ...r, text: back(r.text), ...(r.link ? { link: back(r.link) } : {}) }) : [r]));
+}
+function styledRuns(src: string): Run[] {
   const runs: Run[] = [];
   const re = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|`[^`]+`|\[Source:[^\]]+\]|\[([^\]]+)\]\(((?:https?:|#)[^)\s]+)\))/g;
   let last = 0;
   let m: RegExpExecArray | null;
-  const src = String(text ?? '');
   while ((m = re.exec(src))) {
     if (m.index > last) runs.push({ text: src.slice(last, m.index) });
     const tok = m[0];
@@ -165,6 +225,7 @@ export interface Slide {
   bullets: { text: string; depth: number; bold?: boolean }[];
   notes: string[];
   tables: string[][][];
+  pictures: { id: string; caption: string }[];
 }
 
 /** Split a deck or notes into slides on level-1/2 headings. */
@@ -173,12 +234,12 @@ export function toSlides(src: string): Slide[] {
   let current: (Slide & { inNotes?: boolean }) | null = null;
   for (const block of parseMarkdown(src)) {
     if (block.type === 'heading' && block.level <= 2) {
-      current = { title: plainText(block.text), level: block.level, bullets: [], notes: [], tables: [] };
+      current = { title: plainText(block.text), level: block.level, bullets: [], notes: [], tables: [], pictures: [] };
       slides.push(current);
       continue;
     }
     if (!current) {
-      current = { title: 'Overview', level: 2, bullets: [], notes: [], tables: [] };
+      current = { title: 'Overview', level: 2, bullets: [], notes: [], tables: [], pictures: [] };
       slides.push(current);
     }
     if (block.type === 'para' && /^notes?:/i.test(block.text)) {
@@ -193,6 +254,10 @@ export function toSlides(src: string): Slide[] {
       current.bullets.push({ text: plainText(block.text), depth: 0 });
     } else if (block.type === 'heading') {
       current.bullets.push({ text: plainText(block.text), depth: 0, bold: true });
+    } else if (block.type === 'picture') {
+      current.pictures.push(block);
+    } else if (block.type === 'math') {
+      current.bullets.push({ text: mathText(block.tex), depth: 0 });
     } else if (block.type === 'table') {
       current.tables.push(block.rows.map((r) => r.map(plainText)));
     }

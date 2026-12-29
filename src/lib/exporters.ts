@@ -2,6 +2,8 @@
 // are not available), then saved with the device's own dialog.
 
 import { exportDocx, exportPdf, exportPptx, exportXlsx, fileName, isNativeApp, MIME, type DocMeta, type SheetDef } from './exportFormats';
+import type { Picture } from './model';
+import { picturesFor } from './pictures';
 import { runTask } from './engine/client';
 
 export * from './exportFormats';
@@ -78,7 +80,8 @@ export async function saveBlob(blob: Blob, filename: string): Promise<SaveResult
 export type DocFormat = 'docx' | 'pptx' | 'pdf' | 'md';
 
 /** Build a file off the main thread. */
-export function buildDocument(format: 'docx' | 'pptx' | 'pdf', markdown: string, meta: DocMeta = {}): Promise<Blob> {
+export function buildDocument(format: 'docx' | 'pptx' | 'pdf', markdown: string, given: DocMeta = {}): Promise<Blob> {
+  const meta = { ...given, pictures: given.pictures ?? picturesFor(picturesOf(), markdown) };
   return runTask('export', { job: { format, markdown, meta } }, () => ({ docx: exportDocx, pptx: exportPptx, pdf: exportPdf })[format](markdown, meta));
 }
 
@@ -86,7 +89,17 @@ export function buildXlsx(sheets: SheetDef[], meta: DocMeta = {}): Promise<Blob>
   return runTask('export', { job: { format: 'xlsx', sheets, meta } }, () => exportXlsx(sheets, meta));
 }
 
+/** The text with the pictures it shows, wherever it is exported from. */
+let picturesOf: () => Picture[] = () => [];
+export const setPictures = (fn: () => Picture[]) => void (picturesOf = fn);
+
+/** A Markdown file holds its pictures itself. */
+const withData = (markdown: string) => {
+  const all = picturesFor(picturesOf(), markdown);
+  return all.length ? markdown.replace(/\]\(pic:([\w-]+)(?:\?w=\d+)?\)/g, (whole, id) => (all.some((p) => p.id === id) ? `](${all.find((p) => p.id === id)!.data})` : whole)) : markdown;
+};
+
 export async function exportDocument(format: DocFormat, markdown: string, meta: DocMeta = {}): Promise<SaveResult> {
-  const blob = format === 'md' ? new Blob([markdown], { type: MIME.md }) : await buildDocument(format, markdown, meta);
+  const blob = format === 'md' ? new Blob([withData(markdown)], { type: MIME.md }) : await buildDocument(format, markdown, meta);
   return saveBlob(blob, fileName(meta.title, format));
 }

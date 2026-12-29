@@ -1,6 +1,7 @@
 import { sha256 } from './backup';
 import { contentStamp, staysHere } from './cloudRules';
 import type { Workspace } from './model';
+import { picturesIn } from './pictures';
 import { unitsIn, type Scope } from './scope';
 import { emptyWorkspace, normalizeWorkspace, now } from './workspace';
 
@@ -9,7 +10,7 @@ import { emptyWorkspace, normalizeWorkspace, now } from './workspace';
 // conversations, nothing that names a student, and of library documents only
 // what they are called, because their text is often under copyright.
 
-export const SHARED_KINDS = ['programmes', 'units', 'notes', 'plans', 'bank', 'papers', 'references'] as const;
+export const SHARED_KINDS = ['programmes', 'units', 'notes', 'plans', 'bank', 'papers', 'references', 'pictures'] as const;
 type Kind = (typeof SHARED_KINDS)[number];
 type Item = { id: string } & Record<string, unknown>;
 export type SharedItems = Pick<Workspace, Kind>;
@@ -40,6 +41,9 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
   const used = new Set([...units.flatMap((u) => u.referenceIds), ...notes.flatMap((n) => n.sourceIds), ...plans.flatMap((p) => p.sourceIds)]);
   const references = free(ws.references.filter((r) => used.has(r.id) && r.category !== 'image')).map((r) => ({ ...bare(r), text: '', recordOnly: true, folder: undefined, unitIds: r.unitIds.filter((id) => mine.has(id)) }));
   const known = new Set(references.map((r) => r.id));
+  const bank = free(ws.bank.filter((q) => mine.has(q.unitId))).map(bare);
+  const papers = opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined })) : [];
+  const shown = picturesIn([...notes, ...bank, ...papers]);
   return {
     title: opts.title.trim() || 'Course',
     from: ws.settings.tutorName.trim(),
@@ -48,9 +52,10 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
       units: units.map((u) => ({ ...bare(u), proposal: undefined, referenceIds: u.referenceIds.filter((id) => known.has(id)) })),
       notes: notes.map((n) => ({ ...n, sourceIds: n.sourceIds.filter((id) => known.has(id)) })),
       plans: plans.map((p) => ({ ...p, sourceIds: p.sourceIds.filter((id) => known.has(id)) })),
-      bank: free(ws.bank.filter((q) => mine.has(q.unitId))).map(bare),
-      papers: opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined })) : [],
+      bank,
+      papers,
       references,
+      pictures: free(ws.pictures.filter((p) => shown.has(p.id))).map(bare),
     },
     left, // last: counted while the items are gathered
   };
@@ -82,6 +87,7 @@ export function unpackCourse(text: string): SharedCourse {
       bank: clean.bank.map(bare),
       papers: clean.papers.map((p) => ({ ...bare(p), status: 'draft' as const })),
       references: clean.references.map((r) => ({ ...bare(r), text: '', recordOnly: true })),
+      pictures: clean.pictures.map(bare),
     },
   };
 }

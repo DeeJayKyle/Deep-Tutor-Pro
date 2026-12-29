@@ -58,7 +58,7 @@ test('a shared Google Drive folder is brought into the library', async ({ page }
   await dialog.getByRole('button', { name: 'Find documents' }).click();
   await expect(page.getByText('1 document found')).toBeVisible();
   await page.goto('/#/library');
-  await expect(page.getByText('Shared books')).toBeVisible();
+  await expect(page.getByText('Shared books', { exact: true })).toBeVisible();
 });
 
 for (const matchLibrary of ['auto', 'ask'] as const)

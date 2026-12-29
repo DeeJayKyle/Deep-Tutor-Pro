@@ -2,7 +2,7 @@ import { stats, type Stats } from './grading';
 import type { ClassGroup, Paper, Unit, Workspace } from './model';
 import { resultOf } from './results';
 import { termsOf, type TermGroup } from './scope';
-import { today, sessionsOf } from './timetable';
+import { currentRun, today, sessionsOf } from './timetable';
 import { sortUnits } from './curriculum';
 
 // What the head of a department asks for: how far each unit is, which papers
@@ -34,7 +34,8 @@ export interface Department {
 
 export function departmentOf(ws: Workspace, day = today()): Department {
   const approved = new Set(ws.notes.filter((n) => n.status === 'final').map((n) => `${n.unitId}/${n.topicId}`));
-  const sessions = sessionsOf(ws);
+  const runs = new Map(ws.units.map((u) => [u.id, currentRun(ws, u.id, day)]));
+  const sessions = sessionsOf(ws).filter((s) => (s.lesson.run ?? '') === runs.get(s.unit.id));
   const planned = new Set(sessions.map((s) => s.lesson.unitId));
   // A topic counts once its last lesson is over.
   const last = new Map<string, string>();

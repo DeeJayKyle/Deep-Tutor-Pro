@@ -97,8 +97,8 @@ function unindexReference(db: Database, id: string): void {
 }
 
 /** The rarer fields of a mark. */
-function more({ special, attempt, year, history, items }: MarkEntry): string | null {
-  return special || attempt || year || history || items ? JSON.stringify({ special, attempt, year, history, items }) : null;
+function more({ special, attempt, year, history, items, steps }: MarkEntry): string | null {
+  return special || attempt || year || history || items || steps ? JSON.stringify({ special, attempt, year, history, items, steps }) : null;
 }
 
 /** Save changes as one unit: either everything is stored or nothing is. */

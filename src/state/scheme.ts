@@ -21,7 +21,7 @@ export function savePlan(unitId: string, lesson: Pick<SchemeLesson, 'topicId' | 
     const unit = w.units.find((u) => u.id === unitId);
     if (!unit) return w;
     const t = now();
-    const old = schemeOf(w, unit).lessons.find((l) => l.topicId === lesson.topicId && l.part === lesson.part)?.plan;
+    const old = w.plans.filter((p) => p.unitId === unitId && p.topicId === lesson.topicId && p.part === lesson.part).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (old?.status === 'final' && changes.status !== 'draft') return w;
     const blank: LessonPlan = { id: uid('lp-'), unitId, topicId: lesson.topicId, part: lesson.part, minutes: Math.round(lesson.minutes), objectives: [], methods: [], resources: [], stages: [], assessment: '', homework: '', status: 'draft', sourceIds: [], model: '', createdAt: t, updatedAt: t };
     return { ...w, plans: old ? w.plans.map((p) => (p.id === old.id ? { ...p, ...changes, updatedAt: t } : p)) : [...w.plans, { ...blank, ...changes }] };

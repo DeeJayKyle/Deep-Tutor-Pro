@@ -58,7 +58,7 @@ export function AccountMenu() {
               <li key={p.id}>
                 <button type="button" disabled={busy || p === me} onClick={() => void go(p)} className={cx('flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm', p === me ? 'font-medium' : 'hover:bg-panel2')}>
                   <span className="min-w-0 flex-1 truncate">{profileName(p)}</span>
-                  {p.lock && <Lock className="h-3.5 w-3.5 text-muted" aria-label="has a PIN" />}
+                  {p.lock && <Lock className="h-3.5 w-3.5 text-muted" aria-label="locked with a PIN or password" />}
                   {p === me && <Check className="h-4 w-4 text-good" aria-label="open now" />}
                 </button>
               </li>
@@ -107,7 +107,7 @@ export function AccountSettings() {
                     <Button size="sm" busy={switching} onClick={() => void go(p)}>
                       Open
                     </Button>
-                    {p.lock && <Badge>PIN</Badge>}
+                    {p.lock && <Badge>{p.lock.word ? 'Password' : 'PIN'}</Badge>}
                     {p.id && !p.lock && (
                       <Button
                         size="sm"
@@ -150,7 +150,7 @@ export function AccountSettings() {
       <Card title="Several people on one device">
         <ul className="list-disc space-y-2 pl-4 text-sm text-muted">
           <li>Each person has a library, programmes, notes, exams, students, marks, settings and Google key of their own. Nothing is shared between accounts.</li>
-          <li>Without a PIN, anyone who can use this device can open an account, also when it is signed in to the cloud. Each person sets the PIN of their own account. For the strongest protection of student records, use separate Windows or Android users.</li>
+          <li>Without a PIN or password, anyone who can use this device can open an account, also when it is signed in to the cloud. Each person sets their own. It also encrypts the students, marks and conversations of that account on this device; a password protects them best.</li>
           <li>Each account has a cloud sign-in of its own. Open the account first, then sign in above.</li>
         </ul>
       </Card>

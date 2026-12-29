@@ -28,6 +28,8 @@ import './state/assistant';
 import './state/books';
 import './state/create';
 import './state/freshness';
+import './state/followUp';
+import { loadReviews } from './state/reviews';
 import { startSteward } from './state/steward';
 import { DropAnywhere } from './ui/Autopilot';
 import { restoreJobs, resumeJobs } from './state/jobs';
@@ -301,7 +303,7 @@ export function App() {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
         await afterLoad();
-        await Promise.all([loadKey(), loadBackups(), loadSharing()]);
+        await Promise.all([loadKey(), loadBackups(), loadSharing(), loadReviews()]);
         if (cancelled) return;
         setReady(true);
         startTidying();

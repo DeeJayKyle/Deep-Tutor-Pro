@@ -2,7 +2,7 @@ import { plainText } from '../lib/markdown';
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { MoreButton } from '../ui/MoreButton';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanText, Shuffle, Trash2, Undo2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanLine, ScanText, Shuffle, Trash2, Undo2, Upload } from 'lucide-react';
 import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
@@ -36,11 +36,18 @@ import { usePaperHistory } from '../ui/paperHistory';
 import { WorkNote } from '../ui/WorkNote';
 import { useJobs } from '../state/jobs';
 import { PaperScores } from './PaperScores';
+import { AnswerSheets } from './AnswerSheets';
+import { Checklist } from './Checklist';
+import { ReviewsCard } from '../ui/Reviews';
+import { NewChecklist } from '../ui/NewChecklist';
+import { sheetItems } from '../lib/omr';
 import { A, Badge, Button, Card, Checkbox, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function AssessmentsView() {
   const route = useRoute();
   if (route.parts[1] === 'new') return <Builder />;
+  if (route.parts[1] && route.parts[2] === 'sheets') return <AnswerSheets key={route.parts[1]} id={route.parts[1]} />;
+  if (route.parts[1] && route.parts[2] === 'checklist') return <Checklist key={route.parts[1]} id={route.parts[1]} />;
   if (route.parts[1] && route.parts[2] === 'scores') return <PaperScores id={route.parts[1]} />;
   if (route.parts[1]) return <PaperEditor id={route.parts[1]} />;
   return <PaperList />;
@@ -50,6 +57,7 @@ function PaperList() {
   const ws = useWorkspace();
   const [scope, setScope] = useState<Scope>({});
   const [kind, setKind] = useState<'' | PaperKind>('');
+  const [checklist, setChecklist] = useState(false);
   const inside = new Set(ws.units.filter((u) => inScope(u, scope)).map((u) => u.id));
   const everything = Object.values(scope).every((v) => v === undefined);
   const papers = ws.papers.filter((p) => (everything || inside.has(p.unitId)) && (!kind || p.kind === kind)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -62,12 +70,18 @@ function PaperList() {
       actions={
         <>
           {ws.units.length > 0 && <CreateAllButton scope={scope} variant="secondary" />}
+          {ws.units.length > 0 && (
+            <Button icon={<ListChecks className="h-4 w-4" />} onClick={() => setChecklist(true)}>
+              New checklist
+            </Button>
+          )}
           <LinkButton to="/assessments/new" variant="primary" icon={<Plus className="h-4 w-4" />}>
             New assessment
           </LinkButton>
         </>
       }
     >
+      {checklist && <NewChecklist onClose={() => setChecklist(false)} />}
       <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
         <ScopeFilter value={scope} onChange={setScope} />
         <Select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as PaperKind | '')}>
@@ -614,7 +628,7 @@ function PaperEditor({ id }: { id: string }) {
 
   const duplicate = () => {
     const t = now();
-    const copy: Paper = { ...structuredClone(paper), id: uid('pp-'), title: `${paper.title} (copy)`, status: 'draft', createdAt: t, updatedAt: t };
+    const copy: Paper = { ...structuredClone(paper), id: uid('pp-'), title: `${paper.title} (copy)`, reviews: undefined, status: 'draft', createdAt: t, updatedAt: t };
     upsert('papers', copy);
     navigate(`/assessments/${copy.id}`);
   };
@@ -901,6 +915,16 @@ function PaperEditor({ id }: { id: string }) {
                   <LinkButton className="w-full" to={`/assessments/${paper.id}/scores`}>
                     Marks and analysis by question
                   </LinkButton>
+                  {sheetItems(paper).length > 0 && (
+                    <LinkButton className="w-full" to={`/assessments/${paper.id}/sheets`} icon={<ScanLine className="h-4 w-4" />}>
+                      Answer sheets: print and read
+                    </LinkButton>
+                  )}
+                  {paper.kind === 'practical' && (
+                    <LinkButton className="w-full" to={`/assessments/${paper.id}/checklist`} icon={<ListChecks className="h-4 w-4" />}>
+                      Mark by checklist
+                    </LinkButton>
+                  )}
                   <LinkButton className="w-full" to="/solve" query={{ unit: unit.id, mode: 'mark' }} icon={<ScanText className="h-4 w-4" />}>
                     Get help marking a script
                   </LinkButton>
@@ -908,6 +932,7 @@ function PaperEditor({ id }: { id: string }) {
               )}
             </div>
           </Card>
+          <ReviewsCard paper={paper} />
           {unit && paper.topicIds.length > 0 && (
             <Card title="Topics examined">
               <ul className="space-y-1 text-xs">

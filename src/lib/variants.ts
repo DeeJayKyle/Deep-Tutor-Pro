@@ -81,7 +81,7 @@ export function makeVariants(paper: Paper, t: string, seed = [...paper.id].reduc
   const next = random(seed);
   let kept = 0;
   const copy = (label: string, sections: PaperSection[]): Paper => {
-    const { edits: _edits, ...rest } = paper;
+    const { edits: _edits, reviews: _reviews, ...rest } = paper;
     return {
       ...rest,
       id: uid('pp-'),

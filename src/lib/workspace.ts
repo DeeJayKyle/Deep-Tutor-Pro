@@ -17,7 +17,7 @@ import type {
   GradeComponent,
   MarkEntry,
   Note,
-  NoteProposal, OutlineProposal,
+  NoteProposal, OutlineProposal, PaperReview,
   Paper,
   Programme,
   Question,
@@ -319,6 +319,17 @@ const normSamples = (v: unknown): Settings['samples'] =>
 const normProposal = (v: unknown): NoteProposal | undefined =>
   isObj(v) && str(v.markdown) ? { markdown: str(v.markdown), reason: oneOf(v.reason, ['references', 'online', 'edit'] as const, 'references'), summary: str(v.summary), base: str(v.base), sourceIds: strs(v.sourceIds), model: str(v.model), createdAt: str(v.createdAt) } : undefined;
 
+const normReview = (v: Raw): PaperReview => ({
+  id: id(v.id, 'rv-'),
+  by: str(v.by).slice(0, 100),
+  at: str(v.at, now()),
+  verdict: oneOf(v.verdict, ['ready', 'changes'] as const, 'changes'),
+  summary: str(v.summary).slice(0, 5000),
+  stamp: str(v.stamp),
+  comments: arr(v.comments)
+    .map((c) => ({ questionId: str(c.questionId), text: str(c.text).slice(0, 5000), ...(c.done === true ? { done: true } : {}) }))
+    .filter((c) => c.questionId && c.text.trim()),
+});
 const normPlan = (p: Raw): Plan => ({
   state: oneOf(p.state, ['waiting', 'asked', 'done', 'dismissed'] as const, 'dismissed'),
   steps: arr(p.steps).map((s) => ({ action: isObj(s.action) ? s.action : {}, text: str(s.text), result: str(s.result) || undefined, link: /^\/[^/]/.test(str(s.link)) ? str(s.link) : undefined, failed: Boolean(s.failed) || undefined, skipped: Boolean(s.skipped) || undefined })),
@@ -495,6 +506,7 @@ function normalizeFields(input: unknown): Workspace {
         formatId: str(p.formatId) || undefined,
         status: oneOf(p.status, ['draft', 'final'] as const, 'draft'),
         model: str(p.model),
+        ...(arr(p.reviews).length ? { reviews: arr(p.reviews).map(normReview) } : {}),
         createdAt: str(p.createdAt, t),
         updatedAt: str(p.updatedAt, t),
       }),
@@ -527,6 +539,7 @@ function normalizeFields(input: unknown): Workspace {
           ...(str(m.year) ? { year: str(m.year) } : {}),
           ...(arr(m.history).length ? { history: arr(m.history).map((h): MarkChange => ({ at: str(h.at), from: cellValue(h.from), to: cellValue(h.to) })) } : {}),
           ...(isObj(m.items) ? { items: Object.fromEntries(Object.entries(m.items).filter((e): e is [string, number] => Number.isFinite(score(e[1]))).map(([k, v]) => [k, score(v)!])) } : {}),
+          ...(isObj(m.steps) ? { steps: Object.fromEntries(Object.entries(m.steps).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x >= 0) : []])) } : {}),
           paperId: str(m.paperId) || undefined,
           remark: str(m.remark),
           updatedAt: str(m.updatedAt, t),
@@ -572,6 +585,7 @@ function normalizeFields(input: unknown): Workspace {
           from: str(l.from),
           until: str(l.until),
           off: strs(l.off),
+          ...(str(l.run) ? { run: str(l.run) } : {}),
           createdAt: str(l.createdAt, t),
           updatedAt: str(l.updatedAt) || undefined,
         }),
@@ -676,6 +690,7 @@ export function normStudent(s: Raw): Student {
     sponsorship: str(s.sponsorship),
     status: oneOf(s.status, ['Active', 'Suspended', 'Deferred', 'Discontinued', 'Completed', 'Graduated'] as const, 'Active'),
     notes: str(s.notes),
+    ...(isObj(s.comments) ? { comments: Object.fromEntries(Object.entries(s.comments).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1])) } : {}),
     createdAt: str(s.createdAt, t),
     updatedAt: str(s.updatedAt, t),
   };

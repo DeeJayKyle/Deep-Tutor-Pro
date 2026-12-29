@@ -42,7 +42,7 @@ export function courseOf(ws: Workspace, scope: Scope, opts: { title: string; pap
   const references = free(ws.references.filter((r) => used.has(r.id) && r.category !== 'image')).map((r) => ({ ...bare(r), text: '', recordOnly: true, folder: undefined, unitIds: r.unitIds.filter((id) => mine.has(id)) }));
   const known = new Set(references.map((r) => r.id));
   const bank = free(ws.bank.filter((q) => mine.has(q.unitId))).map(bare);
-  const papers = opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined })) : [];
+  const papers = opts.papers ? free(ws.papers.filter((p) => mine.has(p.unitId))).map((p) => ({ ...bare(p), formatId: undefined, reviews: undefined })) : [];
   const shown = picturesIn([...notes, ...bank, ...papers]);
   return {
     title: opts.title.trim() || 'Course',
@@ -85,7 +85,7 @@ export function unpackCourse(text: string): SharedCourse {
       notes: clean.notes.map((n) => ({ ...bare(n), status: 'draft' as const, proposal: undefined })),
       plans: clean.plans.map((p) => ({ ...bare(p), status: 'draft' as const })),
       bank: clean.bank.map(bare),
-      papers: clean.papers.map((p) => ({ ...bare(p), status: 'draft' as const })),
+      papers: clean.papers.map((p) => ({ ...bare(p), reviews: undefined, status: 'draft' as const })),
       references: clean.references.map((r) => ({ ...bare(r), text: '', recordOnly: true })),
       pictures: clean.pictures.map(bare),
     },

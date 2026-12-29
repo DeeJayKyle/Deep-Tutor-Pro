@@ -1,6 +1,6 @@
 import type { TaughtLesson, Unit, Workspace } from './model';
 import { hoursOf } from './scheme';
-import { minutes, mondayOf, sessionsOf, type Session } from './timetable';
+import { currentRun, minutes, mondayOf, sessionsOf, type Session } from './timetable';
 import { now } from './workspace';
 
 // The record of work: what became of each lesson. The timetable and the scheme
@@ -21,9 +21,11 @@ export const unrecorded = (sessions: Session[], from: string, date: string, time
   sessions.filter((s) => !s.record && s.date >= from && (s.date < date || (s.date === date && minutes(s.lesson.end) <= minutes(time))));
 
 export const RECORD_HEAD = ['Week', 'Date', 'Time', 'Hours', 'Topic', 'Outcome', 'Remarks'];
-export function recordRows(ws: Workspace, unit: Unit): (string | number)[][] {
-  const list = ws.taught.filter((r) => r.unitId === unit.id).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
-  const first = [sessionsOf({ units: [unit], lessons: ws.lessons, settings: ws.settings, taught: ws.taught })[0]?.date, list[0]?.date].filter((d): d is string => !!d).sort()[0];
+/** Of one semester. A record whose lesson was deleted stays with every one of them. */
+export function recordRows(ws: Workspace, unit: Unit, run = currentRun(ws, unit.id)): (string | number)[][] {
+  const others = new Set(ws.lessons.filter((l) => l.unitId === unit.id && (l.run ?? '') !== run).map((l) => l.id));
+  const list = ws.taught.filter((r) => r.unitId === unit.id && !others.has(r.lessonId)).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const first = [sessionsOf({ units: [unit], lessons: ws.lessons.filter((l) => (l.run ?? '') === run), settings: ws.settings, taught: ws.taught })[0]?.date, list[0]?.date].filter((d): d is string => !!d).sort()[0];
   return list.map((r) => [
     Math.round((Date.parse(mondayOf(r.date)) - Date.parse(mondayOf(first))) / (7 * 864e5)) + 1,
     r.date,

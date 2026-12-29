@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, CalendarOff, Bell, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CalendarOff, CalendarPlus, Bell, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Lesson } from '../lib/model';
 import { addDays, between, clashes, datesOf, dayName, daysBetween, lessonProblem, minutes, mondayOf, readiness, sessionsOf, spansOf, today, unprepared, weekday, weekdayName, type Session } from '../lib/timetable';
 import { now, uid, unitLabel } from '../lib/workspace';
@@ -16,6 +16,7 @@ import { LessonPlanLink } from '../ui/LessonPlanLink';
 import { RecordButton } from '../ui/Record';
 import { TopicState } from '../ui/TopicState';
 import { RemindersDialog } from '../ui/Reminders';
+import { NewSemester } from '../ui/NewSemester';
 import { usePrefs } from '../lib/prefs';
 import { useBinned } from '../ui/binned';
 import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
@@ -28,6 +29,7 @@ export default function TimetableView() {
   const [editing, setEditing] = useState<Lesson | null>(null);
   const [holidays, setHolidays] = useState(false);
   const [reminding, setReminding] = useState(false);
+  const [semester, setSemester] = useState(route.query.get('semester') === 'new');
   const { remindBefore } = usePrefs();
   const [register, setRegister] = useState<Session | null>(null);
   const asked = route.query.get('week') ?? '';
@@ -42,7 +44,7 @@ export default function TimetableView() {
   const go = (week: string) => navigate('/timetable', { week }, true);
   const fresh = (): Lesson => {
     const last = ws.lessons[ws.lessons.length - 1];
-    return { id: uid('l-'), unitId: '', day: 1, start: last?.start ?? '08:00', end: last?.end ?? '10:00', room: last?.room ?? '', from: last?.from ?? start, until: last?.until ?? addDays(start, 16 * 7 - 1), off: [], createdAt: now() };
+    return { id: uid('l-'), unitId: '', day: 1, start: last?.start ?? '08:00', end: last?.end ?? '10:00', room: last?.room ?? '', from: last?.from ?? start, until: last?.until ?? addDays(start, 16 * 7 - 1), off: [], ...(last?.run ? { run: last.run } : {}), createdAt: now() };
   };
   const toCalendar = () =>
     run('ics', async () => {
@@ -66,6 +68,9 @@ export default function TimetableView() {
           <>
           {ws.lessons.length > 0 && (
             <>
+              <Button icon={<CalendarPlus className="h-4 w-4" />} onClick={() => setSemester(true)}>
+                New semester
+              </Button>
               <Button icon={<CalendarOff className="h-4 w-4" />} onClick={() => setHolidays(true)}>
                 Holidays
               </Button>
@@ -84,6 +89,7 @@ export default function TimetableView() {
         )
       }
     >
+      {semester && ws.units.length > 0 && <NewSemester onClose={() => (setSemester(false), route.query.get('semester') && navigate('/timetable', {}, true))} />}
       {!ws.units.length ? (
         <Empty icon={<CalendarDays className="h-8 w-8" />} title="First your course units" action={<LinkButton to="/curriculum" query={{ import: '1' }} variant="primary">Import a curriculum</LinkButton>}>
           A lesson belongs to a course unit. Import your curriculum or add a unit, then plan your week.

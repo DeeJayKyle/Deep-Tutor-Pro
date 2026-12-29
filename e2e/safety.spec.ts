@@ -53,8 +53,8 @@ test('with a PIN, students are not readable in the storage, and come back after 
   await page.waitForTimeout(800);
   expect((await readableIn(page)).name).toBe(true); // the search itself works
   await page.getByLabel('New PIN').fill('4829');
-  await page.getByLabel('Repeat the PIN').fill('4829');
-  await page.getByRole('button', { name: 'Set PIN' }).click();
+  await page.getByLabel('Repeat it').fill('4829');
+  await page.getByRole('button', { name: 'Protect this account' }).click();
   await expect(page.getByText(/only this code opens the account/)).toBeVisible();
   await page.waitForTimeout(1500);
   const readable = await readableIn(page);

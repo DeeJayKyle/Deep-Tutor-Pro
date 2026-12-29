@@ -43,8 +43,8 @@ test('PIN: locks the account at the start, and the recovery code opens it', asyn
   await seed(page);
   await page.goto('/#/settings?tab=accounts');
   await page.getByLabel('New PIN').fill('4821');
-  await page.getByLabel('Repeat the PIN').fill('4821');
-  await page.getByRole('button', { name: 'Set PIN' }).click();
+  await page.getByLabel('Repeat it').fill('4821');
+  await page.getByRole('button', { name: 'Protect this account' }).click();
   const code = (await page.getByTestId('recovery-code').textContent())!;
   await page.getByRole('button', { name: 'I have written it down' }).click();
   await page.getByRole('button', { name: 'Lock now' }).click();
@@ -71,7 +71,7 @@ test('PIN: locks the account at the start, and the recovery code opens it', asyn
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('main h1')).toBeVisible();
   await page.goto('/#/settings?tab=accounts');
-  await expect(page.getByRole('button', { name: 'Set PIN' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Protect this account' })).toBeVisible();
 });
 
 test('PIN: an open question cannot be seen or answered while the account is locked', async ({ page }) => {
@@ -79,8 +79,8 @@ test('PIN: an open question cannot be seen or answered while the account is lock
   await page.clock.install();
   await page.goto('/#/settings?tab=accounts');
   await page.getByLabel('New PIN').fill('4821');
-  await page.getByLabel('Repeat the PIN').fill('4821');
-  await page.getByRole('button', { name: 'Set PIN' }).click();
+  await page.getByLabel('Repeat it').fill('4821');
+  await page.getByRole('button', { name: 'Protect this account' }).click();
   await page.getByRole('button', { name: 'I have written it down' }).click();
   await page.goto('/#/timetable');
   await page.getByRole('button', { name: 'Add lesson' }).click();
@@ -105,7 +105,7 @@ test('a course goes to a colleague as a file, without students', async ({ page, 
   await accessible(page);
   const other = await (await browser.newContext()).newPage();
   await other.goto('/#/share');
-  await other.locator('input[type=file][accept*=json]').setInputFiles({ name: 'course.json', mimeType: 'application/json', buffer: readFileSync(path) });
+  await other.locator('input[type=file][accept*=json]').first().setInputFiles({ name: 'course.json', mimeType: 'application/json', buffer: readFileSync(path) });
   await expect(other.getByRole('dialog').getByText('from Mr. Kyle')).toBeVisible();
   await other.getByRole('button', { name: 'Add to my courses' }).click();
   await expect(other.getByText(/items added/)).toBeVisible();

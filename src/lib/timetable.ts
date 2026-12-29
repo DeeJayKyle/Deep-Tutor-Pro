@@ -70,14 +70,37 @@ export function datesOf(l: Lesson, skipped = false): string[] {
   return out;
 }
 
+export interface Run {
+  run: string;
+  from: string;
+  until: string;
+  lessons: Lesson[];
+}
+/** The semesters a unit is in the timetable for, oldest first. */
+export function runsOf(ws: Pick<Workspace, 'lessons'>, unitId: string): Run[] {
+  const runs = new Map<string, Run>();
+  for (const l of ws.lessons) {
+    if (l.unitId !== unitId) continue;
+    const r = runs.get(l.run ?? '');
+    if (!r) runs.set(l.run ?? '', { run: l.run ?? '', from: l.from, until: l.until, lessons: [l] });
+    else Object.assign(r, { from: l.from < r.from ? l.from : r.from, until: l.until > r.until ? l.until : r.until, lessons: [...r.lessons, l] });
+  }
+  return [...runs.values()].sort((a, b) => a.from.localeCompare(b.from));
+}
+/** The semester that is going on, or comes next, or else the last one. */
+export function currentRun(ws: Pick<Workspace, 'lessons'>, unitId: string, date = today()): string {
+  const runs = runsOf(ws, unitId);
+  return (runs.find((r) => r.until >= date) ?? runs[runs.length - 1])?.run ?? '';
+}
+
 /** All lessons of the units in the order they are given, each with its topics. What was not taught moves on to the next. */
 export function sessionsOf(ws: Pick<Workspace, 'lessons' | 'units'> & { settings?: Pick<Workspace['settings'], 'holidays'>; taught?: TaughtLesson[] }): Session[] {
   const records = new Map(ws.taught?.map((r) => [`${r.lessonId}/${r.date}`, r]));
   const free = new Set(ws.settings?.holidays);
   const all: Session[] = [];
-  for (const unit of ws.units) {
-    const mine = ws.lessons
-      .filter((l) => l.unitId === unit.id)
+  // Each run of lessons is a semester of its own: it starts at the first topic again.
+  for (const { unit, lessons } of ws.units.flatMap((unit) => runsOf(ws, unit.id).map(({ lessons }) => ({ unit, lessons })))) {
+    const mine = lessons
       .flatMap((lesson) => datesOf(lesson).filter((d) => !free.has(d)).map((date) => {
         const record = records.get(`${lesson.id}/${date}`);
         return { lesson, date, minutes: ((minutes(lesson.end) - minutes(lesson.start)) * (record?.covered ?? 100)) / 100, ...(record ? { record } : {}) };

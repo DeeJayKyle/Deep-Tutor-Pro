@@ -30,6 +30,8 @@ export const useLocked = (): boolean =>
     isLocked,
   );
 export const hasPin = (): boolean => !!mine();
+/** What the account is opened with, in words. */
+export const lockWord = (): 'password' | 'PIN' => (mine()?.word ? 'password' : 'PIN');
 export const lockNow = (): void => {
   if (mine()) set(true);
 };
@@ -44,7 +46,7 @@ export async function check(typed: string): Promise<'pin' | 'recovery'> {
   if (wait) throw new Error(waiting(wait));
   const how = await tryLock(lock, typed);
   noteTry(id, !!how);
-  if (!how) throw new Error(waitFor(id) ? waiting(waitFor(id)) : 'This is not the PIN of this account.');
+  if (!how) throw new Error(waitFor(id) ? waiting(waitFor(id)) : `This is not the ${lock.word ? 'password' : 'PIN'} of this account.`);
   return how;
 }
 /** The recovery code takes the PIN away, so that a new one can be set. */

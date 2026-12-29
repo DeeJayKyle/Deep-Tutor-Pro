@@ -4,7 +4,7 @@ import { buildXlsx, exportDocument, fileName, saveBlob } from '../lib/exporters'
 import type { LessonPlan, LessonStage, Unit } from '../lib/model';
 import { fitStages, hoursOf, isPlanned, lessonMarkdown, lessonTitle, objectivesOf, paceOf, planMinutes, SCHEME_HEAD, schemeMarkdown, schemeOf, schemeRows, usualStages, type SchemeLesson } from '../lib/scheme';
 import { unitsIn, unitTerm, type Scope } from '../lib/scope';
-import { dayName } from '../lib/timetable';
+import { currentRun, dayName, runsOf } from '../lib/timetable';
 import { unitLabel } from '../lib/workspace';
 import { docMeta, plural, programmeTitle } from '../state/helpers';
 import { useJobs } from '../state/jobs';
@@ -16,7 +16,7 @@ import { RecordButton, RecordCard } from '../ui/Record';
 import { FormButtons } from '../ui/WordForms';
 import { planContent } from '../lib/wordForm';
 import { useBinned } from '../ui/binned';
-import { A, Badge, Button, Card, EditableText, Empty, Field, Input, LinesEditor, LinkButton, Page, Progress, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, EditableText, Empty, Field, Input, LinesEditor, LinkButton, Page, Progress, Select, useAction, useUi } from '../ui/kit';
 
 const classNameOf = (ws: ReturnType<typeof useWorkspace>, unit: Unit) =>
   ws.classes.find((c) => c.programmeId === unit.programmeId && c.year === unit.year && c.semester === unit.semester)?.name ?? unitTerm(unit);
@@ -81,10 +81,13 @@ export function SchemeTab({ unit }: { unit: Unit }) {
   const route = useRoute();
   const { toast, confirm } = useUi();
   const { run, busy } = useAction();
-  const scheme = useMemo(() => schemeOf(ws, unit), [ws, unit]);
+  const runs = runsOf(ws, unit.id);
+  const asked = route.query.get('run');
+  const semester = runs.find((r) => r.run === asked)?.run ?? currentRun(ws, unit.id);
+  const scheme = useMemo(() => schemeOf(ws, unit, semester), [ws, unit, semester]);
   const { lessons } = scheme;
   const working = useJobs().some((j) => j.id.startsWith(`plans-${unit.id}`) && j.status === 'running');
-  const open = (n?: number) => navigate(`/units/${unit.id}`, { tab: 'scheme', ...(n ? { lesson: String(n) } : {}) });
+  const open = (n?: number) => navigate(`/units/${unit.id}`, { tab: 'scheme', ...(asked !== null ? { run: semester } : {}), ...(n ? { lesson: String(n) } : {}) });
   const chosen = lessons.find((l) => l.number === Number(route.query.get('lesson')));
   const missing = lessons.filter((l) => !isPlanned(l) && l.plan?.status !== 'final').length;
   const pace = paceOf(unit);
@@ -140,6 +143,17 @@ export function SchemeTab({ unit }: { unit: Unit }) {
           </Button>
         )}
       </div>
+      {runs.length > 1 && (
+        <Field label="Semester" className="max-w-xs">
+          <Select value={semester} onChange={(e) => navigate(`/units/${unit.id}`, { tab: 'scheme', run: e.target.value })}>
+            {runs.map((r) => (
+              <option key={r.run} value={r.run}>
+                {dayName(r.from, 'short')} – {dayName(r.until, 'short')}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       {scheme.timetabled ? (
         <p className="text-sm text-muted">
           Dates and lengths come from <A to="/timetable">your timetable</A>. Change the outline or the timetable, and the scheme follows.
@@ -181,7 +195,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
           </li>
         ))}
       </ol>
-      <RecordCard unit={unit} />
+      <RecordCard unit={unit} run={semester} />
       {scheme.spare.length > 0 && <Spare plans={scheme.spare} unit={unit} />}
     </div>
   );
@@ -288,7 +302,7 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
       </div>
       <div className="flex flex-wrap gap-2">
         {notes.some((n) => n.markdown.trim()) && (
-          <LinkButton to="/teach" query={{ unit: unit.id, lesson: String(l.number) }} icon={<Presentation className="h-4 w-4" />}>
+          <LinkButton to="/teach" query={{ ...(l.session?.lesson.run ? { run: l.session.lesson.run } : {}), unit: unit.id, lesson: String(l.number) }} icon={<Presentation className="h-4 w-4" />}>
             Teach
           </LinkButton>
         )}

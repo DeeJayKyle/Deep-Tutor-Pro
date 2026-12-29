@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react';
+import { ListChecks, ScanLine } from 'lucide-react';
 import { plainText } from '../lib/markdown';
-import { scoresFor, parseScore } from '../lib/grading';
-import { ENOUGH, itemStats, onScale, scriptTotal, unmarked } from '../lib/itemAnalysis';
-import { applyCells, type CellChange } from '../lib/marksheet';
-import type { MarkEntry, Paper } from '../lib/model';
+import { parseScore } from '../lib/grading';
+import { ENOUGH, itemStats, scriptTotal, unmarked } from '../lib/itemAnalysis';
+import type { MarkEntry, Paper, Student } from '../lib/model';
+import { sheetItems } from '../lib/omr';
 import { numbered, paperMarks } from '../lib/papers';
 import { isLocked, schemeOf, sheetOf } from '../lib/results';
-import { fullName, now, uid } from '../lib/workspace';
+import { itemsOf, putItems, type Place } from '../lib/scripts';
+import { fullName } from '../lib/workspace';
 import { plural } from '../state/helpers';
-import { undoable, update, useWorkspace } from '../state/store';
-import { Card, Button, Empty, Field, Page, Select, cx, useUi } from '../ui/kit';
+import { update, useWorkspace } from '../state/store';
+import { useMarkingPlace } from '../ui/MarkingPlace';
+import { SendTotals } from '../ui/SendTotals';
+import { Card, Empty, LinkButton, Page, cx } from '../ui/kit';
 
 const VERDICT = { hard: 'Too hard: under 30% of its marks were earned', easy: 'Too easy: over 90% of its marks were earned', unclear: 'Weak students did as well as strong ones: check the wording and the key', '': '' } as const;
 
@@ -17,14 +21,7 @@ const VERDICT = { hard: 'Too hard: under 30% of its marks were earned', easy: 'T
 export function PaperScores({ id }: { id: string }) {
   const ws = useWorkspace();
   const paper = ws.papers.find((p) => p.id === id);
-  const unit = ws.units.find((u) => u.id === paper?.unitId);
-  const classes = ws.classes.filter((c) => !unit || !c.programmeId || c.programmeId === unit.programmeId);
-  const linked = ws.marks.find((m) => m.paperId === id);
-  const linkedClass = ws.students.find((s) => s.id === linked?.studentId)?.classId;
-  const [classId, setClassId] = useState(linkedClass ?? classes.find((c) => c.year === unit?.year)?.id ?? classes[0]?.id ?? '');
-  const components = schemeOf(ws.settings, unit).components;
-  const [componentId, setComponentId] = useState(linked?.componentId ?? components.find((c) => /exam/i.test(c.name) === (paper?.kind === 'exam'))?.id ?? components[0]?.id ?? '');
-  const students = useMemo(() => ws.students.filter((s) => s.classId === classId).sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)), [ws.students, classId]);
+  const { unit, students, at, pickers } = useMarkingPlace(paper);
   if (!paper || !unit)
     return (
       <Page title="Marks by question" back={{ to: '/assessments', label: 'Assessments' }}>
@@ -33,84 +30,42 @@ export function PaperScores({ id }: { id: string }) {
     );
   return (
     <Page back={{ to: `/assessments/${id}`, label: paper.title }} title="Marks by question" subtitle="Type what each student got for each question. The totals can go to the marks sheet, and you see which questions were too hard or too easy.">
-      <div className="mb-4 grid max-w-2xl gap-3 sm:grid-cols-2">
-        <Field label="Class">
-          <Select value={classId} onChange={(e) => setClassId(e.target.value)}>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Column of the marks sheet">
-          <Select value={componentId} onChange={(e) => setComponentId(e.target.value)}>
-            {components.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} (out of {c.maxScore})
-              </option>
-            ))}
-          </Select>
-        </Field>
+      {pickers}
+      <div className="mb-4 flex flex-wrap gap-2">
+        {sheetItems(paper).length > 0 && (
+          <LinkButton to={`/assessments/${id}/sheets`} icon={<ScanLine className="h-4 w-4" />}>
+            Read answer sheets
+          </LinkButton>
+        )}
+        {paper.kind === 'practical' && (
+          <LinkButton to={`/assessments/${id}/checklist`} icon={<ListChecks className="h-4 w-4" />}>
+            Mark by checklist
+          </LinkButton>
+        )}
       </div>
-      {students.length === 0 ? <Empty title="No students in this class" /> : <Sheet paper={paper} unitId={unit.id} classId={classId} componentId={componentId} students={students} />}
+      {students.length === 0 ? <Empty title="No students in this class" /> : <Sheet paper={paper} at={at} students={students} />}
       <Analysis paper={paper} marks={ws.marks} />
     </Page>
   );
 }
 
-function Sheet({ paper, unitId, classId, componentId, students }: { paper: Paper; unitId: string; classId: string; componentId: string; students: ReturnType<typeof useWorkspace>['students'] }) {
+function Sheet({ paper, at, students }: { paper: Paper; at: Place; students: Student[] }) {
   const ws = useWorkspace();
-  const { toast, confirm } = useUi();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { unitId, componentId } = at;
   const questions = numbered(paper);
   const of = paperMarks(paper);
-  const unit = ws.units.find((u) => u.id === unitId);
-  const component = schemeOf(ws.settings, unit).components.find((c) => c.id === componentId);
-  const entry = (studentId: string): MarkEntry | undefined => ws.marks.find((m) => m.studentId === studentId && m.unitId === unitId && m.componentId === componentId && (m.attempt ?? 1) === 1);
-  const entries = new Map(students.map((s) => [s.id, entry(s.id)]));
-  const itemsOf = (studentId: string) => {
-    const m = entries.get(studentId);
-    return m?.paperId === paper.id ? (m.items ?? {}) : {};
-  };
+  const component = schemeOf(ws.settings, ws.units.find((u) => u.id === unitId)).components.find((c) => c.id === componentId);
   const put = (studentId: string, questionId: string, input: string, max: number) => {
     const key = `${studentId}|${questionId}`;
     const parsed = parseScore(input, max);
     setErrors(({ [key]: _gone, ...rest }) => (parsed.ok ? rest : { ...rest, [key]: parsed.error }));
-    if (!parsed.ok) return;
-    update((w) => {
-      if (isLocked(w, studentId, unitId)) return w;
-      const at = w.marks.findIndex((m) => m.studentId === studentId && m.unitId === unitId && m.componentId === componentId && (m.attempt ?? 1) === 1);
-      const was = at >= 0 ? w.marks[at] : undefined;
-      const { [questionId]: _was, ...items } = was?.paperId === paper.id ? (was.items ?? {}) : {};
-      const next = { ...items, ...(parsed.value === null ? {} : { [questionId]: parsed.value }) };
-      const entry: MarkEntry = { ...(was ?? { id: uid('m-'), studentId, unitId, componentId, score: null, remark: '' }), paperId: paper.id, items: next, updatedAt: now() };
-      return { ...w, marks: at >= 0 ? w.marks.map((m, i) => (i === at ? entry : m)) : [...w.marks, entry] };
-    });
-  };
-  const ready = students.filter((s) => Object.keys(itemsOf(s.id)).length && !unmarked(paper, itemsOf(s.id)) && !isLocked(ws, s.id, unitId));
-  const send = async () => {
-    if (!component) return;
-    const changes = ready.flatMap((s): CellChange[] => {
-      const before = scoresFor(ws.marks, s.id, unitId)[component.id] ?? null;
-      const after = onScale(scriptTotal(paper, itemsOf(s.id)), of, component.maxScore);
-      return before === after ? [] : [{ studentId: s.id, componentId: component.id, before, after }];
-    });
-    if (!changes.length) return toast('The marks sheet has these totals already', 'info');
-    const replaced = changes.filter((c) => c.before !== null).length;
-    if (replaced && !(await confirm(`Replace ${plural(replaced, 'mark')} that ${replaced === 1 ? 'is' : 'are'} on the sheet?`, { ok: 'Replace', detail: 'The old marks stay in the history of each mark.' }))) return;
-    const year = ws.classes.find((c) => c.id === classId)?.academicYear || ws.settings.academicYear;
-    const undo = undoable((w) => ({ ...w, marks: applyCells(w.marks, unitId, changes, undefined, { year }) }));
-    toast(`${plural(changes.length, 'mark')} put into “${component.name}”`, 'good', { label: 'Undo', run: undo });
+    if (parsed.ok) update((w) => putItems(w, studentId, at, { [questionId]: parsed.value }));
   };
   return (
     <Card
       title={`Out of ${of}`}
-      actions={
-        <Button size="sm" variant="primary" disabled={!ready.length || !component || !of} onClick={() => void send()}>
-          Put {ready.length || ''} totals into the marks sheet
-        </Button>
-      }
+      actions={<SendTotals paper={paper} at={at} students={students} />}
     >
       {component && component.maxScore !== of && (
         <p className="mb-3 text-xs text-muted">
@@ -133,7 +88,7 @@ function Sheet({ paper, unitId, classId, componentId, students }: { paper: Paper
           </thead>
           <tbody>
             {students.map((s) => {
-              const items = itemsOf(s.id);
+              const items = itemsOf(ws.marks, s.id, at);
               const locked = isLocked(ws, s.id, unitId);
               const left = unmarked(paper, items);
               return (

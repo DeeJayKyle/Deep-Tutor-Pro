@@ -146,11 +146,11 @@ export function RecordPrompt() {
 }
 
 /** The record of work of a unit, to look at and to hand in. */
-export function RecordCard({ unit }: { unit: Unit }) {
+export function RecordCard({ unit, run: semester }: { unit: Unit; run?: string }) {
   const ws = useWorkspace();
   const { toast } = useUi();
   const { run, busy } = useAction();
-  const rows = useMemo(() => recordRows(ws, unit), [ws, unit]);
+  const rows = useMemo(() => recordRows(ws, unit, semester), [ws, unit, semester]);
   if (!rows.length) return null;
   const title = `Record of work ${unitLabel(unit)}`;
   const save = (format: 'docx' | 'pdf' | 'xlsx') =>

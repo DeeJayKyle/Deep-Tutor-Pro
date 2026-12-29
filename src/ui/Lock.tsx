@@ -4,16 +4,18 @@ import { KeyRound, Lock as LockIcon, LockOpen } from 'lucide-react';
 import { canLock } from '../lib/pin';
 import { addProfile, currentProfile, useProfiles } from '../lib/profiles';
 import { profileName, switchTo } from '../state/accounts';
-import { hasPin, lockNow, removePin, setPin, unlock } from '../state/lock';
+import { hasPin, lockNow, lockWord, removePin, setPin, unlock } from '../state/lock';
 import { store } from '../state/store';
 import { Button, Card, Field, Input, Modal, useAction, useUi } from './kit';
 
-const digits = { inputMode: 'numeric' as const, maxLength: 12, autoComplete: 'off' };
+const secret = { maxLength: 64, autoComplete: 'off', autoCapitalize: 'none', spellCheck: false };
 
 /** Stands in front of everything until the PIN of the account is given. */
 export function LockScreen() {
   const list = useProfiles();
   const me = list.find((p) => p.id === currentProfile())!;
+  const word = lockWord();
+  const name = word === 'PIN' ? 'PIN' : 'Password';
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,8 +71,8 @@ export function LockScreen() {
           }
         }}
       >
-        <Field label={help ? 'PIN or recovery code' : 'PIN'}>
-          <Input ref={field} type={help ? 'text' : 'password'} autoComplete="off" inputMode={help ? 'text' : 'numeric'} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <Field label={help ? `${name} or recovery code` : name}>
+          <Input ref={field} type={help ? 'text' : 'password'} autoComplete="off" inputMode={help || word === 'password' ? 'text' : 'numeric'} autoCapitalize="none" value={typed} onChange={(e) => setTyped(e.target.value)} />
         </Field>
         {error && (
           <p role="alert" className="text-sm text-bad">
@@ -83,11 +85,11 @@ export function LockScreen() {
       </form>
       {help ? (
         <p className="max-w-sm text-sm text-muted">
-          Type the recovery code you were given when the PIN was set. It opens the account and removes the PIN. Without either, the account cannot be opened. You can start a new account and bring your work into it from a backup or your cloud copy. Students and marks come back only from a backup.
+          Type the recovery code you were given when the {word} was set. It opens the account and removes the {word}. Without either, the account cannot be opened. You can start a new account and bring your work into it from a backup or your cloud copy. Students and marks come back only from a backup.
         </p>
       ) : (
         <button type="button" className="text-sm text-accent underline underline-offset-2" onClick={() => setHelp(true)}>
-          Forgotten PIN
+          Forgotten {word}
         </button>
       )}
       {(list.length > 1 || help) && (
@@ -127,8 +129,9 @@ export function PinCard() {
   const [repeat, setRepeat] = useState('');
   const [code, setCode] = useState('');
   const on = hasPin();
+  const word = lockWord();
   return (
-    <Card title="PIN for this account">
+    <Card title="PIN or password for this account">
       {!canLock() ? (
         <p className="text-sm text-muted">A PIN needs the Windows or Android app, or an address that starts with https.</p>
       ) : on ? (
@@ -139,19 +142,19 @@ export function PinCard() {
             void run('off', async () => {
               await removePin(pin);
               setPinText('');
-              toast('The PIN was removed');
+              toast(`The ${word} was removed`);
             });
           }}
         >
-          <p className="text-sm text-muted">The PIN is asked for when the app opens, when somebody switches to this account, and after 15 minutes without use.</p>
+          <p className="text-sm text-muted">The {word} is asked for when the app opens, when somebody switches to this account, and after 15 minutes without use.</p>
           <Button icon={<LockIcon className="h-4 w-4" />} onClick={lockNow}>
             Lock now
           </Button>
-          <Field label="PIN, to remove or change it">
-            <Input type="password" {...digits} value={pin} onChange={(e) => setPinText(e.target.value)} />
+          <Field label={`${word === 'PIN' ? 'PIN' : 'Password'}, to remove or change it`}>
+            <Input type="password" {...secret} value={pin} onChange={(e) => setPinText(e.target.value)} />
           </Field>
           <Button type="submit" busy={busy === 'off'} disabled={!pin}>
-            Remove PIN
+            Remove {word}
           </Button>
         </form>
       ) : (
@@ -160,27 +163,27 @@ export function PinCard() {
           onSubmit={(e) => {
             e.preventDefault();
             void run('on', async () => {
-              if (pin !== repeat) throw new Error('The two PINs are not the same.');
+              if (pin !== repeat) throw new Error('The two are not the same.');
               setCode(await setPin(pin));
               setPinText('');
               setRepeat('');
             });
           }}
         >
-          <p className="text-sm text-muted">Keeps others who use this device away from your students and marks. Students, marks and conversations are also encrypted on this device, and only the PIN or the recovery code opens them. Use 8 digits or more: a short PIN can be guessed by somebody skilled who copies the files.</p>
-          <Field label="New PIN" hint="4 to 12 digits">
-            <Input type="password" {...digits} value={pin} onChange={(e) => setPinText(e.target.value)} />
+          <p className="text-sm text-muted">Keeps others who use this device away from your students and marks. Students, marks and conversations are also encrypted on this device, and only the PIN or password, or the recovery code, opens them. Use 8 digits or more: a short PIN can be guessed by somebody skilled who copies the files.</p>
+          <Field label="New PIN or password" hint="A PIN of 4 to 12 digits is quick. A password of 8 characters or more is much safer if the device is stolen.">
+            <Input type="password" {...secret} value={pin} onChange={(e) => setPinText(e.target.value)} />
           </Field>
-          <Field label="Repeat the PIN">
-            <Input type="password" {...digits} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+          <Field label="Repeat it">
+            <Input type="password" {...secret} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
           </Field>
           <Button type="submit" variant="primary" icon={<KeyRound className="h-4 w-4" />} busy={busy === 'on'} disabled={!pin || !repeat}>
-            Set PIN
+            Protect this account
           </Button>
         </form>
       )}
       <Modal open={!!code} onClose={() => setCode('')} title="Write down your recovery code" footer={<Button variant="primary" onClick={() => setCode('')}>I have written it down</Button>}>
-        <p className="text-sm">If you forget the PIN, only this code opens the account. It is shown once. Keep it away from this device.</p>
+        <p className="text-sm">If you forget the PIN or password, only this code opens the account. It is shown once. Keep it away from this device.</p>
         <p data-testid="recovery-code" className="my-4 select-all rounded-lg bg-panel2 p-4 text-center font-mono text-lg tracking-wider">
           {code}
         </p>

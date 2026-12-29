@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { MoreButton } from '../ui/MoreButton';
-import { Download, FileSpreadsheet, GraduationCap, Plus, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
+import { Download, FileSpreadsheet, GraduationCap, HeartHandshake, Plus, ReceiptText, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
 import { readTable } from '../lib/table';
 import { exportDocument, buildXlsx, saveBlob, fileName } from '../lib/exporters';
@@ -22,12 +22,16 @@ import { ClassAttendance } from '../ui/Attendance';
 import { RosterImport, STATUSES } from '../ui/RosterImport';
 import { StudentLink } from '../ui/previews';
 import MarksView, { unitsForClass } from './MarksView';
+import { SupportView } from './Support';
+import { ClassTopics } from '../ui/Gaps';
+import { Slips } from '../ui/Slips';
 import { useAuditGate } from './AuditDialog';
 import { A, Badge, Button, Card, EditableText, Empty, Field, FileButton, Input, LinkButton, Modal, Page, Select, Stat, Tabs, Textarea, cx, useAction, useUi } from '../ui/kit';
 
 export default function StudentsView() {
   const route = useRoute();
   const [a, b, c] = route.parts.slice(1);
+  if (a === 'support') return <SupportView />;
   if (a === 'class' && b && c === 'marks') return <MarksView classId={b} />;
   if (a === 'class' && b) return <ClassPage id={b} />;
   if (a && a !== 'class') return <StudentPage id={a} />;
@@ -51,6 +55,12 @@ function Overview() {
       title="Students & marks"
       subtitle="Students are kept per class and year of study, with full biodata and marks for every course unit."
       actions={
+        <>
+        {ws.students.length > 0 && (
+          <LinkButton to="/students/support" icon={<HeartHandshake className="h-4 w-4" />}>
+            May need support
+          </LinkButton>
+        )}
         <Button
           variant="primary"
           icon={<Plus className="h-4 w-4" />}
@@ -58,6 +68,7 @@ function Overview() {
         >
           Add class
         </Button>
+        </>
       }
     >
       {adding && <NewClass onClose={() => setAdding(false)} />}
@@ -170,7 +181,7 @@ function ClassPage({ id }: { id: string }) {
   const ws = useWorkspace();
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
-  const [tab, setTab] = useState<'students' | 'results' | 'attendance' | 'details'>('students');
+  const [tab, setTab] = useState<'students' | 'results' | 'topics' | 'attendance' | 'details'>('students');
   const [q, setQ] = useState('');
   const openMenu = useContextMenu();
   const [importRows, setImportRows] = useState<string[][] | null>(null);
@@ -254,6 +265,7 @@ function ClassPage({ id }: { id: string }) {
         tabs={[
           { id: 'students', label: 'Students', count: students.length },
           { id: 'results', label: 'Results summary' },
+          { id: 'topics', label: 'Topics' },
           { id: 'attendance', label: 'Attendance' },
           { id: 'details', label: 'Class details' },
         ]}
@@ -310,6 +322,7 @@ function ClassPage({ id }: { id: string }) {
           )}
         </>
       )}
+      {tab === 'topics' && <ClassTopics cls={cls} students={students} units={units} />}
       {tab === 'attendance' && <ClassAttendance cls={cls} students={students} units={units} />}
       {tab === 'results' && <ClassResults cls={cls} students={students} units={units} />}
       {tab === 'details' && (
@@ -392,6 +405,7 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
   const terms = termsOf(ws, all);
   const [term, setTerm] = useState('');
   const chosen = terms.find((t) => t.key === term);
+  const [slips, setSlips] = useState(false);
   const units = chosen?.units ?? all;
   const { toast } = useUi();
   const { busy, run } = useAction();
@@ -428,8 +442,9 @@ function ClassResults({ cls, students, units: all }: { cls: ClassGroup; students
     });
   if (!units.length) return <Empty title={`No Year ${cls.year} course units`}>Results appear once the class has units and marks.</Empty>;
   return (
-    <Card title="Final marks per unit" actions={<><Select aria-label="Semester" className="w-auto py-1 text-xs" value={chosen ? term : ''} onChange={(e) => setTerm(e.target.value)}><option value="">Whole year</option>{terms.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</Select><Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units }, () => void exportResults())}>Export Excel</Button></>} padded={false}>
+    <Card title="Final marks per unit" actions={<><Button size="sm" icon={<ReceiptText className="h-3.5 w-3.5" />} onClick={() => setSlips(true)}>Result slips</Button><Select aria-label="Semester" className="w-auto py-1 text-xs" value={chosen ? term : ''} onChange={(e) => setTerm(e.target.value)}><option value="">Whole year</option>{terms.map((t) => <option key={t.key} value={t.key}>{t.title}</option>)}</Select><Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'export'} onClick={() => gate.check({ students, units }, () => void exportResults())}>Export Excel</Button></>} padded={false}>
       {gate.dialog}
+      {slips && <Slips students={students} cls={cls} units={units} onClose={() => setSlips(false)} />}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-sm">
           <thead className="bg-panel2 text-left text-xs text-muted">
@@ -477,6 +492,7 @@ function StudentPage({ id }: { id: string }) {
   const { toast, confirm } = useUi();
   const { busy, run } = useAction();
   const s = ws.students.find((x) => x.id === id);
+  const [slips, setSlips] = useState(false);
   if (!s)
     return (
       <Page title="Student not found" back={{ to: '/students', label: 'Students' }}>
@@ -539,6 +555,11 @@ function StudentPage({ id }: { id: string }) {
           <Button icon={<GraduationCap className="h-4 w-4" />} busy={busy === 'transcript'} onClick={() => gate.check({ students: [s], units: allResults.map((r) => r.unit) }, () => void transcript())}>
             Transcript (PDF)
           </Button>
+          {allResults.length > 0 && (
+            <Button icon={<ReceiptText className="h-4 w-4" />} onClick={() => setSlips(true)}>
+              Result slip
+            </Button>
+          )}
           <MoreButton
             items={[
               {
@@ -557,6 +578,7 @@ function StudentPage({ id }: { id: string }) {
       }
     >
       {gate.dialog}
+      {slips && <Slips students={[s]} cls={cls} units={allResults.map((r) => r.unit)} onClose={() => setSlips(false)} />}
       <div className="grid gap-5 xl:grid-cols-2">
         <Card title="Biodata">
           <div className="grid gap-3 sm:grid-cols-2">

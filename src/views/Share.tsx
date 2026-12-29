@@ -6,7 +6,10 @@ import { scopeLabel, unitsIn, type Scope } from '../lib/scope';
 import { courseFile, courseOf, readCode, readCourseFile, showCode, type SharedCourse } from '../lib/share';
 import { formatDate, plural } from '../state/helpers';
 import { acceptCode, leaveCourse, openCode, publish, receive, stopSharing, updateCourses, useSharing, type Subscription } from '../state/sharing';
+import { takeReview, useReviews } from '../state/reviews';
+import { navigate, useRoute } from '../state/router';
 import { useWorkspace } from '../state/store';
+import { CheckPaper } from './CheckPaper';
 import { useCloudSession } from '../ui/Cloud';
 import { Handout } from '../ui/Handout';
 import { ScopeFilter } from '../ui/ScopeFilter';
@@ -17,16 +20,54 @@ const outcome = (r: { added: number; updated: number; kept: number }) =>
 
 /** Give courses to colleagues, and receive theirs. */
 export default function ShareView() {
+  const { parts } = useRoute();
   const session = useCloudSession();
+  if (parts[1] === 'check' && parts[2]) return <CheckPaper key={parts[2]} id={parts[2]} />;
   return (
     <Page title="Share" subtitle="Give course units to other tutors and use theirs, or give notes and practice questions to students.">
       <div className="grid gap-5 lg:grid-cols-2">
         <Give signedIn={!!session} />
         <Receive signedIn={!!session} />
         {session && <Mine key={session.userId} />}
+        <ToCheck />
         <Handout />
       </div>
     </Page>
+  );
+}
+
+/** Papers colleagues sent for a check, and their replies about this tutor's papers. */
+function ToCheck() {
+  const list = useReviews();
+  const { run } = useAction();
+  const { toast } = useUi();
+  return (
+    <Card title="Papers to check">
+      <p className="mb-3 text-sm text-muted">Check an exam for a colleague and comment on its questions, or open the reply about one of yours. To have your own paper checked, open it and choose “File to check”.</p>
+      <FileButton
+        accept=".json,application/json"
+        icon={<Upload className="h-4 w-4" />}
+        onFiles={(f) =>
+          void run('review', async () => {
+            const got = await takeReview(f[0]);
+            toast(got.message);
+            navigate(got.path);
+          })
+        }
+      >
+        Open a paper or reply
+      </FileButton>
+      {list.length > 0 && (
+        <ul className="mt-4 space-y-2 border-t border-line pt-4">
+          {list.map((r) => (
+            <li key={r.id} className="text-sm">
+              <A to={`/share/check/${r.id}`}>{r.paper.title}</A>
+              <span className="block text-xs text-muted">{[r.from && `from ${r.from}`, plural(Object.values(r.comments).filter((c) => c.trim()).length, 'comment')].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

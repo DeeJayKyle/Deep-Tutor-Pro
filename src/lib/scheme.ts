@@ -1,5 +1,5 @@
 import type { LessonPlan, LessonStage, TaughtLesson, Topic, Unit, Workspace } from './model';
-import { minutes as minutesOf, mondayOf, sessionsOf, type Session } from './timetable';
+import { currentRun, minutes as minutesOf, mondayOf, runsOf, sessionsOf, type Session } from './timetable';
 
 // The scheme of work of a unit: which lesson teaches what, and when. It is
 // worked out from the outline, its contact hours and the timetable each time it
@@ -90,9 +90,11 @@ type Ws = Pick<Workspace, 'lessons' | 'units' | 'plans'> & { settings?: Pick<Wor
 /** How long a lesson is to be planned for, also when less of it was taught. */
 export const planMinutes = (l: SchemeLesson): number => Math.round(l.session?.record ? minutesOf(l.session.lesson.end) - minutesOf(l.session.lesson.start) : l.minutes);
 
-export function schemeOf(ws: Ws, unit: Unit): Scheme {
+/** For the semester that is going on, unless another run of lessons is named. */
+export function schemeOf(ws: Ws, unit: Unit, run = currentRun(ws, unit.id)): Scheme {
+  const own = ws.lessons.filter((l) => l.unitId === unit.id && (l.run ?? '') === run);
   // A lesson that was not taught has no place in it; its topic is in the next one.
-  const sessions = sessionsOf({ units: [unit], lessons: ws.lessons, settings: ws.settings, taught: ws.taught }).filter((s) => s.minutes > 0);
+  const sessions = sessionsOf({ units: [unit], lessons: own, settings: ws.settings, taught: ws.taught }).filter((s) => s.minutes > 0);
   const pace = paceOf(unit);
   const lengths = sessions.map((s) => s.minutes);
   const plans = ws.plans.filter((p) => p.unitId === unit.id);
@@ -103,7 +105,7 @@ export function schemeOf(ws: Ws, unit: Unit): Scheme {
     // Written on two devices at once: the newer one counts, the other is shown as spare.
     const plan = plans.filter((p) => p.topicId === slot.topicId && p.part === slot.part).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (plan) used.add(plan.id);
-    const perWeek = sessions.length ? Math.max(1, new Set(ws.lessons.filter((l) => l.unitId === unit.id).map((l) => l.id)).size) : pace.perWeek;
+    const perWeek = sessions.length ? Math.max(1, own.length) : pace.perWeek;
     const weeks = (date: string) => Math.round((Date.parse(mondayOf(date)) - Date.parse(first)) / (7 * 864e5)) + 1;
     const last = sessions[sessions.length - 1];
     const week = session ? weeks(session.date) : last ? weeks(last.date) + Math.ceil((slot.number - sessions.length) / perWeek) : Math.floor((slot.number - 1) / perWeek) + 1;
@@ -173,7 +175,7 @@ export function lessonMarkdown(l: SchemeLesson, unitName: string, className: str
 export function planLookup(ws: Ws): (s: Session) => boolean {
   const planned = new Map<string, Set<string>>();
   return ({ unit, lesson, date }) => {
-    if (!planned.has(unit.id)) planned.set(unit.id, new Set(schemeOf(ws, unit).lessons.filter((l) => l.session && isPlanned(l)).map((l) => `${l.session!.lesson.id}/${l.session!.date}`)));
+    if (!planned.has(unit.id)) planned.set(unit.id, new Set(runsOf(ws, unit.id).flatMap(({ run }) => schemeOf(ws, unit, run).lessons).filter((l) => l.session && isPlanned(l)).map((l) => `${l.session!.lesson.id}/${l.session!.date}`)));
     return planned.get(unit.id)!.has(`${lesson.id}/${date}`);
   };
 }

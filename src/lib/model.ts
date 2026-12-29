@@ -218,8 +218,20 @@ export interface Paper extends Tracked {
   formatId?: ID;
   status: 'draft' | 'final';
   model: string;
+  reviews?: PaperReview[]; // what colleagues said about it
   createdAt: string;
   updatedAt: string;
+}
+
+/** A colleague's check of a paper (lib/review.ts). It approves nothing: the tutor does. */
+export interface PaperReview {
+  id: ID;
+  by: string;
+  at: string;
+  verdict: 'ready' | 'changes';
+  summary: string;
+  stamp: string; // of the paper as the colleague saw it
+  comments: { questionId: ID; text: string; done?: boolean }[];
 }
 
 export interface FormatSection {
@@ -279,6 +291,7 @@ export interface Student extends Tracked {
   sponsorship: string;
   status: StudentStatus;
   notes: string;
+  comments?: Record<ID, string>; // on the result slip, by unit
   createdAt: string;
   updatedAt: string;
 }
@@ -330,6 +343,7 @@ export interface MarkEntry extends Tracked {
   history?: MarkChange[];
   paperId?: ID; // the paper it was given for
   items?: Record<ID, number>; // marks for each question of that paper
+  steps?: Record<ID, number[]>; // steps ticked in a practical: places in the question's marking points
   remark: string;
   updatedAt: string;
 }
@@ -439,6 +453,7 @@ export interface Lesson extends Tracked {
   from: string; // first and last day of the semester, "2026-08-17"
   until: string;
   off: string[]; // days without it: holidays, for example
+  run?: string; // lessons of one semester; each run starts at the first topic
   createdAt: string;
   updatedAt?: string;
 }

@@ -1,9 +1,9 @@
 import { ImageOff } from 'lucide-react';
-import { useWorkspace } from '../state/store';
+import { usePicture } from './pictureContext';
 
 /** A picture of a note or question with its caption. */
 export function Figure({ id, caption, width }: { id: string; caption: string; width: number }) {
-  const picture = useWorkspace().pictures.find((p) => p.id === id);
+  const picture = usePicture(id);
   return (
     <figure className="my-4 text-center">
       {picture ? (

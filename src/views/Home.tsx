@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ArrowRight, CheckCircle2, ClipboardList, FilePenLine, FileText, GraduationCap, KeyRound, MessageSquare, Save, ScanText, Users } from 'lucide-react';
+import { ArrowRight, CalendarPlus, CheckCircle2, ClipboardList, FilePenLine, FileText, GraduationCap, KeyRound, LockKeyhole, MessageSquare, Save, ScanText, Users } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { classesOf, termsOf } from '../lib/scope';
 import { useWorkspace } from '../state/store';
@@ -12,6 +12,10 @@ import { NextLessons } from '../ui/NextLessons';
 import { useCloudSession } from '../ui/Cloud';
 import { backupDue, useLastBackup } from '../state/backups';
 import { SHARED_DAILY } from '../state/steward';
+import { canLock } from '../lib/pin';
+import { hasPin } from '../state/lock';
+import { today } from '../lib/timetable';
+import { SupportPointer } from '../ui/SupportPointer';
 import { RecordPrompt } from '../ui/Record';
 import { AskBar } from '../ui/AskBar';
 import { Guide } from '../ui/Guide';
@@ -32,13 +36,16 @@ interface Step {
 }
 
 /** What to do next, worked out from the workspace (most useful first). */
-export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '', autoAi = 'off' }: { hasKey: boolean; /** Only the built-in key. */ sharedKey?: boolean; backup?: '' | 'never' | 'old'; autoAi?: DevicePrefs['autoAi'] }): Step[] {
+export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '', autoAi = 'off', open = false }: { hasKey: boolean; /** Only the built-in key. */ sharedKey?: boolean; backup?: '' | 'never' | 'old'; autoAi?: DevicePrefs['autoAi']; /** Students, and nothing that protects them. */ open?: boolean }): Step[] {
   const steps: Step[] = [];
   const covered = coveredTopics(ws);
   if (!ws.programmes.length && !ws.units.length)
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
   if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Google key', detail: 'This copy of the app has no built-in key. The assistant needs one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
   if (backup) steps.push({ icon: Save, title: 'Save a backup', detail: `${backup === 'never' ? 'There is no backup yet.' : 'Something changed since the last one.'} ${ws.students.length ? 'Students and marks are only on this device and would be lost with it.' : 'It keeps your work safe if this device is lost.'}`, to: '/settings?tab=data', action: 'Save' });
+  if (open) steps.push({ icon: LockKeyhole, title: 'Protect your students’ records', detail: 'Anyone who uses this device can open them. A PIN or password locks this account and encrypts students and marks.', to: '/settings?tab=accounts', action: 'Set a PIN' });
+  const lastDay = ws.lessons.reduce((d, l) => (l.until > d ? l.until : d), '');
+  if (lastDay && lastDay < today()) steps.push({ icon: CalendarPlus, title: 'Start the new semester', detail: 'All lessons in your timetable are over. Use them again with new dates.', to: '/timetable?semester=new', action: 'Start it' });
   const pending = ws.units.filter(needsOutline);
   const byItself = hasKey && autoAi !== 'off'; // then it needs no reminder
   if (pending.length && !byItself) {
@@ -75,7 +82,7 @@ export default function Home() {
   const { autoAi, backupDays } = usePrefs();
   const last = useLastBackup();
   const backup = backupDue(ws, last, backupDays, !!useCloudSession());
-  const steps = nextSteps(ws, { hasKey: source !== 'none', sharedKey: source === 'built-in', backup, autoAi });
+  const steps = nextSteps(ws, { hasKey: source !== 'none', sharedKey: source === 'built-in', backup, autoAi, open: ws.students.length > 0 && canLock() && !hasPin() });
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const greeting = ws.settings.tutorName ? `Welcome back, ${ws.settings.tutorName}` : 'Welcome to Deep Tutor Pro';
   const unitsById = new Map(ws.units.map((u) => [u.id, u]));
@@ -133,6 +140,7 @@ export default function Home() {
           </ul>
         )}
       </section>
+      <SupportPointer />
       {!empty && <Guide ws={ws} needsKey={source === 'none'} />}
       {!empty && !adding && <AutopilotCard />}
       {terms.length > 0 && (

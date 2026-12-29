@@ -60,7 +60,7 @@ Measured on a 4-core computer with a 12-page scanned PDF (three pages each: clea
 
 ## Accounts and full screen
 
-Each person who uses a device can have an account (**Settings › Accounts & cloud**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; and each can be locked with a PIN of 4 to 12 digits, asked for at the start and after 15 minutes without use. A recovery code, shown once, opens an account whose PIN was forgotten. The PIN locks the app but does not encrypt its files: for the strongest protection of student records use separate Windows or Android users. To have an account on several devices, open it and sign in to the cloud copy there.
+Each person who uses a device can have an account (**Settings › Accounts & cloud**, or the person in the top bar) with a library, courses, students, settings and Gemini key of their own. Accounts keep work apart; and each can be locked with a PIN of 4 to 12 digits or a password of 8 characters or more, asked for at the start and after 15 minutes without use. A recovery code, shown once, opens an account whose PIN or password was forgotten. With one set, students, marks and conversations are encrypted on the device; notes, papers and library documents are not. A short PIN can be tried out by someone who copies the files, so use a password where the device may be stolen. To have an account on several devices, open it and sign in to the cloud copy there.
 
 The app opens in full screen on Windows and Android. On Windows, `F11` or the buttons in the top bar minimise it or bring the taskbar back. A browser allows full screen only after a click, or when the app is installed from it.
 
@@ -96,7 +96,17 @@ On the free plan a project holds 500 MB and is paused after a week without use; 
 - **Pictures and equations:** in notes and questions, from the buttons above the text. They are in Word, PDF and PowerPoint files too.
 - **Your own Word forms:** add your institution's form for exams or lesson plans under **Settings › Institution**, and it is filled in. The sample form there shows how to mark places.
 
-### AI through the cloud (optional)
+## Assessment
+
+- **Answer sheets by camera.** Under a paper with multiple-choice questions, *Answer sheets* prints one sheet for each student. Photograph or scan the filled ones: they are read on the device, unclear answers are shown for you to decide, and nothing is saved before you agree.
+- **Practical checklists.** *New checklist* turns a list of steps into a practical; tick the steps for each student on a phone, and the total goes to the marks sheet.
+- **Topics.** On a class page, marks by question show which topics the class has not understood. The assistant can draft a revision lesson, practice questions or clearer notes; it gets the questions and the class's percentages, never a name.
+- **Support.** *May need support* lists students with low attendance, low or falling marks or missing work, with the reasons.
+- **Result slips.** One page for each student with marks, topics and your comment, as PDF or Word.
+- **Checked by a colleague.** Save a paper as a file to check; the colleague opens it under *Share*, comments on the questions and sends a reply file back.
+- **New semester.** *Timetable › New semester* uses last semester's weekly lessons again with new dates, and lists notes and papers to renew.
+
+## AI through the cloud (optional)
 
 A key built into the app can be read out of it. Instead, requests can go through a function in your Supabase project that keeps the key; tutors then have to be signed in.
 

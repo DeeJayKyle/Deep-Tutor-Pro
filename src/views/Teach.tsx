@@ -20,7 +20,7 @@ export default function TeachView() {
   const { query } = useRoute();
   const { teachSize } = usePrefs();
   const unit = ws.units.find((u) => u.id === query.get('unit'));
-  const lesson = useMemo(() => (unit && query.get('lesson') ? schemeOf(ws, unit).lessons.find((l) => l.number === Number(query.get('lesson'))) : undefined), [ws, unit, query]);
+  const lesson = useMemo(() => (unit && query.get('lesson') ? schemeOf(ws, unit, query.get('run') ?? undefined).lessons.find((l) => l.number === Number(query.get('lesson'))) : undefined), [ws, unit, query]);
   const notes = useMemo(() => {
     const id = query.get('note');
     if (id) return ws.notes.filter((n) => n.id === id);

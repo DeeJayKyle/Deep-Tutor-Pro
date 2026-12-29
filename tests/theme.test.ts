@@ -13,7 +13,7 @@ const lum = (c: Rgb) => {
 const contrast = (a: Rgb, b: Rgb) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 const tint = (c: Rgb, bg: Rgb) => c.map((v, i) => v * 0.15 + bg[i] * 0.85) as Rgb;
 
-describe.each([['OLED Study', ':root'], ['Daylight Paper', ':root.light']])('%s', (_name, selector) => {
+describe.each([['Dark', ':root'], ['Light', ':root.light']])('%s', (_name, selector) => {
   const t = block(selector);
   it('keeps text readable (4.5:1) on every surface and on its own tint', () => {
     const weak: string[] = [];
@@ -25,4 +25,4 @@ describe.each([['OLED Study', ':root'], ['Daylight Paper', ':root.light']])('%s'
     expect(weak).toEqual([]);
   });
 });
-it('Daylight Paper uses the #FAFAF8 surface', () => expect(block(':root.light').bg).toBe('#fafaf8'));
+it('the light look uses the #FAFAF8 surface', () => expect(block(':root.light').bg).toBe('#fafaf8'));

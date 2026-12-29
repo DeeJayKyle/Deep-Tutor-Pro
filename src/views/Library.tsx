@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenText, FileSearch, FolderOpen, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2, Wand2 } from 'lucide-react';
+import { BookOpenText, FileSearch, FolderOpen, GraduationCap, Library as LibraryIcon, Link2, ScanText, Search, Trash2 } from 'lucide-react';
 import type { Reference, ReferenceCategory, Workspace } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
@@ -229,7 +229,7 @@ export default function LibraryView() {
   return (
     <Page
       title="Reference library"
-      subtitle="Textbooks, guidelines, past papers, slides and photos. Text is read on this device (with OCR for scans and images) and used to ground notes and exams."
+      subtitle="Textbooks, guidelines, past papers, slides and photos. Text is read on this device, also from scans and photos, and used for your notes and exams."
       actions={
         <>
           <AddDocuments options={options}>Upload documents</AddDocuments>
@@ -255,7 +255,7 @@ export default function LibraryView() {
         }}
         className={`mb-4 rounded-xl border-2 border-dashed p-5 text-center text-sm transition ${dragging ? 'border-accent bg-accent/10' : 'border-line text-muted'}`}
       >
-        Drop files or folders here — PDF (including scanned), Word, PowerPoint and Excel (old and new), OpenDocument, e-books, e-mails, web pages, text, photos of pages or handwriting. Pages that are hard to read are read by AI.
+        Drop files or folders here: PDF (including scanned), Word, PowerPoint and Excel (old and new), OpenDocument, e-books, e-mails, web pages, text, photos of pages or handwriting. Pages that are hard to read are sent to Google to be read.
       </div>
       <KeepFiles />
       <UploadQueue />
@@ -330,7 +330,7 @@ export default function LibraryView() {
                 {r.ocrPages ? ` · ${r.ocrPages} by OCR` : ''} · {formatDate(r.addedAt)}
               </div>
               {!aiMayRead(r) && (
-                <div className="mb-2 text-xs text-warn">Seems to name students: not sent to the AI or the cloud</div>
+                <div className="mb-2 text-xs text-warn">Seems to name students: kept on this device</div>
               )}
               {r.folder && (
                 <div className="mb-2 truncate text-xs text-muted" title={r.folder}>
@@ -417,11 +417,11 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
   /** Unless the file was kept, only its text is here, and it is picked again. */
   const readAgain = (file: File) =>
     run('read', async () => {
-      if (!aiMayRead(r) && !(await confirm('Send this file to the AI?', { ok: 'Send it', detail: 'It seems to hold students’ details. Its scanned pages are sent to Google Gemini.' }))) return;
+      if (!aiMayRead(r) && !(await confirm('Send this file to Google?', { ok: 'Send it', detail: 'It seems to hold students’ details. Its scanned pages are sent to Google to be read.' }))) return;
       await requireAi();
       try {
         const ex = await extractTextFromMedia(file, (m) => setStep(m), undefined, 'all');
-        if (!ex.text.trim()) throw new Error('AI found no text in this file either.');
+        if (!ex.text.trim()) throw new Error('No text was found in this file this time either.');
         setText(ex.text);
         setStep(`${ex.note ?? 'Read.'} Compare it, then save.`);
       } catch (err) {
@@ -473,7 +473,7 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
           </div>
           {aboutStudents(r) && (
             <div className="rounded-lg bg-warn/10 p-3 text-xs">
-              <p>This document seems to hold students’ details. It stays on this device, and AI does not read it unless you allow that.</p>
+              <p>This document seems to hold students’ details. It stays on this device, and is not used for drafts and answers unless you allow that.</p>
               <label className="mt-2 flex items-start gap-2">
                 <input
                   type="checkbox"
@@ -481,10 +481,10 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
                   checked={!!r.aiOk}
                   onChange={async (e) => {
                     if (!e.target.checked) return patch('references', r.id, { aiOk: undefined });
-                    if (await confirm('Let AI read this document?', { ok: 'Allow', detail: 'Parts of its text are then sent to Google Gemini, with any names, numbers and marks in them. Allow it only when it is not really about students, or you may share it.' })) patch('references', r.id, { aiOk: true });
+                    if (await confirm('Let the assistant use this document?', { ok: 'Allow', detail: 'Parts of its text are then sent to Google, with any names, numbers and marks in them. Allow it only when it is not really about students, or you may share it.' })) patch('references', r.id, { aiOk: true });
                   }}
                 />
-                AI may read it
+                The assistant may use it
               </label>
             </div>
           )}
@@ -517,15 +517,15 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
           {(r.ocrPages > 0 || r.category === 'image') && (
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
               {file ? (
-                <Button icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onClick={() => void readAgain(new File([file], r.name, { type: file.type || r.mime }))}>
-                  Read again with AI
+                <Button icon={<ScanText className="h-4 w-4" />} disabled={!!busy} onClick={() => void readAgain(new File([file], r.name, { type: file.type || r.mime }))}>
+                  Read again more carefully
                 </Button>
               ) : (
-                <FileButton accept=".pdf,image/*" icon={<Wand2 className="h-4 w-4" />} disabled={!!busy} onFiles={(f) => void readAgain(f[0])}>
-                  Read again with AI
+                <FileButton accept=".pdf,image/*" icon={<ScanText className="h-4 w-4" />} disabled={!!busy} onFiles={(f) => void readAgain(f[0])}>
+                  Read again more carefully
                 </FileButton>
               )}
-              <span className="min-w-0 flex-1">{step || `For handwriting or poor scans: ${file ? '' : 'choose the same file again, and '}AI reads ${file ? 'the' : 'its'} scanned pages.`}</span>
+              <span className="min-w-0 flex-1">{step || `For handwriting or poor scans: ${file ? '' : 'choose the same file again, and '}its scanned pages are sent to Google to be read.`}</span>
             </div>
           )}
           {file && /pdf|image/.test(file.type || r.mime) && (
@@ -533,7 +533,7 @@ function ReferenceDialog({ reference: r }: { reference: Reference }) {
               {pages ? 'Show the text' : 'Show the original pages'}
             </Button>
           )}
-          {pages && file ? <PageViewer file={file} /> : <Field label={`Extracted text (${text.length.toLocaleString()} characters) — correct OCR mistakes here`}>
+          {pages && file ? <PageViewer file={file} /> : <Field label={`Extracted text (${text.length.toLocaleString()} characters). Correct reading mistakes here`}>
             <Textarea className="h-[55vh] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
           </Field>}
         </div>

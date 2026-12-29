@@ -72,7 +72,7 @@ const SCREENS: [string, string][] = [
   ['New exam or assignment', '/assessments/new'],
   ['Question bank', '/bank'],
   ['Students & marks', '/students'],
-  ['Deep Solve', '/solve'],
+  ['Solve & mark', '/solve'],
   ['Assistant', '/research'],
   ['Timetable', '/timetable'],
   ['Schemes of work & lesson plans', '/scheme'],
@@ -129,10 +129,10 @@ function Palette({ onClose }: { onClose: () => void }) {
     for (const [label, to] of SCREENS) add({ id: `s${to}`, label, sub: 'Go to screen', to, kind: 'Screen' });
     const command = (label: string, words: string, run: () => void) => add({ id: `c${label}`, label, sub: 'Command', run, kind: 'Command' }, words);
     command('New course unit', 'add create', () => navigate('/units', { add: '1' }));
-    command(isDark(ws.settings.theme) ? 'Switch to Daylight Paper' : 'Switch to OLED Study', 'theme light dark mode appearance', () => setSettings({ theme: isDark(ws.settings.theme) ? 'light' : 'dark' }));
+    command(isDark(ws.settings.theme) ? 'Switch to the light look' : 'Switch to the dark look', 'theme light dark mode appearance', () => setSettings({ theme: isDark(ws.settings.theme) ? 'light' : 'dark' }));
     command(getPrefs().density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing', 'density', () => setPrefs({ density: getPrefs().density === 'compact' ? 'comfortable' : 'compact' }));
     command('Show the course unit tree', 'curriculum pane left', () => setPrefs({ treeOpen: true }));
-    command('Show sources and AI copilot', 'inspector pane right references', () => setPrefs({ inspectorOpen: true }));
+    command('Show sources and questions', 'inspector pane right references', () => setPrefs({ inspectorOpen: true }));
     command('Print this page', '', () => setTimeout(() => window.print(), 50));
     for (const p of ws.programmes) add({ id: p.id, label: p.title, sub: 'Programme', to: `/programmes/${p.id}`, kind: 'Programme' });
     const unitName = new Map(ws.units.map((u) => [u.id, u.code || u.title]));

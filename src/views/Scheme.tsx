@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Download, LockOpen, Plus, Sparkles, Table2, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Download, LockOpen, PenLine, Plus, Table2, Trash2 } from 'lucide-react';
 import { buildXlsx, exportDocument, fileName, saveBlob } from '../lib/exporters';
 import type { LessonPlan, LessonStage, Unit } from '../lib/model';
 import { fitStages, hoursOf, isPlanned, lessonMarkdown, lessonTitle, objectivesOf, paceOf, SCHEME_HEAD, schemeMarkdown, schemeOf, schemeRows, usualStages, type SchemeLesson } from '../lib/scheme';
@@ -36,7 +36,9 @@ export default function SchemeView() {
         </Empty>
       ) : (
         <>
-          <ScopeFilter value={scope} onChange={setScope} />
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <ScopeFilter value={scope} onChange={setScope} />
+          </div>
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
             {units.map((u) => (
               <UnitRow key={u.id} unit={u} />
@@ -86,7 +88,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
   const meta = (title: string) => ({ title, subtitle: programmeTitle(ws, unit), institution: ws.settings.institution });
   const saved = (res: { saved: boolean; name: string }) => res.saved && toast(`Saved ${res.name}`);
   /** What is still a draft says so on paper. */
-  const stateOf = (list: SchemeLesson[]) => ({ status: list.every((l) => l.plan?.status === 'final') ? ('final' as const) : ('draft' as const), aiAssisted: list.some((l) => l.plan?.model) });
+  const stateOf = (list: SchemeLesson[]) => ({ status: list.every((l) => l.plan?.status === 'final') ? ('final' as const) : ('draft' as const) });
 
   if (!lessons.length)
     return (
@@ -112,7 +114,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
     });
   const write = () =>
     run('write', async () => {
-      if (!(await confirm(`Write ${plural(missing, 'lesson plan')}?`, { ok: 'Write', detail: `${plural(Math.ceil(missing / 4), 'AI request')}. They stay drafts until you approve them.` }))) return;
+      if (!(await confirm(`Write ${plural(missing, 'lesson plan')}?`, { ok: 'Write', detail: 'They stay drafts until you approve them.' }))) return;
       await planLessons(unit);
       toast('Started. Progress is shown at the top.');
     });
@@ -120,7 +122,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" icon={<Sparkles className="h-4 w-4" />} busy={working || busy === 'write'} disabled={!missing} onClick={() => void write()}>
+        <Button variant="primary" icon={<PenLine className="h-4 w-4" />} busy={working || busy === 'write'} disabled={!missing} onClick={() => void write()}>
           {missing ? `Write ${plural(missing, 'lesson plan')}` : 'All lessons are planned'}
         </Button>
         <Button icon={<Download className="h-4 w-4" />} busy={busy === 'docx'} onClick={() => void saveScheme('docx')}>
@@ -243,7 +245,7 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
   };
   const exportAs = (format: 'docx' | 'pdf') =>
     run(format, async () => {
-      const res = await exportDocument(format, lessonMarkdown(l, unitLabel(unit), classNameOf(store.get(), unit)), { title: `Lesson plan ${l.number} ${unitLabel(unit)}`, institution: ws.settings.institution, status: plan?.status ?? 'draft', aiAssisted: !!plan?.model });
+      const res = await exportDocument(format, lessonMarkdown(l, unitLabel(unit), classNameOf(store.get(), unit)), { title: `Lesson plan ${l.number} ${unitLabel(unit)}`, institution: ws.settings.institution, status: plan?.status ?? 'draft' });
       if (res.saved) toast(`Saved ${res.name}`);
     });
   const lines = (label: string, value: string[], set: (v: string[]) => void, placeholder?: string) =>
@@ -282,8 +284,8 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
       </div>
       <div className="flex flex-wrap gap-2">
         {!final && (
-          <Button variant={isPlanned(l) ? 'secondary' : 'primary'} icon={<Sparkles className="h-4 w-4" />} busy={working || busy === 'write'} onClick={() => void write()}>
-            {isPlanned(l) ? 'Write again' : 'Write with AI'}
+          <Button variant={isPlanned(l) ? 'secondary' : 'primary'} icon={<PenLine className="h-4 w-4" />} busy={working || busy === 'write'} onClick={() => void write()}>
+            {isPlanned(l) ? 'Write again' : 'Write this plan'}
           </Button>
         )}
         {!final && !stages.length && (

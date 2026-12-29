@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, FileText, Loader2, Pause, Pencil, Play, Square, Trash2, Undo2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, FileText, FolderInput, Loader2, Pause, Pencil, Play, Square, Trash2, Undo2, X } from 'lucide-react';
 import type { ReferenceCategory, Unit } from '../lib/model';
 import { termsOf } from '../lib/scope';
 import { unitLabel } from '../lib/workspace';
@@ -15,7 +15,7 @@ const ICON: Record<AutoItem['stage'], React.ReactNode> = {
   waiting: <FileText className="h-4 w-4 text-muted" />,
   reading: <Loader2 className="h-4 w-4 animate-spin text-accent" />,
   paused: <Pause className="h-4 w-4 text-warn" />,
-  organising: <Wand2 className="h-4 w-4 animate-pulse text-accent" />,
+  organising: <FolderInput className="h-4 w-4 animate-pulse text-accent" />,
   done: <CheckCircle2 className="h-4 w-4 text-good" />,
   check: <AlertTriangle className="h-4 w-4 text-warn" />,
   error: <AlertTriangle className="h-4 w-4 text-bad" />,

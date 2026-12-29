@@ -44,7 +44,7 @@ export function GradingEditor({ scheme, onChange }: { scheme: GradingScheme; onC
       <Card
         title={
           <>
-            Assessment components — weights total <span className={total === 100 ? 'text-good' : 'text-warn'}>{total}%</span>
+            Assessment components, weights total <span className={total === 100 ? 'text-good' : 'text-warn'}>{total}%</span>
           </>
         }
         actions={

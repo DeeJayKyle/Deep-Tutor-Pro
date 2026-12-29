@@ -15,7 +15,7 @@ export const chatMarkdown = (chat: Chat): string =>
     .map((m) => {
       const with_ = m.attachments.length ? `\n\n*Attached: ${m.attachments.map((a) => a.name).join(', ')}*` : '';
       const sources = m.sources?.length ? `\n\n${m.sources.map((s) => `- ${s.url && !s.url.startsWith('#') ? `[${s.title}](${s.url})` : s.title}`).join('\n')}` : '';
-      return m.role === 'user' ? `## You asked\n\n${m.content}${with_}` : `## AI answered\n\n${m.content}${sources}`;
+      return m.role === 'user' ? `## You asked\n\n${m.content}${with_}` : `## Answer\n\n${m.content}${sources}`;
     })
     .join('\n\n');
 
@@ -40,7 +40,7 @@ export function ChatList({ kind, activeId, hrefOf, newLabel, onNew }: Props) {
   const list = query ? all.filter((c) => c.title.toLowerCase().includes(query) || c.messages.some((m) => m.content.toLowerCase().includes(query))) : all;
   const save = async (c: Chat) => {
     try {
-      const res = await exportDocument('docx', chatMarkdown(c), docMeta(store.get(), c.title, 'Conversation with AI'));
+      const res = await exportDocument('docx', chatMarkdown(c), docMeta(store.get(), c.title, 'Conversation'));
       if (res.saved) toast(`Saved ${res.name}`);
     } catch (err) {
       toast((err as Error).message, 'bad');

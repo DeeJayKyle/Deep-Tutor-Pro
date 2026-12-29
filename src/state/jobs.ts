@@ -132,9 +132,9 @@ export async function startJob<P>(opts: { id: string; kind: string; label: strin
 /** Why the whole job has to wait, rather than this one item having failed; null when it is the item. */
 export function waitFor(err: unknown): { message: string; retry: boolean; slow?: boolean } | null {
   if (isConnectionLoss(err)) return { message: 'Waiting for the connection; continues by itself', retry: true };
-  if (isDailyLimit(err)) return { message: 'Today’s free AI requests are used up; continues by itself', retry: true, slow: true };
-  if (err instanceof ApiError && err.status === 503) return { message: 'Gemini is busy; continues by itself', retry: true };
-  if (err instanceof NeedsKey || isKeyRefused(err)) return { message: 'Needs a working Gemini key (Settings)', retry: false };
+  if (isDailyLimit(err)) return { message: 'Today’s allowance is used up; continues by itself', retry: true, slow: true };
+  if (err instanceof ApiError && err.status === 503) return { message: 'Google is busy; continues by itself', retry: true };
+  if (err instanceof NeedsKey || isKeyRefused(err)) return { message: 'Needs a working Google key (Settings)', retry: false };
   return null;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Wand2 } from 'lucide-react';
+import { FolderInput } from 'lucide-react';
 import { fromDrop } from '../lib/folders';
 import { autopilotAdd, isActive, useAutopilot, whenRead } from '../state/autopilot';
 import { topicsToWrite, writeProgrammeNotes } from '../state/curriculumJobs';
@@ -31,7 +31,7 @@ export function AutopilotCard() {
       <Card className="mb-5">
         <div className="flex flex-wrap items-center gap-4">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
-            <Wand2 className="h-5 w-5" />
+            <FolderInput className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1 basis-64">
             <h2 className="font-semibold">Add documents</h2>
@@ -52,7 +52,7 @@ export function AutopilotCard() {
   return (
     <Card
       className="mb-5"
-      title={active ? `Autopilot: ${settled} of ${plural(items.length, 'document')} finished` : `Autopilot finished${attention ? `: ${attention} to check` : ''}`}
+      title={active ? `Adding documents: ${settled} of ${items.length} done` : `Documents added${attention ? `: ${attention} to check` : ''}`}
       actions={
         <>
           <QueueButtons />
@@ -63,7 +63,7 @@ export function AutopilotCard() {
       }
     >
       <div aria-live="polite" className="sr-only">
-        {active ? '' : 'Autopilot finished'}
+        {active ? '' : 'Documents added'}
       </div>
       {!closed && <QueueList items={items} />}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -71,10 +71,10 @@ export function AutopilotCard() {
         {offers.map(({ p, topics }) => (
           <Button
             key={p.id}
-            icon={<Wand2 className="h-4 w-4" />}
+            icon={<FolderInput className="h-4 w-4" />}
             busy={busy === p.id}
             onClick={async () => {
-              if (await confirm(`Write draft notes for ${p.title}?`, { ok: 'Write notes', detail: `${plural(topics, 'topic')} without notes, one AI request each. When the day’s free requests are used up, it waits and continues by itself. Notes stay drafts until you approve them.` }))
+              if (await confirm(`Write draft notes for ${p.title}?`, { ok: 'Write notes', detail: `${plural(topics, 'topic')} without notes, written one after the other. When today’s allowance is used up, the app waits and carries on by itself. Notes stay drafts until you approve them.` }))
                 void act(p.id, async () => {
                   void writeProgrammeNotes(p.id).catch((err: Error) => toast(err.message, 'bad'));
                 });
@@ -136,8 +136,8 @@ export function DropAnywhere() {
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
       <div className="rounded-2xl border-2 border-dashed border-accent bg-panel px-8 py-6 text-center">
-        <Wand2 className="mx-auto mb-2 h-8 w-8 text-accent" />
-        <div className="font-semibold">Drop for Autopilot</div>
+        <FolderInput className="mx-auto mb-2 h-8 w-8 text-accent" />
+        <div className="font-semibold">Drop to add your documents</div>
         <div className="text-sm text-muted">The documents are read, sorted and organised for you.</div>
       </div>
     </div>

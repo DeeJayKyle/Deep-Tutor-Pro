@@ -1,4 +1,4 @@
-"""Draw the Deep Tutor Pro app icon (indigo square, white graduation cap + "DT").
+"""Draw the Deep Tutor Pro app icon (ink-blue square, white graduation cap + "DT").
 
 Usage:
     python3 packaging/icons/make_icon.py [OUTPUT_DIR]
@@ -7,7 +7,7 @@ Writes, into OUTPUT_DIR (default: this folder):
     icon.png             1024x1024 full icon (Windows installer, web, legacy Android)
     icon-only.png        same as icon.png (name expected by @capacitor/assets)
     icon-foreground.png  white mark on transparent, inside the adaptive-icon safe zone
-    icon-background.png  solid indigo background for Android adaptive icons
+    icon-background.png  solid ink-blue background for Android adaptive icons
 
 Only icon.png is committed; the others are generated in CI. Requires Pillow.
 """
@@ -17,7 +17,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 1024
-INDIGO = (79, 70, 229, 255)  # #4f46e5
+INK = (31, 78, 121, 255)  # #1f4e79
+GOLD = (233, 196, 106, 255)  # #e9c46a
 WHITE = (255, 255, 255, 255)
 CLEAR = (0, 0, 0, 0)
 SUPERSAMPLE = 4
@@ -55,10 +56,10 @@ def draw_mark(img, scale):
     d.polygon([p(312, 400), p(712, 400), p(712, 520), p(512, 590), p(312, 520)], fill=WHITE)
     # Tassel.
     w = max(1, round(22 * scale * s / SIZE))
-    d.line([p(820, 337), p(820, 500)], fill=WHITE, width=w)
+    d.line([p(820, 337), p(820, 500)], fill=GOLD, width=w)
     r = 34 * scale * s / SIZE
     tx, ty = p(820, 520)
-    d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=WHITE)
+    d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=GOLD)
     # "DT" lettering.
     font = _font(max(8, round(260 * scale * s / SIZE)))
     x, y = p(512, 790)
@@ -81,12 +82,12 @@ def render(background, scale, corner=0):
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
     out.mkdir(parents=True, exist_ok=True)
-    full = render(INDIGO, 0.9)
+    full = render(INK, 0.9)
     full.save(out / "icon.png", optimize=True)
     full.save(out / "icon-only.png", optimize=True)
     # Adaptive icons crop to the central ~66%, so shrink the mark to fit.
     render(None, 0.6).save(out / "icon-foreground.png", optimize=True)
-    Image.new("RGBA", (SIZE, SIZE), INDIGO).save(out / "icon-background.png", optimize=True)
+    Image.new("RGBA", (SIZE, SIZE), INK).save(out / "icon-background.png", optimize=True)
     for name in ("icon.png", "icon-only.png", "icon-foreground.png", "icon-background.png"):
         print(f"{out / name}: {(out / name).stat().st_size} bytes")
 

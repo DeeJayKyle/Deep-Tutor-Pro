@@ -90,7 +90,7 @@ export const ACTIONS = `{"do":"create","what":["plans","notes","questions","quiz
 {"do":"link_reference","reference":"R1","unit":"U1","linked":true}
 {"do":"approve","id":"N1","approved":true}: notes or a paper; false unlocks it
 {"do":"delete","id":"N1"}: a programme, unit, topic, class, note, paper or library document
-{"do":"settings","noteDetail":"brief|standard|comprehensive","theme":"light|dark|system","institution":"","department":"","academicYear":"","instructions":"","noteInstructions":"","paperInstructions":""}: the three instructions are standing orders to the AI for all work, for notes, and for papers
+{"do":"settings","noteDetail":"brief|standard|comprehensive","theme":"light|dark|system","institution":"","department":"","academicYear":"","instructions":"","noteInstructions":"","paperInstructions":""}: the three instructions are standing orders for all work, for notes, and for papers
 {"do":"export","id":"N1","format":"docx|pdf|pptx","scheme":false}: notes or a paper as a file; scheme for the marking scheme
 {"do":"open","id":"U1"}: show it, or one of the screens home, curriculum, units, library, scheme, timetable, department, notes, assessments, bank, students, settings`;
 
@@ -308,7 +308,7 @@ function check(ws: Workspace, raw: unknown, targets: Map<string, Target>, given:
       const { do: _do, ...changes } = action;
       const parts = Object.entries(changes).filter(([, v]) => v !== undefined);
       if (!parts.length) throw new Refused('No setting to change was given.');
-      const LABEL: Record<string, string> = { noteDetail: 'detail of notes', theme: 'appearance', institution: 'institution', department: 'department', academicYear: 'academic year', instructions: 'standing instructions for all AI work', noteInstructions: 'standing instructions for notes', paperInstructions: 'standing instructions for papers' };
+      const LABEL: Record<string, string> = { noteDetail: 'detail of notes', theme: 'appearance', institution: 'institution', department: 'department', academicYear: 'academic year', instructions: 'standing instructions for everything', noteInstructions: 'standing instructions for notes', paperInstructions: 'standing instructions for papers' };
       return done(`Set ${parts.map(([k, v]) => `${LABEL[k]} to “${String(v)}”`).join(', ')}`);
     }
     case 'export': {
@@ -394,7 +394,7 @@ defineJob<null>('assistant', 3, async (_payload, item, ctx) => {
     const unit = ws.units.find((u) => u.id === note.unitId);
     const res = await ai.slides(note.title, note.markdown);
     ctx.signal.throwIfAborted();
-    const blob = await buildDocument('pptx', res.markdown, docMeta(ws, note.title, unit ? unitLabel(unit) : '', note.status, true));
+    const blob = await buildDocument('pptx', res.markdown, docMeta(ws, note.title, unit ? unitLabel(unit) : '', note.status));
     await saveBlob(blob, fileName(`${note.title} slides`, 'pptx'));
   }
 });
@@ -591,7 +591,7 @@ export async function carryOut(step: PlanStep): Promise<{ result: string; link?:
       const mode = get<boolean>('scheme') ? 'scheme' : 'paper';
       const title = note ? note.title : `${paper!.title}${mode === 'scheme' ? ' — Marking scheme' : ''}`;
       const markdown = note ? note.markdown : paperToMarkdown(paper!, { unit: u, programme: programmeTitle(ws, u), institution: ws.settings.institution }, mode);
-      const res = await exportDocument(format, markdown, docMeta(ws, title, u ? unitLabel(u) : '', (note ?? paper)!.status, !!(note ?? paper)!.model));
+      const res = await exportDocument(format, markdown, docMeta(ws, title, u ? unitLabel(u) : '', (note ?? paper)!.status));
       return { result: res.saved ? `Saved ${res.name}.` : 'Not saved.' };
     }
     case 'open': {

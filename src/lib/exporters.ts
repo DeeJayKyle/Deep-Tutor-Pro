@@ -46,7 +46,7 @@ async function saveNative(blob: Blob, filename: string): Promise<SaveResult> {
 type SavePicker = (opts: unknown) => Promise<{ name: string; createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
 
 export async function saveBlob(blob: Blob, filename: string): Promise<SaveResult> {
-  if (!blob || !blob.size) throw new Error('The generated file is empty — nothing was saved.');
+  if (!blob || !blob.size) throw new Error('The generated file is empty, so nothing was saved.');
   if (isNativeApp()) return saveNative(blob, filename);
   const ext = filename.split('.').pop() ?? '';
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;

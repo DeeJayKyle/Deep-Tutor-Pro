@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ChevronDown, ClipboardList, FileText, GripVertical, ListChecks, TriangleAlert, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ChevronDown, ClipboardList, FileText, GripVertical, ListChecks, ListTree, PenLine, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { belongings, removeUnits, formatHours, hourRanges, moveItem, needsOutline, sortUnits, unitTotalHours, withTopics } from '../lib/curriculum';
@@ -241,7 +241,7 @@ function UnitPage({ id }: { id: string }) {
       actions={
         <>
           {programme && programme.sourceReferenceId && (
-            <Button icon={<Wand2 className="h-4 w-4" />} busy={busy === 'extract'} onClick={() => void run('extract', reread)}>
+            <Button icon={<PenLine className="h-4 w-4" />} busy={busy === 'extract'} onClick={() => void run('extract', reread)}>
               {needsOutline(unit) ? 'Extract outline' : 'Re-read outline'}
             </Button>
           )}
@@ -395,7 +395,7 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
       </Card>
       <Card
         className="lg:col-span-2"
-        title={`Course outline — ${plural(unit.topics.length, 'topic')}, ${topicHours} of ${unitTotalHours(unit)} contact hours`}
+        title={`Course outline: ${plural(unit.topics.length, 'topic')}, ${topicHours} of ${unitTotalHours(unit)} contact hours`}
         actions={
           <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => addAfter(unit.topics.length - 1)}>
             Add topic
@@ -411,9 +411,9 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
         {needsOutline(unit) && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm">
             <span className="min-w-0 flex-1 basis-64">
-              No topics yet. {fromCurriculum ? 'Extract them from the curriculum with the button above. If it lists none for this unit, AI can suggest an outline.' : 'Add them by hand, or let AI suggest an outline.'} A suggestion uses the unit’s title, its {unitTotalHours(unit) || 30} contact hours and its linked references.
+              No topics yet. {fromCurriculum ? 'Extract them from the curriculum with the button above. If it lists none for this unit, the app can suggest an outline.' : 'Add them by hand, or let the app suggest an outline.'} A suggestion uses the unit’s title, its {unitTotalHours(unit) || 30} contact hours and its linked references.
             </span>
-            <Button icon={<Sparkles className="h-4 w-4" />} busy={busy === 'suggest'} onClick={() => void run('suggest', () => suggestOutline(unit.id), 'Outline suggested. Check it before you teach from it.')}>
+            <Button icon={<ListTree className="h-4 w-4" />} busy={busy === 'suggest'} onClick={() => void run('suggest', () => suggestOutline(unit.id), 'Outline suggested. Check it before you teach from it.')}>
               Suggest an outline
             </Button>
           </div>
@@ -421,7 +421,7 @@ function OutlineTab({ unit, set }: { unit: Unit; set: (c: Partial<Unit>) => void
         <NotInCurriculum unit={unit} />
         {unit.outlineSuggested && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">
-            <span className="min-w-0 flex-1 basis-64">These topics and hours were suggested by AI. They are not from your curriculum: check and correct them.</span>
+            <span className="min-w-0 flex-1 basis-64">These topics and hours were suggested by the app. They are not from your curriculum: check and correct them.</span>
             <Button size="sm" onClick={() => set({ outlineSuggested: false, hoursEstimated: false })}>
               I have checked them
             </Button>
@@ -557,7 +557,7 @@ function NotesTab({ unit }: { unit: Unit }) {
         <Card>
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
-              <Progress value={job.total ? job.done / job.total : 1} label={`${job.label}: ${job.done} of ${job.total} — ${job.message}`} />
+              <Progress value={job.total ? job.done / job.total : 1} label={`${job.label}: ${job.done} of ${job.total}. ${job.message}`} />
               {job.errors.length > 0 && <div className="mt-1 text-xs text-bad">{job.errors.slice(-3).join(' · ')}</div>}
             </div>
             {job.status === 'running' && (
@@ -576,7 +576,7 @@ function NotesTab({ unit }: { unit: Unit }) {
               <Button
                 size="sm"
                 variant="primary"
-                icon={<Wand2 className="h-3.5 w-3.5" />}
+                icon={<PenLine className="h-3.5 w-3.5" />}
                 onClick={() => {
                   setSelected(missing);
                   setOpen(true);
@@ -585,7 +585,7 @@ function NotesTab({ unit }: { unit: Unit }) {
                 Generate missing ({missing.length})
               </Button>
             )}
-            <Button size="sm" disabled={!selected.length} icon={<Wand2 className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
+            <Button size="sm" disabled={!selected.length} icon={<PenLine className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
               Generate selected
             </Button>
             <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => write()}>
@@ -639,14 +639,14 @@ function NotesTab({ unit }: { unit: Unit }) {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={`Generate notes for ${plural(selected.length, 'topic')}`}
+        title={`Write notes for ${plural(selected.length, 'topic')}`}
         footer={
           <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
             <Button
               variant="primary"
               disabled={!replace && mine.length === selected.length}
-              icon={<Wand2 className="h-4 w-4" />}
+              icon={<PenLine className="h-4 w-4" />}
               onClick={() =>
                 void run('notes', async () => {
                   // With none chosen, the library is searched for suitable ones first.

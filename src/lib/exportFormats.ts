@@ -9,7 +9,6 @@ export interface DocMeta {
   author?: string;
   institution?: string;
   status?: 'draft' | 'final';
-  aiAssisted?: boolean;
   /** Wide pages, for a table with many columns. */
   landscape?: boolean;
 }
@@ -45,7 +44,7 @@ export function isNativeApp(): boolean {
 export const fileName = (title: string | undefined, ext: string) => `${slugify(title || 'document') || 'document'}.${ext}`;
 
 export function footerText(meta: DocMeta): string {
-  return [meta.institution, meta.subtitle, meta.status === 'final' ? 'Reviewed by tutor' : 'DRAFT — not yet reviewed', meta.aiAssisted ? 'AI-assisted' : '']
+  return [meta.institution, meta.subtitle, meta.status === 'final' ? 'Reviewed by tutor' : 'DRAFT, not yet reviewed']
     .filter(Boolean)
     .join(' · ');
 }

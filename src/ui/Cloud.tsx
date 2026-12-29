@@ -42,7 +42,7 @@ export function CloudCard() {
             <p className="mb-1 font-medium text-ink">Goes to the cloud</p>
             <p>Programmes, classes, course units, the library, notes, exams, questions, the timetable and settings.</p>
             <p className="mb-1 mt-3 font-medium text-ink">Stays on this device</p>
-            <p>Students, marks, your remarks about a class, conversations and your Gemini key. So does any document, note or paper that names a student you have entered here, or that looks like a class list. Use a backup file to take these to another device.</p>
+            <p>Students, marks, your remarks about a class, conversations and your Google key. So does any document, note or paper that names a student you have entered here, or that looks like a class list. Use a backup file to take these to another device.</p>
             <p className="mt-3">A photo or document about a student who is not in your student list cannot be recognised. Leave those out of the library.</p>
           </div>
         </div>

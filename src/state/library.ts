@@ -166,8 +166,8 @@ export function formatBytes(n: number): string {
 
 /** Keep an AI report as a document. It says what it is, and is used only for the unit it was saved for. */
 export function addResearch(title: string, markdown: string, unitId: string): Reference {
-  const text = `AI research report, saved ${now().slice(0, 10)}. Not a published source: check its statements in the sources it lists.\n\n${markdown}`;
-  const ref: Reference = { id: uid('r-'), name: `AI research: ${title || 'report'}`, category: 'other', mime: 'text/markdown', size: new Blob([text]).size, text, pages: 0, ocrPages: 0, unitIds: unitId ? [unitId] : [], handSorted: true, addedAt: now() };
+  const text = `Research report put together by the app, saved ${now().slice(0, 10)}. Not a published source: check its statements in the sources it lists.\n\n${markdown}`;
+  const ref: Reference = { id: uid('r-'), name: `Research: ${title || 'report'}`, category: 'other', mime: 'text/markdown', size: new Blob([text]).size, text, pages: 0, ocrPages: 0, unitIds: unitId ? [unitId] : [], handSorted: true, addedAt: now() };
   upsert('references', ref);
   return ref;
 }

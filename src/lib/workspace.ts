@@ -130,7 +130,7 @@ export function defaultSettings(): Settings {
     capResits: false,
     holidays: [],
     attendanceMin: 75,
-    theme: 'dark',
+    theme: 'light',
   };
 }
 

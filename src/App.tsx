@@ -1,27 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import {
-  BookOpen,
-  
-  CalendarDays,
-  ClipboardList,
-  FileText,
-  GraduationCap,
-  Home,
-  Library,
-  ListChecks,
-  Menu,
-  PanelLeft,
-  PanelRight,
-  Search,
-  Settings as SettingsIcon,
-  Share2,
-  Sparkles,
-  Table2,
-  Trash2,
-  Users,
-  ChartColumn,
-  X,
-} from 'lucide-react';
+import { BookOpen, CalendarDays, ChartColumn, ClipboardList, FileText, GraduationCap, Home, Library, ListChecks, Menu, MessageCircle, PanelLeft, PanelRight, Search, Settings as SettingsIcon, Share2, Table2, Trash2, Users, X } from 'lucide-react';
 import { useRoute, href } from './state/router';
 import { loadBackups } from './state/backups';
 import { afterLoad, useLocked, watchIdle } from './state/lock';
@@ -80,7 +58,7 @@ import { APP_VERSION } from './lib/version';
 
 const NAV: { to: string; label: string; short?: string; icon: typeof Home; group: string }[] = [
   { to: '/', label: 'Home', icon: Home, group: '' },
-  { to: '/research', label: 'Assistant', icon: Sparkles, group: '' },
+  { to: '/research', label: 'Assistant', icon: MessageCircle, group: '' },
   { to: '/timetable', label: 'Timetable', icon: CalendarDays, group: 'Courses' },
   { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
   { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
@@ -206,7 +184,7 @@ function Shell() {
     <div className="flex h-full">
       <aside className={cx('no-print hidden shrink-0 flex-col border-r border-line bg-panel lg:flex', treeOpen ? 'w-14' : 'w-60')}>
         <a href="#/" className={cx('flex items-center gap-2 border-b border-line py-4 no-underline', treeOpen ? 'justify-center' : 'px-5')}>
-          <Sparkles className="h-5 w-5 shrink-0 text-accent" />
+          <GraduationCap className="h-5 w-5 shrink-0 text-accent" />
           <div className={treeOpen ? 'sr-only' : undefined}>
             <div className="font-bold leading-tight">Deep Tutor Pro</div>
             <div className="text-[11px] text-muted">Version {APP_VERSION}</div>
@@ -224,7 +202,7 @@ function Shell() {
         <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setMenu(false)}>
           <aside className="h-full w-72 overflow-y-auto border-r border-line bg-panel" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
-              <span className="font-bold">Deep Tutor Pro</span>
+              <span className="font-serif text-lg font-semibold">Deep Tutor Pro</span>
               <button aria-label="Close menu" onClick={() => setMenu(false)}>
                 <X className="h-5 w-5" />
               </button>
@@ -263,7 +241,7 @@ function Shell() {
             <StoragePill />
             <AiPill />
             <AccountMenu />
-            <button type="button" aria-label="Sources and AI copilot" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and AI copilot" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
+            <button type="button" aria-label="Sources and questions" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and questions" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
               <PanelRight className="h-5 w-5" />
             </button>
             <WindowButtons />
@@ -291,7 +269,7 @@ function Shell() {
         </nav>
       </div>
       {inspectorOpen && width >= 768 && (
-        <aside id="inspector" aria-label="Sources and AI copilot" className={cx('no-print w-80 border-l border-line bg-panel', sideBySide ? 'shrink-0' : 'fixed inset-y-0 right-0 z-40 shadow-2xl')}>
+        <aside id="inspector" aria-label="Sources and questions" className={cx('no-print w-80 border-l border-line bg-panel', sideBySide ? 'shrink-0' : 'fixed inset-y-0 right-0 z-40 shadow-2xl')}>
           <Inspector onClose={() => setPrefs({ inspectorOpen: false })} />
         </aside>
       )}

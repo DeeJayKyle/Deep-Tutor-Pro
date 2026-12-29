@@ -48,7 +48,7 @@ function Overview() {
   return (
     <Page
       title="Students & marks"
-      subtitle="Students are kept per class and year of study, with full biodata and marks for every course unit — coursework, assignments and exams."
+      subtitle="Students are kept per class and year of study, with full biodata and marks for every course unit."
       actions={
         <Button
           variant="primary"
@@ -70,7 +70,7 @@ function Overview() {
                   {c.name}
                 </LinkButton>
               ))}
-            {!ws.classes.some((c) => c.year === forUnit.year) && <p className="text-sm text-muted">No Year {forUnit.year} class yet — add one first.</p>}
+            {!ws.classes.some((c) => c.year === forUnit.year) && <p className="text-sm text-muted">No Year {forUnit.year} class yet. Add one first.</p>}
           </div>
         </Card>
       )}
@@ -518,7 +518,7 @@ function StudentPage({ id }: { id: string }) {
         lines.push('', `**${y.title} GPA:** ${y.gpa ?? '—'}`, '', ...(year ? [`**Year ${year.year} GPA:** ${year.gpa ?? '—'}`, ''] : []));
       }
       lines.push(`**Cumulative GPA:** ${overall ?? '—'}`);
-      const res = await exportDocument('pdf', lines.join('\n'), docMeta(ws, `${unfinished || unapproved ? 'Provisional transcript' : 'Academic transcript'} — ${fullName(s)}`, cls?.name ?? '', unfinished || unapproved ? 'draft' : 'final', false));
+      const res = await exportDocument('pdf', lines.join('\n'), docMeta(ws, `${unfinished || unapproved ? 'Provisional transcript' : 'Academic transcript'} — ${fullName(s)}`, cls?.name ?? '', unfinished || unapproved ? 'draft' : 'final'));
       if (res.saved) toast(`Saved ${res.name}`);
     });
 
@@ -603,7 +603,7 @@ function StudentPage({ id }: { id: string }) {
           </div>
         </Card>
         <div className="space-y-5">
-          <Card title={`Academic record — cumulative GPA ${overall ?? '—'}`}>
+          <Card title={`Academic record, cumulative GPA ${overall ?? '—'}`}>
             {byTerm.length === 0 ? (
               <p className="text-sm text-muted">No course units for this student’s year yet.</p>
             ) : (

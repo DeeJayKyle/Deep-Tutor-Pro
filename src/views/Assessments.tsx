@@ -1,6 +1,6 @@
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GripVertical, Lock, LockOpen, Shuffle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, ClipboardList, Copy, Download, ListChecks, Plus, RefreshCw, ScanText, Redo2, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanText, Shuffle, Trash2, Undo2, Upload } from 'lucide-react';
 import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
@@ -76,7 +76,7 @@ function PaperList() {
       </div>
       {papers.length === 0 ? (
         <Empty icon={<ClipboardList className="h-8 w-8" />} title="No assessments yet" action={<LinkButton to="/assessments/new" variant="primary">Set an exam or assignment</LinkButton>}>
-          AI writes the questions from your curriculum and references; you review and edit every question before using it.
+          The questions are drafted from your curriculum and references; you review and edit every question before using it.
         </Empty>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line">
@@ -300,7 +300,7 @@ function Builder() {
             )}
           </Card>
 
-          <Card title={`3. Format — ${plural(sections.reduce((s, x) => s + x.count, 0), 'question')}, ${total} marks`}>
+          <Card title={`3. Format: ${plural(sections.reduce((s, x) => s + x.count, 0), 'question')}, ${total} marks`}>
             <div className="mb-3 grid gap-3 sm:grid-cols-2">
               <Field label="Start from" hint="Standard and CAT formats are built in. Analysed reference exams appear here too.">
                 <Select value={formatId} onChange={(e) => setFormatId(e.target.value)}>
@@ -376,9 +376,9 @@ function Builder() {
             <div className="space-y-2 text-sm">
               {(
                 [
-                  ['ai', 'AI writes new questions with a marking scheme'],
+                  ['ai', 'New questions with a marking scheme'],
                   ['bank', `Question bank (${ready} approved for this unit), chosen at random, blanks for the rest`],
-                  ['blank', 'Blank paper — I will write the questions'],
+                  ['blank', 'Blank paper, I will write the questions'],
                 ] as const
               ).map(([v, label]) => (
                 <label key={v} className="flex items-start gap-2">
@@ -412,7 +412,7 @@ function Builder() {
                 <Checkbox checked={saveToBank} onChange={setSaveToBank} label={<span className="text-xs">Also add the questions to the question bank</span>} />
               </div>
             )}
-            <Button className="mt-4 w-full" variant="primary" icon={source === 'ai' ? <Wand2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />} busy={busy === 'create'} disabled={!unit || !chosenTopics.length || !sections.length} onClick={() => void create()}>
+            <Button className="mt-4 w-full" variant="primary" icon={source === 'ai' ? <PenLine className="h-4 w-4" /> : <Plus className="h-4 w-4" />} busy={busy === 'create'} disabled={!unit || !chosenTopics.length || !sections.length} onClick={() => void create()}>
               {source === 'ai' ? 'Write the paper' : 'Create paper'}
             </Button>
           </Card>
@@ -582,7 +582,7 @@ function PaperEditor({ id }: { id: string }) {
     run(`${mode}-${format}`, async () => {
       const md = paperToMarkdown(paper, ctx, mode, print);
       const title = mode === 'paper' ? paper.title : `${paper.title} — Marking scheme`;
-      const res = await exportDocument(format, md, docMeta(ws, title, `${KIND_LABEL[paper.kind]} · ${paper.academicYear}`, paper.status, !!paper.model));
+      const res = await exportDocument(format, md, docMeta(ws, title, `${KIND_LABEL[paper.kind]} · ${paper.academicYear}`, paper.status));
       if (res.saved) toast(`Saved ${res.name} to ${res.method}`);
     });
 
@@ -638,7 +638,7 @@ function PaperEditor({ id }: { id: string }) {
           <span>{KIND_LABEL[paper.kind]}</span>
           <span>{plural(questionCount(paper), 'question')}</span>
           <span className="font-semibold text-ink">{paperMarks(paper)} marks</span>
-          {paper.model && <span>AI: {paper.model}</span>}
+          {paper.model && <span>First draft by the app</span>}
           {unit && <A to={`/assessments/${paper.id}/scores`}>Marks by question</A>}
         </span>
       }
@@ -794,7 +794,7 @@ function PaperEditor({ id }: { id: string }) {
                       <>
                         <Button size="sm" variant="ghost" aria-label="Move up" disabled={i === 0} icon={<ArrowUp className="h-3.5 w-3.5" />} onClick={() => moveQ(s.id, i, -1)} />
                         <Button size="sm" variant="ghost" aria-label="Move down" disabled={i === s.questions.length - 1} icon={<ArrowDown className="h-3.5 w-3.5" />} onClick={() => moveQ(s.id, i, 1)} />
-                        <Button size="sm" variant="ghost" aria-label="Replace with a new AI question" title="Replace with a new AI question" busy={busy === `regen-${q.id}`} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void regenerate(s.id, q)} />
+                        <Button size="sm" variant="ghost" aria-label="Replace with a new question" title="Replace with a new question" busy={busy === `regen-${q.id}`} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void regenerate(s.id, q)} />
                         <Button size="sm" variant="ghost" aria-label="Delete question" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => removeQ(s.id, q.id)} />
                       </>
                     }
@@ -827,10 +827,10 @@ function PaperEditor({ id }: { id: string }) {
             )}
           </Card>
           {!locked && unit && (
-            <Card title="Change with AI">
+            <Card title="Ask for changes">
               <Textarea rows={3} aria-label="What to change in this paper" value={wish} onChange={(e) => setWish(e.target.value)} placeholder="e.g. Make section B harder and add a case on malaria in pregnancy" />
               <div className="mt-2 flex gap-2">
-                <Button size="sm" variant="primary" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'change'} disabled={wish.trim().length < 3} onClick={() => void change()}>
+                <Button size="sm" variant="primary" icon={<PenLine className="h-3.5 w-3.5" />} busy={busy === 'change'} disabled={wish.trim().length < 3} onClick={() => void change()}>
                   Change the paper
                 </Button>
               </div>
@@ -892,7 +892,7 @@ function PaperEditor({ id }: { id: string }) {
                     Marks and analysis by question
                   </LinkButton>
                   <LinkButton className="w-full" to="/solve" query={{ unit: unit.id, mode: 'mark' }} icon={<ScanText className="h-4 w-4" />}>
-                    Mark a script with AI
+                    Get help marking a script
                   </LinkButton>
                 </>
               )}
@@ -997,7 +997,7 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
       {waiting > 0 && <Checkbox className="mb-3" checked={drafts} onChange={setDrafts} label={`Also ${plural(waiting, 'question')} not approved yet`} />}
       {items.length === 0 ? (
         <p className="text-sm text-muted">
-          No matching questions. <A to="/bank" query={{ unit: unitId }}>Open the question bank</A> to generate some.
+          No matching questions. <A to="/bank" query={{ unit: unitId }}>Open the question bank</A> to add some.
         </p>
       ) : (
         <ul className="space-y-2">
@@ -1006,7 +1006,7 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
               <Checkbox checked={chosen.includes(b.id)} onChange={(v) => setChosen(v ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} label={<span className="text-sm">{b.prompt}</span>} />
               <div className="ml-6 text-[11px] text-muted">
                 {TYPE_LABEL[b.type]} · {b.marks} marks · {b.topic}
-                {b.status === 'draft' && <span className="text-warn"> · {b.source === 'ai' ? 'AI, ' : ''}not approved</span>}
+                {b.status === 'draft' && <span className="text-warn"> · {b.source === 'ai' ? 'prepared by the app, ' : ''}not approved</span>}
               </div>
             </li>
           ))}

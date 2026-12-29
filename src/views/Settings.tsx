@@ -31,7 +31,7 @@ import { setPrefs, usePrefs } from '../lib/prefs';
 import { Badge, Button, Card, EditableText, Field, FileButton, Input, LinkButton, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
 
 const TABS = [
-  { id: 'ai', label: 'AI & notes' },
+  { id: 'ai', label: 'Assistant & notes' },
   { id: 'accounts', label: 'Accounts & cloud' },
   { id: 'institution', label: 'Institution' },
   { id: 'grading', label: 'Grading' },
@@ -70,18 +70,18 @@ function Ai() {
   const { ownDaily } = usePrefs();
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="Google Gemini">
+      <Card title="Assistant">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge tone={source === 'none' ? 'bad' : 'good'}>{source === 'own' ? 'Your own key' : source === 'built-in' ? 'Built in' : 'No key'}</Badge>
-          {source === 'none' ? (AI_BY_CLOUD ? 'Sign in under “Accounts & cloud” to use AI, or add a free key of your own below.' : 'This copy of the app has no built-in key. Add a free one below.') : 'All AI features are ready to use.'}
+          {source === 'none' ? (AI_BY_CLOUD ? 'Sign in under “Accounts & cloud” to use the assistant, or add a free key of your own below.' : 'This copy of the app has no built-in key. Add a free one below.') : 'The assistant is ready to use.'}
         </div>
         <p className="mt-3 text-xs text-muted">
-          The best available Gemini model is chosen for each task, and the next one takes over when its free requests are used up. Offline, long AI tasks wait and continue by themselves, and Deep Solve shows matching passages from your library.
+          The assistant answers questions and prepares drafts. When today’s allowance is used up or you are offline, long tasks wait and continue by themselves, and questions are answered with matching passages from your library.
         </p>
-        <p className="mt-2 text-xs text-muted">What you ask, and the documents or photos an AI task needs, are sent to Google. On free keys Google may use them to improve its products, so leave out students’ names and other personal details.</p>
-        <p className="mt-2 text-xs text-muted">Requests sent today from this device: {requests}. How many are free depends on the model and is set by Google.</p>
+        <p className="mt-2 text-xs text-muted"><strong>Where your text goes:</strong> the assistant is Google’s Gemini, an AI service. What you ask, and the documents or photos a task needs, are sent to it, and its answers can be wrong. On free keys Google may use them to improve its products, so leave out students’ names and other personal details.</p>
+        <p className="mt-2 text-xs text-muted">Requests sent today from this device: {requests}. Google sets how many are free.</p>
         {source === 'own' && (
-          <Field label="Notes, question sets and papers AI may write by itself in a day" className="mt-3">
+          <Field label="Notes, question sets and papers the app may prepare by itself in a day" className="mt-3">
             <Select value={ownDaily} onChange={(e) => setPrefs({ ownDaily: Number(e.target.value) })}>
               {[...new Set([25, 50, 100, 200, ownDaily])].filter(Boolean).sort((a, b) => a - b).map((n) => (
                 <option key={n} value={n}>
@@ -103,7 +103,7 @@ function Ai() {
                 await setOwnKey(key);
                 setKey('');
               },
-              'Your Gemini key is in use',
+              'Your Google key is in use',
             );
           }}
         >
@@ -120,7 +120,7 @@ function Ai() {
               <li>Paste it here.</li>
             </ol>
           )}
-          <Field label={source === 'none' ? 'Gemini key' : 'Use your own Gemini key (optional)'} hint="Gives you a daily allowance of your own. Kept on this device only, never in backups.">
+          <Field label={source === 'none' ? 'Google key' : 'Use your own Google key (optional)'} hint="Gives you a daily allowance of your own. Kept on this device only, never in backups.">
             <Input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
           </Field>
           <div className="flex flex-wrap items-center gap-2">
@@ -131,7 +131,7 @@ function Ai() {
           </div>
         </form>
       </Card>
-      <Card title="AI by itself">
+      <Card title="What the app prepares by itself">
         <AutoAiSelect />
         <TermsPicker />
         <Button size="sm" className="mt-3" onClick={() => setPast(true)}>
@@ -149,11 +149,11 @@ function Ai() {
           </Field>
         </div>
         <p className="mt-3 text-xs text-muted">
-          AI completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Tests and exams are written by themselves only if you choose “Everything” above. All of it is a draft: approving stays with you.
+          The app completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Tests and exams are written by themselves only if you choose “Everything” above. All of it is a draft: approving stays with you.
           {source === 'built-in' && ` With the built-in key it writes up to ${SHARED_DAILY} notes or question sets a day.`}
         </p>
       </Card>
-      <Card title="Your instructions to the AI">
+      <Card title="How you want things written">
         <div className="space-y-3">
           {(
             [
@@ -168,7 +168,7 @@ function Ai() {
             </Field>
           ))}
         </div>
-        <p className="mt-3 text-xs text-muted">The AI follows these in every task. It also learns from the notes and papers you approved or wrote yourself, and from past papers in the library.</p>
+        <p className="mt-3 text-xs text-muted">These are followed in every task. The app also learns from the notes and papers you approved or wrote yourself, and from past papers in the library.</p>
       </Card>
       <Card title="Lecture notes">
         <Field label="Default detail level">
@@ -178,7 +178,7 @@ function Ai() {
             <option value="comprehensive">Comprehensive (≈4,500 words per topic)</option>
           </Select>
         </Field>
-        <p className="mt-3 text-xs text-muted">AI drafts are always marked as drafts until you approve them. Statements taken from your references are tagged [Source: S#].</p>
+        <p className="mt-3 text-xs text-muted">What the app prepares is always marked as drafts until you approve them. Statements taken from your references are tagged [Source: S#].</p>
       </Card>
     </div>
   );

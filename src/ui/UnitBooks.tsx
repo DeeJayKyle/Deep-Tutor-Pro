@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookDown, ExternalLink, Plus, Search, Sparkles } from 'lucide-react';
+import { BookDown, BookPlus, ExternalLink, Plus, Search } from 'lucide-react';
 import { whereToGet } from '../lib/books';
 import type { Unit } from '../lib/model';
 import { addOpenBook, citationOf, heldBook, lookUpBooks, suggestBooks, type Suggestion } from '../state/books';
@@ -77,7 +77,7 @@ export function UnitBooks({ unit }: { unit: Unit }) {
             Find and download
           </Button>
         )}
-        <Button size="sm" icon={<Sparkles className="h-3.5 w-3.5" />} busy={busy === 'suggest'} disabled={!!busy} onClick={() => void suggest()}>
+        <Button size="sm" icon={<BookPlus className="h-3.5 w-3.5" />} busy={busy === 'suggest'} disabled={!!busy} onClick={() => void suggest()}>
           Suggest more books
         </Button>
       </div>

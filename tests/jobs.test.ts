@@ -66,9 +66,9 @@ describe('job queue', () => {
 
   it('waits for a key, a new day or a quieter moment instead of failing every item', async () => {
     for (const [id, err, message] of [
-      ['a4', new NeedsKey(), /Needs a working Gemini key/],
+      ['a4', new NeedsKey(), /Needs a working Google key/],
       ['a5', new ApiError('used up', 429, 'daily-limit'), /used up; continues by itself/],
-      ['a6', new ApiError('no', 403, 'key-refused'), /Needs a working Gemini key/],
+      ['a6', new ApiError('no', 403, 'key-refused'), /Needs a working Google key/],
       ['a7', new ApiError('busy', 503), /busy; continues by itself/],
     ] as const) {
       fail.a = err;

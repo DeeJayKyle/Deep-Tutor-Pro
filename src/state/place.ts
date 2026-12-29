@@ -24,7 +24,7 @@ const SCREEN: Record<string, string> = {
   assessments: 'Exams & coursework',
   bank: 'Question bank',
   students: 'Students & marks',
-  solve: 'Deep Solve',
+  solve: 'Solve & mark',
   research: 'Assistant',
   timetable: 'Timetable',
   scheme: 'Schemes & lesson plans',

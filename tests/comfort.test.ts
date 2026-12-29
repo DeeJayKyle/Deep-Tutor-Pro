@@ -119,5 +119,5 @@ it('documents by unit and by size', () => {
 
 it('a conversation as a document leaves out failed answers', () => {
   const m = (role: 'user' | 'assistant', content: string, error?: boolean) => ({ id: content, role, content, attachments: [], error, createdAt: '' });
-  expect(chatMarkdown({ id: 'c', kind: 'solve', title: 'T', messages: [m('user', 'Q'), m('assistant', 'No connection', true), m('assistant', 'A')], createdAt: '', updatedAt: '' })).toBe('## You asked\n\nQ\n\n## AI answered\n\nA');
+  expect(chatMarkdown({ id: 'c', kind: 'solve', title: 'T', messages: [m('user', 'Q'), m('assistant', 'No connection', true), m('assistant', 'A')], createdAt: '', updatedAt: '' })).toBe('## You asked\n\nQ\n\n## Answer\n\nA');
 });

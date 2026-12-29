@@ -12,7 +12,7 @@ export function DoseCheck({ question, answer }: { question: string; answer: stri
         <p className="flex items-start gap-1.5">
           {missing.length ? <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-warn" /> : <Calculator className="mt-px h-3.5 w-3.5 shrink-0" />}
           <span>
-            Worked out by the app, without AI: {figures.map((f) => `${f.label.toLowerCase()} ${figureText(f)}`).join(', ')}.{' '}
+            Calculated separately as a check: {figures.map((f) => `${f.label.toLowerCase()} ${figureText(f)}`).join(', ')}.{' '}
             {missing.length > 0 && <b>The answer above does not give {missing.map(figureText).join(' or ')}. Check it by hand.</b>}
           </span>
         </p>

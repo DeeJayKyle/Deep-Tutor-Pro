@@ -126,7 +126,7 @@ export function parseAi<S extends z.ZodType>(schema: S, data: unknown, what: str
   if (r.success) return r.data;
   const first = r.error.issues[0];
   const where = first?.path.length ? ` (${first.path.join('.')}: ${first.message})` : '';
-  throw new SchemaError(`The AI returned ${what} in a form that cannot be used${where}. Nothing was saved — try again.`);
+  throw new SchemaError(`The answer for ${what} came in a form that cannot be used${where}. Nothing was saved. Try again.`);
 }
 
 // ------------------------------------------------------------ verification --

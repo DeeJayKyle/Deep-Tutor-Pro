@@ -91,7 +91,7 @@ describe('the scheme of a unit', () => {
       savePlan('u', two, { homework: 'Typed meanwhile' });
       return { lessons: [answer(1), answer(2), answer(3)], model: 'm' } as never;
     });
-    await expect(writePlans('u', ctx)).rejects.toThrow(/left out 2 lessons \(4, 5\)/);
+    await expect(writePlans('u', ctx)).rejects.toThrow(/2 lessons came back without a plan \(4, 5\)/);
     const now = schemeOf(store.get(), unitOf()).lessons;
     expect(now.map((l) => [l.plan?.homework, l.plan?.stages.length])).toEqual([['Mine', 0], ['Typed meanwhile', 0], ['', 2], [undefined, undefined], [undefined, undefined]]);
   });

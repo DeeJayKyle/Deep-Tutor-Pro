@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Search, Send, Sparkles, X } from 'lucide-react';
+import { BookOpen, MessageCircle, Search, Send, X } from 'lucide-react';
 import type { SearchHit } from '../lib/engine/protocol';
 import type { Plan, Reference } from '../lib/model';
 import { ai } from '../lib/ai/router';
@@ -31,14 +31,14 @@ export function Inspector({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-        <span className="text-sm font-semibold">Sources & AI Copilot</span>
-        <button type="button" aria-label="Close sources and copilot" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-panel2 hover:text-ink">
+        <span className="text-sm font-semibold">Sources & questions</span>
+        <button type="button" aria-label="Close sources and questions" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-panel2 hover:text-ink">
           <X className="h-4 w-4" />
         </button>
       </div>
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <Sources refs={refs} linked={!!place.unit} unitId={place.unit?.id} />
-        <Copilot key={place.note?.id ?? place.paper?.id ?? place.unit?.id ?? ''} refs={refs} about={about} />
+        <AskPanel key={place.note?.id ?? place.paper?.id ?? place.unit?.id ?? ''} refs={refs} about={about} />
       </div>
     </div>
   );
@@ -113,7 +113,7 @@ function Sources({ refs, linked, unitId }: { refs: Reference[]; linked: boolean;
   );
 }
 
-function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
+function AskPanel({ refs, about }: { refs: Reference[]; about: string }) {
   const ws = useWorkspace();
   const place = usePlace();
   const { busy, run } = useAction();
@@ -152,9 +152,9 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
     });
 
   return (
-    <section aria-label="AI Copilot">
+    <section aria-label="Ask about this">
       <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted">
-        <Sparkles className="h-3.5 w-3.5 text-accent" /> Ask about {about}
+        <MessageCircle className="h-3.5 w-3.5 text-accent" /> Ask about {about}
       </div>
       <div className="space-y-3">
         {answers.map((a, i) => (
@@ -163,7 +163,7 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
             <Markdown source={a.text} citations={a.sources} className="!text-[13px]" />
             {a.plan && <PlanCard plan={a.plan} onChange={(plan) => setAnswers((list) => list.map((x, k) => (k === i ? { ...x, plan } : x)))} />}
             <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
-              <span>{a.model} · check before use</span>
+              <span>Check before use</span>
               <button type="button" className="hover:text-accent" onClick={() => void navigator.clipboard.writeText(a.text).then(() => toast('Answer copied', 'info'), () => toast('The answer could not be copied.', 'bad'))}>
                 Copy
               </button>
@@ -173,7 +173,7 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
         <Textarea
           rows={3}
           value={question}
-          aria-label="Question for the copilot"
+          aria-label="Your question"
           placeholder="Ask, or say what to do: “Write notes on this topic”, “Set a test”…"
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -181,7 +181,7 @@ function Copilot({ refs, about }: { refs: Reference[]; about: string }) {
           }}
         />
         <Button className="w-full" size="sm" variant="primary" icon={<Send className="h-3.5 w-3.5" />} busy={busy === 'ask'} disabled={!question.trim()} onClick={() => void ask()}>
-          Ask Gemini
+          Ask
         </Button>
       </div>
     </section>

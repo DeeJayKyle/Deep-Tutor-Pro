@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Lock, LockOpen, ArrowLeft, ArrowRight, Columns2, Download, Eye, FileText, Pencil, Presentation, Printer, RefreshCw, Search, Trash2, Wand2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Columns2, Download, Eye, FileText, Lock, LockOpen, Pencil, PenLine, Presentation, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
 import type { Note, NoteVersion, Unit } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
 import { exportDocument, type DocFormat } from '../lib/exporters';
@@ -39,7 +39,7 @@ function NotesList() {
   const term = (u: Unit) => titles.get(u.id) ?? '';
   const orphans = Object.values(scope).some((v) => v !== undefined) ? [] : filtered.filter((n) => !ws.units.some((u) => u.id === n.unitId));
   return (
-    <Page title="Lecture notes" subtitle="Organised by course unit and sorted by the contact hours in the curriculum. Open a unit to generate notes for its topics.">
+    <Page title="Lecture notes" subtitle="Organised by course unit and sorted by the contact hours in the curriculum. Open a unit to write notes for its topics.">
       <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
       <div className="relative col-span-2 lg:col-span-1">
         <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
@@ -176,7 +176,7 @@ function NoteEditor({ id }: { id: string }) {
   const view = locked ? 'preview' : mode;
   const citations = citationMap(note.sourceIds, ws.references);
   const audit = verifyCitations(draft, citations);
-  const meta = docMeta(ws, note.title, [unit ? unitLabel(unit) : '', formatHours(note.hourStart, note.hourEnd)].filter(Boolean).join(' · '), note.status, !!note.model);
+  const meta = docMeta(ws, note.title, [unit ? unitLabel(unit) : '', formatHours(note.hourStart, note.hourEnd)].filter(Boolean).join(' · '), note.status);
 
   const doExport = (format: DocFormat) =>
     run(`export-${format}`, async () => {
@@ -193,7 +193,7 @@ function NoteEditor({ id }: { id: string }) {
       if (job.status === 'paused') return toast(job.message, 'info');
       if (job.status !== 'done') return;
       setInstruction('');
-      if (what.do === 'revise_note') toast(store.get().notes.find((n) => n.id === id)?.proposal?.reason === 'edit' ? 'The edit is ready: read it and accept it below' : 'Notes revised — review the changes (Undo is available)');
+      if (what.do === 'revise_note') toast(store.get().notes.find((n) => n.id === id)?.proposal?.reason === 'edit' ? 'The edit is ready: read it and accept it below' : 'Notes changed. Read through the changes (Undo is available)');
     });
   const working = isRunning(`note-${note.id}`);
 
@@ -234,7 +234,7 @@ function NoteEditor({ id }: { id: string }) {
           <span className="font-semibold text-accent">{formatHours(note.hourStart, note.hourEnd)}</span>
           {unit && <A to={`/units/${unit.id}`}>{unitLabel(unit)}</A>}
           <span>Updated {formatDate(note.updatedAt)}</span>
-          {note.model && <span>AI: {note.model}</span>}
+          {note.model && <span>First draft by the app</span>}
           {prov.total > 0 && (
             <span title="Share of statements tagged with an uploaded reference">
               {Math.round(prov.ratio * 100)}% from your references
@@ -291,8 +291,8 @@ function NoteEditor({ id }: { id: string }) {
         <Button size="sm" icon={<Presentation className="h-3.5 w-3.5" />} busy={busy === 'export-pptx'} onClick={() => void doExport('pptx')}>
           PowerPoint
         </Button>
-        <Button size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} busy={busy === 'slides'} disabled={working} onClick={() => void work({ do: 'slides' })} title="AI condenses the notes into a slide deck with speaker notes">
-          AI slide deck
+        <Button size="sm" icon={<PenLine className="h-3.5 w-3.5" />} busy={busy === 'slides'} disabled={working} onClick={() => void work({ do: 'slides' })} title="Condenses the notes into a slide deck with speaker notes">
+          Short slide deck
         </Button>
         <Button size="sm" variant="ghost" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>
           Print
@@ -303,15 +303,15 @@ function NoteEditor({ id }: { id: string }) {
             variant="ghost"
             onClick={() => setText(undo)}
           >
-            Undo AI edit
+            Undo the change
           </Button>
         )}
       </div>
 
       {note.proposal && (
-        <Card className="no-print mb-4" title={note.proposal.reason === 'edit' ? 'The AI edit you asked for is ready' : note.proposal.reason === 'online' ? 'New advances were found online for these notes' : 'New references add to these notes'}>
+        <Card className="no-print mb-4" title={note.proposal.reason === 'edit' ? 'The change you asked for is ready' : note.proposal.reason === 'online' ? 'New advances were found online for these notes' : 'New references add to these notes'}>
           <p className="text-sm">{note.proposal.summary || 'An updated version is ready.'}</p>
-          <p className="mt-1 text-xs text-muted">Your text stays as it is until you accept. Prepared {formatDate(note.proposal.createdAt)} by {note.proposal.model}.</p>
+          <p className="mt-1 text-xs text-muted">Your text stays as it is until you accept. Prepared {formatDate(note.proposal.createdAt)}.</p>
           {comparing && (
             <div className="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-line p-4">
               <details className="mb-3">
@@ -357,9 +357,9 @@ function NoteEditor({ id }: { id: string }) {
           )}
         </div>
         <aside className="no-print space-y-4">
-          <Card title="Edit with AI">
-            <Textarea rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Tell the AI what to change…" aria-label="AI instruction" />
-            <Button className="mt-2 w-full" variant="primary" icon={<Wand2 className="h-4 w-4" />} busy={busy === 'revise_note' || (working && busy !== 'slides')} disabled={locked || working || !instruction.trim()} onClick={() => void revise(instruction)}>
+          <Card title="Ask for changes">
+            <Textarea rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="What should be different?" aria-label="What to change" />
+            <Button className="mt-2 w-full" variant="primary" icon={<PenLine className="h-4 w-4" />} busy={busy === 'revise_note' || (working && busy !== 'slides')} disabled={locked || working || !instruction.trim()} onClick={() => void revise(instruction)}>
               Apply
             </Button>
             <div className="mt-3 space-y-1">
@@ -428,7 +428,7 @@ function NoteEditor({ id }: { id: string }) {
                     Question bank
                   </A>
                   <A to="/solve" query={{ unit: unit.id }}>
-                    Ask Deep Solve
+                    Ask about this
                   </A>
                 </div>
               )}

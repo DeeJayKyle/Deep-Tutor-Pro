@@ -3,8 +3,8 @@ import type { Settings } from '../../lib/model';
 import { usePrefs } from '../../lib/prefs';
 
 export const THEME_LABEL: Record<Settings['theme'], string> = {
-  light: 'Daylight Paper (light)',
-  dark: 'OLED Study (dark)',
+  light: 'Light',
+  dark: 'Dark',
   system: 'Follow the device',
 };
 export const DENSITY_LABEL = { comfortable: 'Comfortable', compact: 'Compact' } as const;

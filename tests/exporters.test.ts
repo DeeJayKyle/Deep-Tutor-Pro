@@ -37,7 +37,7 @@ const head = async (b: Blob, n: number) => String.fromCharCode(...(await bytes(b
 
 describe('exportDocx', () => {
   it('produces a Word file containing the text', async () => {
-    const blob = await exportDocx(MD, { title: 'Lecture 1', subtitle: 'PHA 101', institution: 'Test School', status: 'draft', aiAssisted: true });
+    const blob = await exportDocx(MD, { title: 'Lecture 1', subtitle: 'PHA 101', institution: 'Test School', status: 'draft' });
     expect(blob.size).toBeGreaterThan(1000);
     expect(await head(blob, 2)).toBe('PK');
     const zip = await JSZip.loadAsync(await bytes(blob));
@@ -48,8 +48,7 @@ describe('exportDocx', () => {
     expect(footer.length).toBeGreaterThan(0);
     const footerXml = await zip.file(footer[0])!.async('string');
     expect(footerXml).toContain('DRAFT');
-    expect(footerXml).toContain('DRAFT — not yet reviewed');
-    expect(footerXml).toContain('AI-assisted');
+    expect(footerXml).toContain('DRAFT, not yet reviewed');
     expect(footerXml).not.toContain('Reviewed by tutor');
     // and our own reader can read it back
     const back = await extractFile(new File([await bytes(blob)], 'x.docx'));

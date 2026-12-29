@@ -186,7 +186,7 @@ async function offerRestart(autoUpdater, version) {
     const wait = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
       title: APP_TITLE,
-      message: 'An AI task is still working.',
+      message: 'A task is still working.',
       detail: 'Restarting now would stop it. Wait for it to finish, or restart anyway. The update also installs the next time you close the app.',
       buttons: ['Wait', 'Restart anyway'],
       defaultId: 0,

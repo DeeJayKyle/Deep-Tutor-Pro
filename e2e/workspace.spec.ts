@@ -125,7 +125,7 @@ test('approved notes are locked, and source tags preview the passage', async ({ 
   test.skip(phone(), 'Covered on desktop');
   await page.goto('/#/notes/n1');
   const bar = page.locator('nav[aria-label="Breadcrumb"]').locator('..');
-  await expect(bar.getByText('AI Draft')).toBeVisible();
+  await expect(bar.getByText('Draft to check')).toBeVisible();
   await page.locator('main .src-tag a').first().hover();
   await expect(page.getByRole('tooltip')).toContainText(workspace.references[0].name);
   await page.mouse.move(0, 0);
@@ -138,7 +138,7 @@ test('approved notes are locked, and source tags preview the passage', async ({ 
   await expect(page.getByLabel('Note text')).toBeVisible();
 });
 
-test('unit tree, breadcrumbs, Alt+arrows, the palette and the copilot pane', async ({ page }) => {
+test('unit tree, breadcrumbs, Alt+arrows, the palette and the questions pane', async ({ page }) => {
   test.skip(phone(), 'Covered on desktop');
   await page.goto('/#/units/u1');
   const tree = page.getByRole('complementary', { name: 'Curriculum tree' });
@@ -164,13 +164,13 @@ test('unit tree, breadcrumbs, Alt+arrows, the palette and the copilot pane', asy
   };
   await palette('PHA/2026/005');
   await expect(page.locator('main h1')).toHaveText('Esther Namuli');
-  await palette('daylight');
+  await palette('light look');
   await expect(page.locator('html')).toHaveClass(/light/);
   await palette('compact');
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await page.goto('/#/units/u1');
-  await palette('copilot');
-  const inspector = page.getByRole('complementary', { name: 'Sources and AI copilot' });
+  await palette('sources and questions');
+  const inspector = page.getByRole('complementary', { name: 'Sources and questions' });
   await inspector.getByLabel('Search inside these documents').fill('drug');
   await expect(inspector.locator('mark').first()).toBeVisible();
 });

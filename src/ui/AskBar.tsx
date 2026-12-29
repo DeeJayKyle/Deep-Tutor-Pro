@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Send, Sparkles } from 'lucide-react';
+import { MessageCircle, Send } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { sortUnits } from '../lib/curriculum';
 import { termLabel } from '../lib/scope';
@@ -30,7 +30,7 @@ export function AskBar({ ws }: { ws: Workspace }) {
         }}
       >
         <div className="relative min-w-0 flex-1">
-          <Sparkles aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-accent" />
+          <MessageCircle aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-accent" />
           <Input className="pl-9" aria-label="Tell the assistant what you need" placeholder="Tell the assistant what you need…" value={text} onChange={(e) => setText(e.target.value)} />
         </div>
         <Button type="submit" variant="primary" aria-label="Ask" icon={<Send className="h-4 w-4" />} disabled={!text.trim()} />

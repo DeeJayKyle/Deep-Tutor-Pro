@@ -10,7 +10,7 @@ import { A, Button, Card, Checkbox, Field, Progress, Select } from './kit';
 export function AutoAiSelect() {
   const { autoAi } = usePrefs();
   return (
-    <Select aria-label="What AI does by itself" value={autoAi} onChange={(e) => setAutoAi(e.target.value as DevicePrefs['autoAi'])}>
+    <Select aria-label="What the app prepares by itself" value={autoAi} onChange={(e) => setAutoAi(e.target.value as DevicePrefs['autoAi'])}>
       <option value="full">Everything: outlines, notes, questions, tests and exams</option>
       <option value="all">Outlines, notes and questions</option>
       <option value="outlines">Course outlines only</option>
@@ -46,7 +46,7 @@ function AskFirst() {
   const [picked, setPicked] = useState<string[]>(() => termsNow(ws));
   const chosen = picked.filter((k) => terms.some((t) => t.key === k));
   return (
-    <Card className="mb-5" title="May AI draft notes and questions for you?">
+    <Card className="mb-5" title="Shall the app draft notes and questions for you?">
       <p className="text-sm text-muted">It writes lecture notes and practice questions for each topic, one after the other, from your library. Everything stays a draft until you approve it. You can change this at any time in Settings.</p>
       {terms.length > 1 && (
         <fieldset className="mt-3">
@@ -109,7 +109,7 @@ export function StewardCard() {
   if (!autoAsked) return <AskFirst />;
   const finished = p.outlines === p.units && (!writesAlone(autoAi) || (p.notes === p.topics && p.questions === p.topics)) && (autoAi !== 'full' || p.papers === p.outlines);
   return (
-    <Card className="mb-5" title={autoAi === 'off' ? 'AI waits until you ask' : held ? 'AI is stopped' : finished ? 'AI has prepared your programmes' : 'AI is preparing your programmes'} actions={held && autoAi !== 'off' && <Button size="sm" onClick={() => hold(false)}>Continue</Button>}>
+    <Card className="mb-5" title={autoAi === 'off' ? 'Nothing is prepared until you ask' : held ? 'Preparation is stopped' : finished ? 'Your programmes are prepared' : 'Preparing your programmes'} actions={held && autoAi !== 'off' && <Button size="sm" onClick={() => hold(false)}>Continue</Button>}>
       <div className="grid gap-4 sm:grid-cols-3">
         <Progress value={p.outlines / p.units} label={`Outlines: ${p.outlines} of ${p.units} units`} />
         <Progress value={p.topics ? p.notes / p.topics : 0} label={`Notes: ${p.notes} of ${p.topics} topics`} />
@@ -118,7 +118,7 @@ export function StewardCard() {
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <div className="w-full sm:w-80">
-          <Field label="What AI does by itself">
+          <Field label="What the app prepares by itself">
             <AutoAiSelect />
           </Field>
         </div>

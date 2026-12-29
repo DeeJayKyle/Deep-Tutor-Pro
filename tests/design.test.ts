@@ -63,7 +63,7 @@ describe('Home next steps', () => {
     expect(titles({ hasKey: true })).toEqual(['Import your curriculum']);
   });
   it('mentions the key only when none is built in', () => {
-    expect(titles({ hasKey: false })).toEqual(['Import your curriculum', 'Add a free Gemini key']);
+    expect(titles({ hasKey: false })).toEqual(['Import your curriculum', 'Add a free Google key']);
   });
 
   it('points at the first unit with topics that have no notes, and at drafts to review', () => {

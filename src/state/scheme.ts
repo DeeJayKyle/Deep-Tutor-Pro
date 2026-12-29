@@ -97,7 +97,7 @@ export async function writePlans(unitId: string, ctx: JobContext, opts: { keys?:
       return plans === w.plans ? w : { ...w, plans };
     });
     const left = batch.filter((l) => !lessons.some((x) => x.lesson === l.number));
-    if (left.length) throw new Error(`AI left out ${plural(left.length, 'lesson')} (${left.map((l) => l.number).join(', ')}). The others were planned; try again for these.`);
+    if (left.length) throw new Error(`${plural(left.length, 'lesson')} came back without a plan (${left.map((l) => l.number).join(', ')}). The others were planned; try again for these.`);
   }
   ctx.advance(`${plural(made.length, 'lesson plan')} for ${unitLabel(first)}`);
   return made;

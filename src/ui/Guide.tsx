@@ -16,7 +16,7 @@ export function Guide({ ws, needsKey }: { ws: Workspace; needsKey: boolean }) {
   const steps: { done: boolean; title: string; detail: string; to: string; query?: Record<string, string> }[] = [
     { done: own.units.length > 0, title: 'Import your curriculum', detail: 'Classes, semesters and course units are made from it.', to: '/curriculum', query: { import: '1' } },
     { done: ws.references.some((r) => r.category !== 'curriculum'), title: 'Add your books and past papers', detail: 'Notes and exams are written from them.', to: '/library' },
-    needsKey ? { done: false, title: 'Add a free Gemini key', detail: 'AI needs one in this copy of the app.', to: '/settings', query: { tab: 'ai' } } : { done: autoAsked, title: 'Decide what AI does by itself', detail: 'It asks here first, once it has units to work on.', to: '/settings', query: { tab: 'ai' } },
+    needsKey ? { done: false, title: 'Add a free Google key', detail: 'The assistant needs one in this copy of the app.', to: '/settings', query: { tab: 'ai' } } : { done: autoAsked, title: 'Decide what the app prepares by itself', detail: 'It asks here first, once it has units to work on.', to: '/settings', query: { tab: 'ai' } },
     { done: own.students.length > 0, title: 'Add your students', detail: 'From Excel, or one by one. They stay on this device.', to: '/students' },
     { done: !!last, title: 'Save a first backup', detail: 'Marks are only on this device, so keep a copy elsewhere.', to: '/settings', query: { tab: 'data' } },
   ];

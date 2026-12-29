@@ -33,8 +33,8 @@ export function programmeTitle(ws: Workspace, unit?: Unit): string {
   return ws.programmes.find((p) => p.id === unit?.programmeId)?.title ?? '';
 }
 
-export function docMeta(ws: Workspace, title: string, subtitle: string, status: 'draft' | 'final' = 'draft', aiAssisted = true) {
-  return { title, subtitle, institution: ws.settings.institution, author: ws.settings.tutorName || 'Deep Tutor Pro', status, aiAssisted };
+export function docMeta(ws: Workspace, title: string, subtitle: string, status: 'draft' | 'final' = 'draft') {
+  return { title, subtitle, institution: ws.settings.institution, author: ws.settings.tutorName || 'Deep Tutor Pro', status };
 }
 
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;

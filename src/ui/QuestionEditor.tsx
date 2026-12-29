@@ -23,7 +23,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
             <Textarea aria-label="Question" rows={3} disabled={locked} value={q.prompt} onChange={(e) => set({ prompt: e.target.value })} />
           ) : (
             <button className="w-full text-left text-sm" onClick={() => setOpen(true)}>
-              {q.prompt.includes('\n') ? <span className="line-clamp-1">{q.prompt.split('\n')[0]}</span> : q.prompt || <span className="text-muted">Empty question — click to write it</span>}
+              {q.prompt.includes('\n') ? <span className="line-clamp-1">{q.prompt.split('\n')[0]}</span> : q.prompt || <span className="text-muted">Empty question, click to write it</span>}
             </button>
           )}
           {!open && q.prompt.includes('\n') && <Markdown source={questionLines(q.prompt.split('\n').slice(1).join('\n'), '', '').join('\n')} className="text-sm" />}

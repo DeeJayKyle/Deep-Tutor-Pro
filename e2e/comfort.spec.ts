@@ -29,12 +29,12 @@ test('AI asks before it drafts anything by itself', async ({ page }) => {
   const gemini = await installFakeGemini(page);
   await seed(page);
   await page.goto('/#/');
-  await expect(page.getByText('May AI draft notes and questions for you?')).toBeVisible();
+  await expect(page.getByText('Shall the app draft notes and questions for you?')).toBeVisible();
   await page.waitForTimeout(5000);
   expect(gemini.calls.filter((c) => c.task === 'notes' || c.task === 'questions')).toEqual([]);
   await page.getByLabel(/Year 1 Semester 1/).check();
   await page.getByRole('button', { name: 'Yes, draft them' }).click();
-  await expect(page.getByText('AI is preparing your programmes')).toBeVisible();
+  await expect(page.getByText('Preparing your programmes')).toBeVisible();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dtp-device-prefs')!));
   expect(saved).toMatchObject({ autoAi: 'all', autoAsked: true, autoTerms: ['p1|1|1'] });
 });
@@ -43,7 +43,7 @@ test('conversations are found, renamed and deleted, and a dose is worked out aga
   await prefs(page, { autoAi: 'off' });
   await seed(page);
   await page.goto('/#/solve/ch1');
-  await expect(page.getByText(/Worked out by the app, without AI: in a day 350 mg, each of 3 doses 116.7 mg, volume of each dose 4.667 mL/)).toBeVisible();
+  await expect(page.getByText(/Calculated separately as a check: in a day 350 mg, each of 3 doses 116.7 mg, volume of each dose 4.667 mL/)).toBeVisible();
   await expect(page.getByText(/Check it by hand/)).toHaveCount(0);
   if (phone()) await page.getByRole('button', { name: 'History' }).click();
   await page.getByRole('button', { name: 'More for Paediatric amoxicillin dose' }).click();

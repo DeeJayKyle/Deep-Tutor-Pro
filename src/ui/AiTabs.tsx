@@ -11,7 +11,7 @@ export const AiTabs = ({ value }: { value: Mode }) => (
     tabs={[
       { id: 'chat', label: 'Chat & tasks' },
       { id: 'solve', label: 'Solve & mark' },
-      { id: 'research', label: 'Deep Research' },
+      { id: 'research', label: 'Research a topic' },
       { id: 'find', label: 'Find articles & images' },
     ]}
   />

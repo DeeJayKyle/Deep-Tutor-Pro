@@ -20,7 +20,7 @@ export type { AssessmentBody, NotesBody, QuestionsBody, SolveBody } from './type
 
 export class NeedsKey extends Error {
   constructor() {
-    super(`${AI_BY_CLOUD ? 'AI works after you sign in to the cloud under Settings › Accounts & cloud. You can also add' : 'This copy of the app has no built-in AI key. Add'} a free Gemini key in Settings › AI & notes. Everything else works without it.`);
+    super(`${AI_BY_CLOUD ? 'The assistant works after you sign in to the cloud under Settings › Accounts & cloud. You can also add' : 'This copy of the app has no built-in key. Add'} a free Google key in Settings › Assistant & notes. Everything else works without it.`);
   }
 }
 
@@ -160,7 +160,7 @@ export const ai = {
       const found = isConnectionLoss(err) ? await libraryFor(body.text) : null;
       if (!found?.passages.length) throw err;
       const quoted = found.passages.map((p) => `**${p.label}**\n\n> ${p.text}`).join('\n\n');
-      return { answer: `**Not an AI answer.** Gemini cannot be reached without a connection, so these are the passages of your library that best match the question.\n\n${quoted}`, model: 'Library search', sources: found.sources };
+      return { answer: `**You are offline, so this is not a full answer.** These are the passages of your library that best match the question.\n\n${quoted}`, model: 'Library search', sources: found.sources };
     }
   },
 

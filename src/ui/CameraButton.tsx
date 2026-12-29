@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { BrainCircuit, Camera, Library } from 'lucide-react';
+import { Calculator, Camera, Library } from 'lucide-react';
 import { addReference } from '../state/library';
 import { sendPhotos } from '../state/photos';
 import { navigate } from '../state/router';
@@ -37,7 +37,7 @@ export function CameraButton() {
           <Button
             variant="primary"
             disabled={!!busy}
-            icon={<BrainCircuit className="h-4 w-4" />}
+            icon={<Calculator className="h-4 w-4" />}
             onClick={() => {
               if (photo) sendPhotos([photo]);
               setPhoto(null);

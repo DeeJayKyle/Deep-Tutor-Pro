@@ -15,7 +15,7 @@ function useSwitch() {
   const { confirm } = useUi();
   const { busy, run } = useAction();
   const open = async (p: Profile) => {
-    if (otherWork.size && !(await confirm(`Switch to ${profileName(p)}?`, { ok: 'Switch', detail: 'Documents are still being read. Those that are not finished have to be added again. AI tasks continue when you come back.' }))) return;
+    if (otherWork.size && !(await confirm(`Switch to ${profileName(p)}?`, { ok: 'Switch', detail: 'Documents are still being read. Those that are not finished have to be added again. Tasks continue when you come back.' }))) return;
     await run('switch', () => switchTo(p.id));
   };
   return { open, busy: busy === 'switch' };
@@ -149,7 +149,7 @@ export function AccountSettings() {
       <PinCard />
       <Card title="Several people on one device">
         <ul className="list-disc space-y-2 pl-4 text-sm text-muted">
-          <li>Each person has a library, programmes, notes, exams, students, marks, settings and Gemini key of their own. Nothing is shared between accounts.</li>
+          <li>Each person has a library, programmes, notes, exams, students, marks, settings and Google key of their own. Nothing is shared between accounts.</li>
           <li>Without a PIN, anyone who can use this device can open an account, also when it is signed in to the cloud. Each person sets the PIN of their own account. For the strongest protection of student records, use separate Windows or Android users.</li>
           <li>Each account has a cloud sign-in of its own. Open the account first, then sign in above.</li>
         </ul>

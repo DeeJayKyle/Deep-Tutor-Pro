@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { WandSparkles } from 'lucide-react';
+import { ListPlus } from 'lucide-react';
 import { keySource, onKey } from '../lib/ai/key';
 import { scopeLabel, unitsIn, type Scope } from '../lib/scope';
 import { createAll, TASK_LABEL, TASKS, toCreate, type Task } from '../state/create';
@@ -16,7 +16,7 @@ export function CreateAllButton({ scope: initial = {}, size, variant = 'primary'
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size={size} variant={variant} icon={<WandSparkles className="h-4 w-4" />} onClick={() => setOpen(true)}>
+      <Button size={size} variant={variant} icon={<ListPlus className="h-4 w-4" />} onClick={() => setOpen(true)}>
         {children}
       </Button>
       {open && <CreateAllDialog initial={initial} onClose={() => setOpen(false)} />}
@@ -52,7 +52,7 @@ function CreateAllDialog({ initial, onClose }: { initial: Scope; onClose: () => 
         footer={
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" icon={<WandSparkles className="h-4 w-4" />} disabled={!items.length} onClick={() => void start()}>
+            <Button variant="primary" icon={<ListPlus className="h-4 w-4" />} disabled={!items.length} onClick={() => void start()}>
               {items.length ? `Create ${plural(items.length, 'item')}` : 'Nothing is missing'}
             </Button>
           </>
@@ -86,7 +86,7 @@ function CreateAllDialog({ initial, onClose }: { initial: Scope; onClose: () => 
             {outlines > 0 && <p>{plural(outlines, 'unit')} without topics: the outline is completed first, and then everything chosen above is made for {outlines === 1 ? 'it' : 'them'} too.</p>}
             {bare.length > 0 && <p>{plural(bare.length, 'unit')} without reference documents: general textbook knowledge is used there.</p>}
             <p>
-              Only what is missing is made, as drafts for you to check. Each item takes one or more AI requests{source === 'built-in' ? ', and those of the built-in key are shared by everyone who uses the app' : ''}. When the day’s free requests are used up, it waits and continues by itself.
+              Only what is missing is made, as drafts for you to check. {source === 'built-in' ? 'The daily allowance is shared by everyone who uses the app. ' : ''}When today’s allowance is used up, the app waits and carries on by itself.
             </p>
           </div>
         </div>

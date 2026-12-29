@@ -15,7 +15,7 @@ test('from one document to outlines, linked references, notes and questions, whe
   await page.goto('/#/');
   await page.locator('main input[type=file]').first().setInputFiles(fixture('curriculum.pdf'));
   await expect(page.getByText('Outlines: 3 of 3 units')).toBeVisible({ timeout: 40_000 });
-  await expect(page.getByText('AI has prepared your programmes')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText('Your programmes are prepared')).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText('Notes: 8 of 8 topics')).toBeVisible();
   await expect(page.getByText('Questions: 8 of 8 topics')).toBeVisible();
   expect([count('suggest'), count('notes'), count('questions')]).toEqual([3, 8, 8]);

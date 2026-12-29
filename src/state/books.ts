@@ -118,7 +118,7 @@ export async function suggestBooks(unit: Unit, signal: AbortSignal, onStep: (mes
   await requireAi();
   const ws = store.get();
   const have = [...unit.references, ...ws.references.filter((r) => r.unitIds.includes(unit.id) && r.category === 'textbook').map((r) => r.name)];
-  onStep('Asking AI which books fit this unit…');
+  onStep('Looking for books that fit this unit…');
   const named = await ai.suggestBooks({ programme: programmeTitle(ws, unit), unit: unitCtx(unit), topics: unit.topics.map((t) => t.title), have }, signal);
   const found: Suggestion[] = [];
   let failed = 0;

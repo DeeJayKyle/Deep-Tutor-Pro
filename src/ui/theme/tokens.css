@@ -1,4 +1,4 @@
-/* Design tokens. "OLED Study" (dark) is the default; .light is "Daylight Paper".
+/* Design tokens. the plain :root is the evening look; .light is paper, which new accounts start with.
    tests/theme.test.ts checks every text colour for 4.5:1 contrast. */
 @theme {
   --color-bg: var(--bg);
@@ -14,19 +14,20 @@
   --color-warn: var(--warn);
   --color-bad: var(--bad);
   --color-chart-1: var(--chart-1);
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, "Times New Roman", serif;
   --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
 
-/* OLED Study: true black, so OLED pixels switch off. */
+/* Evening: warm charcoal and chalk, easy on the eyes at night. */
 :root {
-  --bg: #000000;
-  --panel: #0b0c0f;
-  --panel2: #17191f;
-  --line: #2f333d;
-  --ink: #f5f6f8;
-  --muted: #a7aebb;
-  --accent: #a3adff;
-  --accent-solid: #4f5bd5;
+  --bg: #161513;
+  --panel: #1d1c19;
+  --panel2: #282622;
+  --line: #3d3a34;
+  --ink: #f4f0e6;
+  --muted: #b5afa1;
+  --accent: #a3c7e6;
+  --accent-solid: #2f6592;
   --accent-ink: #ffffff;
   --chart-1: #3987e5;
   --good: #34d399;
@@ -35,16 +36,16 @@
   color-scheme: dark;
 }
 
-/* Daylight Paper: warm off-white for bright classrooms. */
+/* Paper: warm off-white with ink blue, for bright classrooms. */
 :root.light {
   --bg: #fafaf8;
   --panel: #ffffff;
-  --panel2: #f3f2ed;
+  --panel2: #f2efe6;
   --line: #dcdad1;
   --ink: #1b1a17;
   --muted: #5d5a51;
-  --accent: #4338ca;
-  --accent-solid: #4f46e5;
+  --accent: #1c4a72;
+  --accent-solid: #1f4e79;
   --accent-ink: #ffffff;
   --chart-1: #2a78d6;
   --good: #065f46;

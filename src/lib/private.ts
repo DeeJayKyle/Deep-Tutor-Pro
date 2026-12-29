@@ -45,7 +45,7 @@ export function aboutStudents(ref: Pick<Reference, 'name' | 'text'>): boolean {
 /** False for a document that has to wait until the tutor allows it. */
 export const aiMayRead = (ref: Reference): boolean => ref.aiOk === true || !aboutStudents(ref);
 
-export const HELD_BACK = 'This document seems to hold students’ details, so it is not sent to the AI. Open it in the library to allow that.';
+export const HELD_BACK = 'This document seems to hold students’ details, so it stays on this device and is not used here. Open it in the library to allow that.';
 export function assertAiMayRead(ref: Reference): void {
   if (!aiMayRead(ref)) throw new Error(`“${ref.name}”: ${HELD_BACK}`);
 }

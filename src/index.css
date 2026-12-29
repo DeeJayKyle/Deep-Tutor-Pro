@@ -16,6 +16,9 @@
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
   }
+  h1 {
+    font-family: var(--font-serif);
+  }
   a {
     color: inherit;
   }
@@ -43,6 +46,7 @@
   font-size: 0.95rem;
   overflow-wrap: anywhere;
 }
+.prose-dt :is(h1, h2, h3) { font-family: var(--font-serif); }
 .prose-dt h1 { font-size: 1.6rem; font-weight: 700; margin: 1.2rem 0 0.6rem; }
 .prose-dt h2 { font-size: 1.3rem; font-weight: 700; margin: 1.2rem 0 0.5rem; color: var(--accent); }
 .prose-dt h3 { font-size: 1.1rem; font-weight: 650; margin: 1rem 0 0.4rem; }

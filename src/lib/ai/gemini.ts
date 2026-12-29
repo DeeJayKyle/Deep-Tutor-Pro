@@ -121,17 +121,17 @@ function blockFor(res: Reply): Block | null {
 
 function refuse(res: Reply): never {
   const { error } = (res.json as ErrorBody | null) ?? {};
-  if (error?.status === 'NOT_SET_UP') throw new ApiError('AI through the cloud is not set up completely. The owner of the app has to finish it, as the read-me describes.', res.status);
-  if (res.status === 401 && viaCloud()) throw new ApiError('Sign in to the cloud again to use AI, or add a Gemini key of your own.', 401);
+  if (error?.status === 'NOT_SET_UP') throw new ApiError('The assistant’s connection through the cloud is not set up completely. The owner of the app has to finish it, as the read-me describes.', res.status);
+  if (res.status === 401 && viaCloud()) throw new ApiError('Sign in to the cloud again to use the assistant, or add a Google key of your own.', 401);
   const keyProblem = res.status === 401 || res.status === 403 || (error?.details ?? []).some((d) => d.reason === 'API_KEY_INVALID') || /api key/i.test(error?.message ?? '');
   if (keyProblem)
     throw new ApiError(
-      keySource() === 'own' ? 'Google does not accept your Gemini key. Check it in Settings › AI & notes.' : 'The built-in Gemini key is not accepted by Google any more. Update the app, or add your own free key in Settings › AI & notes.',
+      keySource() === 'own' ? 'Google does not accept your key. Check it in Settings › Assistant & notes.' : 'The built-in key is not accepted by Google any more. Update the app, or add your own free key in Settings › Assistant & notes.',
       res.status,
       'key-refused',
     );
   if (res.status === 413) throw new ApiError('This is too large to send.', 413);
-  throw new ApiError(`Gemini could not complete the request${error?.message ? `: ${error.message.slice(0, 200)}` : ` (${res.status})`}.`, res.status);
+  throw new ApiError(`Google could not complete the request${error?.message ? `: ${error.message.slice(0, 200)}` : ` (${res.status})`}.`, res.status);
 }
 
 /** Numbers the statements Gemini took from a web page, and lists the pages. */
@@ -164,10 +164,10 @@ function read(res: Reply, web: boolean): { text: string; web?: WebSource[] } {
   const c = body.candidates?.[0];
   const text = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim();
   if (body.promptFeedback?.blockReason || ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'RECITATION'].includes(c?.finishReason ?? ''))
-    throw new ApiError('Gemini declined to answer this one. Try different wording or another document.', 422);
+    throw new ApiError('Google declined to answer this one. Try different wording or another document.', 422);
   // A cut-off answer looks complete; never pass it on as one.
   if (c?.finishReason === 'MAX_TOKENS') throw new ApiError('The answer was too long and was cut off. Ask for less at once (fewer questions, or a shorter document).', 422);
-  if (!text) throw new ApiError('Gemini returned an empty answer. Try again.', 502);
+  if (!text) throw new ApiError('Google returned an empty answer. Try again.', 502);
   return web ? withSources(text, c?.groundingMetadata) : { text };
 }
 
@@ -350,11 +350,11 @@ export async function askGemini(ask: Ask): Promise<Answer> {
     if (ask.web) return { ...(await askGemini({ ...ask, web: false })), web: null };
     if (waits.some((b) => b.daily))
       throw new ApiError(
-        keySource() === 'own' ? 'Today’s free requests of your Gemini key are used up. They are renewed once a day.' : 'Today’s free AI requests are used up. They are renewed once a day. To carry on now, add your own free Gemini key in Settings › AI & notes.',
+        keySource() === 'own' ? 'Today’s allowance of your own key is used up. It is renewed once a day.' : 'Today’s allowance is used up. It is renewed once a day. To carry on now, add your own free Google key in Settings › Assistant & notes.',
         429,
         'daily-limit',
       );
-    throw new ApiError('Gemini is very busy. Wait a minute and try again.', 503);
+    throw new ApiError('Google is very busy. Wait a minute and try again.', 503);
   }
 }
 
@@ -368,7 +368,7 @@ export function parseJson(text: string): Record<string, unknown> {
   } catch {
     /* reported below */
   }
-  throw new ApiError('The AI reply was cut off or malformed. Try again, or use a shorter document.', 502);
+  throw new ApiError('The answer was cut off or came in a form that cannot be used. Try again, or use a shorter document.', 502);
 }
 
 /** Checks a key without using up a request: lists the models it may use. */

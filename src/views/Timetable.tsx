@@ -45,7 +45,7 @@ export default function TimetableView() {
       if (res.saved) toast(`Saved ${res.name}. Open it with your calendar app.`);
     });
   const write = async () => {
-    if (!(await confirm(`Write draft notes for ${plural(topics, 'topic')}?`, { ok: 'Write notes', detail: 'One AI request for each topic. They stay drafts until you approve them.' }))) return;
+    if (!(await confirm(`Write draft notes for ${plural(topics, 'topic')}?`, { ok: 'Write notes', detail: 'They stay drafts until you approve them.' }))) return;
     void run('write', async () => {
       for (const [unitId, ids] of missing) generateUnitNotes(unitId, ids).catch((err: Error) => toast(err.message, 'bad'));
       toast('Started. Progress is shown at the top.');

@@ -344,7 +344,7 @@ export async function readPdf(file: Blob, onProgress?: Progress, ocr = true, sig
     const skipped = Math.max(0, scanned.length - toOcr.length);
     const byNumber = (list: number[]) => pageList(list.sort((a, b) => a - b));
     const note = [
-      byAiPages.length && `${byNumber(byAiPages)}: read by AI.`,
+      byAiPages.length && `${byNumber(byAiPages)}: hard to read, so read by Google. Check the text.`,
       unsure.length && `${byNumber(unsure)}: hard to read, check the text.`,
       failed.length && `${byNumber(failed)}: could not be read.`,
       skipped && `${skipped} scanned page(s) beyond the first ${MAX_OCR_PAGES} were skipped.`,
@@ -886,7 +886,7 @@ export async function extractFile(file: File, onProgress?: Progress, signal?: Ab
       if (/^(heic|heif|avif|tiff?)$/.test(extOf(file.name))) throw new Error('This device cannot open this kind of picture. Save it as JPG or PNG, or take a screenshot of it, and add that.');
       throw err;
     });
-    const note = !text ? 'No readable text was found in the image.' : score !== undefined && score < UNSURE ? `${byAi ? 'Read by AI. ' : ''}Hard to read, check the text.` : byAi ? 'Read by AI.' : undefined;
+    const note = !text ? 'No readable text was found in the image.' : score !== undefined && score < UNSURE ? `${byAi ? 'Read by Google. ' : ''}Hard to read, check the text.` : byAi ? 'Read by Google.' : undefined;
     return { text, pages: 1, ocrPages: 1, kind: 'image', note };
   }
   if (sort === 'zip') return readArchive(file, how);

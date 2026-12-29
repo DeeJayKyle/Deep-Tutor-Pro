@@ -108,9 +108,9 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
       <div className="flex min-h-[60vh] flex-col rounded-xl border border-line bg-panel">
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {!chat?.messages.length && !busy ? (
-            <Empty icon={kind === 'research' ? <Telescope className="h-8 w-8" /> : <BookMarked className="h-8 w-8" />} title={kind === 'research' ? 'Research a topic in depth' : 'Talk to your AI teaching assistant'}>
+            <Empty icon={kind === 'research' ? <Telescope className="h-8 w-8" /> : <BookMarked className="h-8 w-8" />} title={kind === 'research' ? 'Research a topic in depth' : 'What are you working on?'}>
               {kind === 'research'
-                ? 'Deep Research searches the web and your library, compares the sources, and writes a referenced report you can save as lecture notes. It can take a few minutes.'
+                ? 'This searches the web and your library, compares the sources, and writes a referenced report you can save as lecture notes. It can take a few minutes.'
                 : 'Ask for explanations, lesson ideas, mnemonics, case scenarios or teaching strategies. It can search the web and your library, and work in the app for you: “Look for the Diploma in Pharmacy curriculum”, “Write lecture notes for Year 1 Semester 1”, “Set an exam for Pharmacology”, “Pause everything”. It shows what it will do and waits for your yes.'}
             </Empty>
           ) : (
@@ -132,7 +132,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
             rows={2}
             className="flex-1"
             value={text}
-            placeholder={kind === 'research' ? 'e.g. Current evidence on antimicrobial resistance in East Africa for a pharmacy lecture' : 'Ask your teaching assistant…'}
+            placeholder={kind === 'research' ? 'e.g. Current evidence on antimicrobial resistance in East Africa for a pharmacy lecture' : 'Ask a question or say what you need…'}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 768) {
@@ -255,7 +255,7 @@ function Finder() {
           <Video className="h-4 w-4" /> Videos on YouTube
         </a>
       </form>
-      <p className="mb-3 text-xs text-muted">Results come from real indexes (OpenAlex, arXiv, Wikimedia Commons) with links to the original — nothing here is written by AI.</p>
+      <p className="mb-3 text-xs text-muted">Results come from real indexes (OpenAlex, arXiv, Wikimedia Commons) with links to the original.</p>
       {found?.notes.map((w) => (
         <p key={w} className="mb-2 text-xs text-warn">
           {w}

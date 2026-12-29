@@ -1,6 +1,6 @@
 import { assertAiMayRead } from '../lib/private';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { GraduationCap, ListTree, Plus, RefreshCw, ScanText, Trash2, Upload } from 'lucide-react';
 import type { Programme, Reference } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
 import { ai, requireAi } from '../lib/ai/router';
@@ -259,7 +259,7 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
           )}
           {ref && (
             <div className="rounded-lg border border-good/40 bg-good/10 p-3 text-sm">
-              <strong>{ref.name}</strong> — {ref.text.length.toLocaleString()} characters
+              <strong>{ref.name}</strong>, {ref.text.length.toLocaleString()} characters
               {ref.pages ? `, ${ref.pages} pages` : ''}
               {ref.ocrPages ? ` (${ref.ocrPages} read by OCR)` : ''}. <A to={`/library/${ref.id}`}>Check the text</A>
             </div>
@@ -273,11 +273,11 @@ function ImportWizard({ initialRef }: { initialRef?: string }) {
           <Field label="Intake / cohort year for the new classes">
             <Input value={intake} onChange={(e) => setIntake(e.target.value)} />
           </Field>
-          <Button variant="primary" icon={<Wand2 className="h-4 w-4" />} busy={busy === 'analyse'} disabled={!ref} onClick={() => void analyse()}>
-            Analyse with AI
+          <Button variant="primary" icon={<ScanText className="h-4 w-4" />} busy={busy === 'analyse'} disabled={!ref} onClick={() => void analyse()}>
+            Read the curriculum
           </Button>
           <p className="text-xs text-muted">
-            You review the result before anything is created. No AI? <A to="/units" query={{ add: '1' }}>Add units by hand</A>.
+            You review the result before anything is created. Prefer to do it yourself? <A to="/units" query={{ add: '1' }}>Add units by hand</A>.
           </p>
         </div>
       </div>
@@ -324,7 +324,7 @@ function OutlineReview({
               Add new units to {same.title}
             </Button>
           )}
-          <Button variant={same ? 'secondary' : 'primary'} busy={busy} icon={<Sparkles className="h-4 w-4" />} onClick={onApply}>
+          <Button variant={same ? 'secondary' : 'primary'} busy={busy} icon={<ListTree className="h-4 w-4" />} onClick={onApply}>
             Create programme, classes & units
           </Button>
         </>
@@ -353,7 +353,7 @@ function OutlineReview({
         </Field>
       </div>
       <div className="mb-2 text-sm font-medium">
-        {plural(outline.units.length, 'course unit')} in {plural(years.length, 'year')} — edit anything that is wrong:
+        {plural(outline.units.length, 'course unit')} in {plural(years.length, 'year')}. Correct anything that is wrong:
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-sm">
@@ -467,15 +467,15 @@ function ProgrammePage({ id }: { id: string }) {
       actions={
         <>
           {pending.length > 0 && !working && (
-            <Button variant="primary" icon={<Wand2 className="h-4 w-4" />} onClick={() => void run('analyse', () => analyseUnits(p.id))}>
+            <Button variant="primary" icon={<ScanText className="h-4 w-4" />} onClick={() => void run('analyse', () => analyseUnits(p.id))}>
               Extract details for {plural(pending.length, 'unit')}
             </Button>
           )}
           {pending.length > 0 && !working && (
             <Button
-              icon={<Sparkles className="h-4 w-4" />}
+              icon={<ListTree className="h-4 w-4" />}
               onClick={async () => {
-                if (await confirm(`Let AI suggest an outline for ${plural(pending.length, 'unit')}?`, { ok: 'Suggest outlines', detail: 'Do this only for units whose topics are not in your curriculum: extract the details first. Suggested topics are marked until you have checked them.' })) void run('suggest', () => suggestOutlines(p.id));
+                if (await confirm(`Let the app suggest an outline for ${plural(pending.length, 'unit')}?`, { ok: 'Suggest outlines', detail: 'Do this only for units whose topics are not in your curriculum: extract the details first. Suggested topics are marked until you have checked them.' })) void run('suggest', () => suggestOutlines(p.id));
               }}
             >
               Suggest outlines
@@ -494,7 +494,7 @@ function ProgrammePage({ id }: { id: string }) {
         <Card key={job.id} className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <Progress value={job.total ? job.done / job.total : 1} label={`${job.label}: ${job.done} of ${job.total} — ${job.message}`} />
+              <Progress value={job.total ? job.done / job.total : 1} label={`${job.label}: ${job.done} of ${job.total}. ${job.message}`} />
               {job.errors.length > 0 && <div className="mt-1 text-xs text-bad">{job.errors.slice(-3).join(' · ')}</div>}
             </div>
             {job.status === 'running' && (
@@ -575,7 +575,7 @@ function ProgrammePage({ id }: { id: string }) {
                         {notes > 0 && <Badge tone="good">{notes} notes</Badge>}
                         {papers > 0 && <Badge tone="accent">{papers} papers</Badge>}
                         {needsOutline(u) && <Badge tone="warn">outline pending</Badge>}
-                        {u.outlineSuggested && <Badge tone="warn">suggested by AI</Badge>}
+                        {u.outlineSuggested && <Badge tone="warn">suggested by the app</Badge>}
                       </a>
                     );
                   })}

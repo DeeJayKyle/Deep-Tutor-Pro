@@ -26,7 +26,7 @@ export const topicMenu = (ws: Workspace, u: Unit, t: Topic): MenuItems => {
   return [
     note
       ? { label: 'Open notes', icon: <FileText />, onSelect: () => navigate(`/notes/${note.id}`) }
-      : { label: 'Write or generate notes', icon: <FileText />, onSelect: () => navigate(`/units/${u.id}`, { tab: 'notes' }) },
+      : { label: 'Write notes', icon: <FileText />, onSelect: () => navigate(`/units/${u.id}`, { tab: 'notes' }) },
     { label: 'Set a test on this topic', icon: <ClipboardList />, onSelect: () => navigate('/assessments/new', { unit: u.id, topic: t.id }) },
     { label: 'Bank questions', icon: <ListChecks />, onSelect: () => navigate('/bank', { unit: u.id, topic: t.id }) },
   ];

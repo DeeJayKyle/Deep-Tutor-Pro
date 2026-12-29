@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrainCircuit, Camera, Copy, FileText, ImagePlus, Loader2, Mic, Paperclip, Send, Square, X } from 'lucide-react';
+import { Calculator, Camera, Copy, FileText, ImagePlus, Loader2, Mic, Paperclip, Send, Square, X } from 'lucide-react';
 import type { Chat, ChatMessage } from '../lib/model';
 import type { SourceText } from '../lib/ai/types';
 import { SOLVE_TEXT } from '../lib/ai/prompts';
@@ -90,7 +90,7 @@ export default function SolveView() {
           const ex = await extractTextFromMedia(f);
           if (!ex.text.trim()) throw new Error(`No text could be read from ${f.name}.`);
           setPending((p) => ({ ...p, documents: [...p.documents, { id: uid('d'), name: f.name, title: f.name, text: ex.text.slice(0, SOLVE_TEXT) }] }));
-          if (ex.text.length > SOLVE_TEXT) toast(`${f.name} is long: the AI gets its first ${Math.round((SOLVE_TEXT / ex.text.length) * 100)}%. Attach the part you need if it comes later.`, 'info');
+          if (ex.text.length > SOLVE_TEXT) toast(`${f.name} is long: only the first ${Math.round((SOLVE_TEXT / ex.text.length) * 100)}% is used. Attach the part you need if it comes later.`, 'info');
         }
       }
       if (room < 0) toast(`${MAX_IMAGES} images fit in one question. ${-room} ${room === -1 ? 'was' : 'were'} left out.`, 'info');
@@ -145,7 +145,7 @@ export default function SolveView() {
     const body = text.trim();
     if (!body && !pending.images.length && !pending.documents.length) return;
     if (pending.documents.some((d) => namesStudents(d.text, d.name)) || namesStudents(body)) {
-      if (!(await confirm('Send students’ details to the AI?', { ok: 'Send anyway', detail: 'Your question or an attached document seems to name a student or hold a class list. It is sent to Google Gemini. Take the names out if they are not needed.' }))) return;
+      if (!(await confirm('Send students’ details to Google?', { ok: 'Send anyway', detail: 'Your question or an attached document seems to name a student or hold a class list. It is sent to Google to be answered. Take the names out if they are not needed.' }))) return;
     }
     try {
       await requireAi();
@@ -198,7 +198,7 @@ export default function SolveView() {
       return;
     }
     const t = now();
-    const note = { id: uid('n-'), unitId: unit.id, title: (chat?.title ?? 'Deep Solve answer').slice(0, 100), markdown: m.content, hourStart: 1, hourEnd: 1, status: 'draft' as const, sourceIds: [], model: m.model ?? '', createdAt: t, updatedAt: t };
+    const note = { id: uid('n-'), unitId: unit.id, title: (chat?.title ?? 'Worked answer').slice(0, 100), markdown: m.content, hourStart: 1, hourEnd: 1, status: 'draft' as const, sourceIds: [], model: m.model ?? '', createdAt: t, updatedAt: t };
     upsert('notes', note);
     toast('Saved to lecture notes');
     navigate(`/notes/${note.id}`);
@@ -220,8 +220,8 @@ export default function SolveView() {
           <AiTabs value="solve" />
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-          <BrainCircuit className="h-5 w-5 text-accent" />
-          <h1 className="font-semibold">Deep Solve</h1>
+          <Calculator className="h-5 w-5 text-accent" />
+          <h1 className="font-semibold">Solve &amp; mark</h1>
           <div className="flex rounded-lg border border-line p-0.5">
             {MODES.map((m) => (
               <button key={m.id} title={m.hint} onClick={() => setMode(m.id)} aria-pressed={mode === m.id} className={cx('min-h-7 rounded-md px-2.5 py-1 text-xs', mode === m.id ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
@@ -239,9 +239,9 @@ export default function SolveView() {
         <div className="flex-1 overflow-y-auto px-4 py-4">
           {!chat?.messages.length ? (
             <div className="mx-auto mt-8 max-w-xl text-center">
-              <BrainCircuit className="mx-auto mb-3 h-10 w-10 text-accent" />
-              <h2 className="text-lg font-semibold">Ask anything — or show it</h2>
-              <p className="mt-1 text-sm text-muted">Type a question, take a photo of an exam question or worksheet, attach a document or assignment, or record a voice note. Deep Solve works through it step by step.</p>
+              <Calculator className="mx-auto mb-3 h-10 w-10 text-accent" />
+              <h2 className="text-lg font-semibold">Ask a question, or show it</h2>
+              <p className="mt-1 text-sm text-muted">Type a question, take a photo of an exam question or worksheet, attach a document or assignment, or record a voice note. You get the working step by step.</p>
               <div className="mt-4 grid gap-2 text-left text-sm sm:grid-cols-2">
                 {['Calculate the dose of amoxicillin suspension (125 mg/5 mL) for a 14 kg child at 25 mg/kg/day in 3 divided doses', 'Explain first-pass metabolism with an example', 'Compare tablets and capsules as dosage forms in a table', 'Write a model answer: describe the management of an anaphylactic reaction'].map((s) => (
                   <button key={s} onClick={() => setText(s)} className="rounded-lg border border-line p-3 text-left text-muted hover:border-accent hover:text-ink">
@@ -268,7 +268,7 @@ export default function SolveView() {
                     )}
                     {m.role === 'assistant' && !m.error && (
                       <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
-                        {m.model && <span>{m.model}</span>}
+                        {m.model && <span>Check before use</span>}
                         <button className="flex min-h-6 items-center gap-1 hover:text-ink" onClick={() => void navigator.clipboard?.writeText(m.content).then(() => toast('Copied'))}>
                           <Copy className="h-3 w-3" /> Copy
                         </button>
@@ -340,7 +340,7 @@ export default function SolveView() {
                 aria-label="Your question"
                 rows={2}
                 className="min-h-[44px] flex-1"
-                placeholder={recorder ? `Recording… ${seconds}s — tap the microphone to finish` : MODES.find((m) => m.id === mode)!.hint}
+                placeholder={recorder ? `Recording… ${seconds}s, tap the microphone to finish` : MODES.find((m) => m.id === mode)!.hint}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
@@ -354,7 +354,7 @@ export default function SolveView() {
               <Button variant="primary" aria-label="Send" icon={<Send className="h-4 w-4" />} disabled={!!busy || !!recorder || (!text.trim() && !pending.images.length && !pending.documents.length)} onClick={() => void send()} />
             </div>
             <div className="mt-1 flex items-center gap-1 text-[11px] text-muted">
-              <ImagePlus className="h-3 w-3" /> {mode === 'mark' ? 'The script is sent to Google Gemini. Cover or crop the student’s name and number first.' : 'Your question, photos, recordings and the text of attached documents are sent to Google Gemini to be answered.'}
+              <ImagePlus className="h-3 w-3" /> {mode === 'mark' ? 'The script is sent to Google. Cover or crop the student’s name and number first.' : 'Your question, photos, recordings and the text of attached documents are sent to Google to be answered.'}
               {busy === 'reading' && <span className="ml-2">Reading attachment…</span>}
             </div>
           </div>

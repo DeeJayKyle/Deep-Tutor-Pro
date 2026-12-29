@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ArrowRight, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, MessageSquare, Save, Sparkles, Users, Wand2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ClipboardList, FilePenLine, FileText, GraduationCap, KeyRound, MessageSquare, Save, ScanText, Users } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { classesOf, termsOf } from '../lib/scope';
 import { useWorkspace } from '../state/store';
@@ -22,7 +22,7 @@ import { CompletionCard, overallLabel } from '../ui/Completion';
 import { formatDate, plural } from '../state/helpers';
 
 interface Step {
-  icon: typeof Sparkles;
+  icon: typeof FilePenLine;
   title: string;
   detail: string;
   to: string;
@@ -35,16 +35,16 @@ export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '
   const covered = coveredTopics(ws);
   if (!ws.programmes.length && !ws.units.length)
     steps.push({ icon: GraduationCap, title: 'Import your curriculum', detail: 'Upload the curriculum or teacher’s guide; classes, units, outlines and contact hours are built from it.', to: '/curriculum?import=1', action: 'Import' });
-  if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Gemini key', detail: 'This copy of the app has no built-in key. AI features need one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
+  if (!hasKey) steps.push({ icon: KeyRound, title: 'Add a free Google key', detail: 'This copy of the app has no built-in key. The assistant needs one; everything else works without it.', to: '/settings?tab=ai', action: 'Add' });
   if (backup) steps.push({ icon: Save, title: 'Save a backup', detail: `${backup === 'never' ? 'There is no backup yet.' : 'Something changed since the last one.'} ${ws.students.length ? 'Students and marks are only on this device and would be lost with it.' : 'It keeps your work safe if this device is lost.'}`, to: '/settings?tab=data', action: 'Save' });
   const pending = ws.units.filter(needsOutline);
   const byItself = hasKey && autoAi !== 'off'; // then it needs no reminder
   if (pending.length && !byItself) {
     const p = ws.programmes.find((x) => x.id === pending[0].programmeId);
-    steps.push({ icon: Wand2, title: `Finish reading ${plural(pending.length, 'unit outline')}`, detail: 'Topics, contact hours and learning objectives have not been extracted yet.', to: p ? `/programmes/${p.id}` : '/units', action: 'Open' });
+    steps.push({ icon: ScanText, title: `Finish reading ${plural(pending.length, 'unit outline')}`, detail: 'Topics, contact hours and learning objectives have not been extracted yet.', to: p ? `/programmes/${p.id}` : '/units', action: 'Open' });
   }
   const suggested = ws.units.filter((u) => u.outlineSuggested);
-  if (suggested.length) steps.push({ icon: CheckCircle2, title: `Check ${plural(suggested.length, 'suggested outline')}`, detail: 'The curriculum lists no topics for these units, so AI suggested them.', to: `/units/${suggested[0].id}`, action: 'Check' });
+  if (suggested.length) steps.push({ icon: CheckCircle2, title: `Check ${plural(suggested.length, 'suggested outline')}`, detail: 'The curriculum lists no topics for these units, so the app suggested them.', to: `/units/${suggested[0].id}`, action: 'Check' });
   const gaps = sortUnits(ws.units)
     .map((u) => ({ u, missing: u.topics.filter((t) => !covered.has(t.id)).length }))
     .filter((x) => x.missing > 0);
@@ -53,11 +53,11 @@ export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '
     steps.push({ icon: FileText, title: `Write notes for ${g.u.code || g.u.title}`, detail: `${plural(g.missing, 'topic')} in this unit ${g.missing === 1 ? 'has' : 'have'} no lecture notes${gaps.length > 1 ? `; ${plural(gaps.length - 1, 'other unit')} too` : ''}.`, to: `/units/${g.u.id}?tab=notes`, action: 'Generate' });
   }
   const updates = ws.notes.filter((n) => n.proposal);
-  if (updates.length) steps.push({ icon: Sparkles, title: `Look at ${plural(updates.length, 'proposed update')}`, detail: 'New references or advances online add to notes you approved or edited.', to: `/notes/${updates[0].id}`, action: 'Review' });
+  if (updates.length) steps.push({ icon: FilePenLine, title: `Look at ${plural(updates.length, 'proposed update')}`, detail: 'New references or advances online add to notes you approved or edited.', to: `/notes/${updates[0].id}`, action: 'Review' });
   const draftPapers = ws.papers.filter((p) => p.status === 'draft');
   if (draftPapers.length) steps.push({ icon: ClipboardList, title: `Review ${plural(draftPapers.length, 'draft paper')}`, detail: 'Check the questions and marking scheme, then approve as final.', to: `/assessments/${draftPapers[0].id}`, action: 'Review' });
   const draftNotes = ws.notes.filter((n) => n.status === 'draft');
-  if (draftNotes.length) steps.push({ icon: CheckCircle2, title: `Approve ${plural(draftNotes.length, 'draft note')}`, detail: 'AI notes stay marked as drafts on exports until you approve them.', to: `/notes/${draftNotes[0].id}`, action: 'Review' });
+  if (draftNotes.length) steps.push({ icon: CheckCircle2, title: `Approve ${plural(draftNotes.length, 'draft note')}`, detail: 'They stay marked as drafts on exports until you approve them.', to: `/notes/${draftNotes[0].id}`, action: 'Review' });
   if (ws.classes.length && !ws.students.length) steps.push({ icon: Users, title: 'Add your students', detail: 'Import a class list from Excel or CSV, or add students one by one.', to: `/students/class/${ws.classes[0].id}`, action: 'Add' });
   const toWrite = gaps.reduce((n, g) => n + g.missing, 0);
   if (sharedKey && toWrite > SHARED_DAILY) steps.push({ icon: KeyRound, title: 'Go faster with your own key', detail: `${toWrite} topics have no notes yet. The built-in key is shared by everybody; your own is free and takes two minutes.`, to: '/settings?tab=ai', action: 'Show me how' });
@@ -80,7 +80,7 @@ export default function Home() {
   const recent = [
     ...ws.notes.map((n) => ({ id: n.id, kind: 'note' as const, title: n.title, sub: unitsById.get(n.unitId) ? unitLabel(unitsById.get(n.unitId)!) : 'Lecture notes', at: n.updatedAt, to: `/notes/${n.id}` })),
     ...ws.papers.map((p) => ({ id: p.id, kind: 'paper' as const, title: p.title, sub: p.status === 'final' ? 'Approved paper' : 'Draft paper', at: p.updatedAt, to: `/assessments/${p.id}` })),
-    ...ws.chats.map((c) => ({ id: c.id, kind: 'chat' as const, title: c.title, sub: c.kind === 'solve' ? 'Deep Solve' : 'Chat', at: c.updatedAt, to: c.kind === 'solve' ? `/solve/${c.id}` : `/research/${c.kind === 'research' ? 'research' : 'chat'}?chat=${c.id}` })),
+    ...ws.chats.map((c) => ({ id: c.id, kind: 'chat' as const, title: c.title, sub: c.kind === 'solve' ? 'Worked solution' : 'Chat', at: c.updatedAt, to: c.kind === 'solve' ? `/solve/${c.id}` : `/research/${c.kind === 'research' ? 'research' : 'chat'}?chat=${c.id}` })),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 6);
@@ -100,7 +100,7 @@ export default function Home() {
         {steps.length === 0 ? (
           <div className="flex items-center gap-3 rounded-xl border border-good/40 bg-good/10 p-4 text-sm">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-good" />
-            All caught up — every topic has notes and every draft is approved.
+            All caught up: every topic has notes and every draft is approved.
           </div>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -159,7 +159,7 @@ export default function Home() {
       <CompletionCard units={ws.units} />
       <Card title="Recent work">
         {recent.length === 0 ? (
-          <p className="text-sm text-muted">Notes, papers and Deep Solve conversations appear here.</p>
+          <p className="text-sm text-muted">Notes, papers and conversations appear here.</p>
         ) : (
           <ul className="space-y-1">
             {recent.map((r) => {

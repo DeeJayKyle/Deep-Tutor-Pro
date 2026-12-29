@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, PencilLine, Sparkles } from 'lucide-react';
+import { CheckCircle2, FilePenLine, PencilLine } from 'lucide-react';
 import type { Reference, Student } from '../lib/model';
 import type { SearchHit } from '../lib/engine/protocol';
 import { searchLibrary } from '../lib/db';
@@ -12,7 +12,7 @@ import { store } from '../state/store';
 import { A, Badge } from './kit';
 import { HoverCard } from './HoverCard';
 
-/** Who stands behind a note or paper: an AI draft, the tutor's own draft, or approved and locked. */
+/** Who stands behind a note or paper: a draft the app prepared, the tutor's own draft, or approved and locked. */
 export function ApprovalBadge({ item }: { item: { status: 'draft' | 'final'; model: string } }) {
   if (item.status === 'final')
     return (
@@ -21,8 +21,8 @@ export function ApprovalBadge({ item }: { item: { status: 'draft' | 'final'; mod
       </Badge>
     );
   return item.model ? (
-    <Badge tone="warn" title={`Written by ${item.model}. Not yet checked by a lecturer.`}>
-      <Sparkles className="h-3 w-3" /> AI Draft
+    <Badge tone="warn" title="Prepared by the app. Not yet checked by a lecturer.">
+      <FilePenLine className="h-3 w-3" /> Draft to check
     </Badge>
   ) : (
     <Badge title="Written by hand, not yet approved">

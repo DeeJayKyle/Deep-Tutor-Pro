@@ -112,8 +112,8 @@ describe('answers', () => {
 
   it('JSON is found inside a code fence; anything else is refused', () => {
     expect(parseJson('```json\n{"a": 1}\n```')).toEqual({ a: 1 });
-    expect(() => parseJson('{"a": ')).toThrow(/malformed/);
-    expect(() => parseJson('[1]')).toThrow(/malformed/);
+    expect(() => parseJson('{"a": ')).toThrow(/cut off/);
+    expect(() => parseJson('[1]')).toThrow(/cut off/);
   });
 
   it('reasoning is asked for, and left out when a model refuses it', async () => {
@@ -311,10 +311,10 @@ describe('the key', () => {
 
 describe('without a connection', () => {
   const offline = () => vi.stubGlobal('navigator', { onLine: false });
-  it('shows library passages, not as an AI answer', async () => {
+  it('shows library passages, and says that they are not a full answer', async () => {
     offline();
     const res = await ai.solve(question);
-    expect(res.answer).toMatch(/^\*\*Not an AI answer\.\*\*/);
+    expect(res.answer).toMatch(/^\*\*You are offline, so this is not a full answer\.\*\*/);
     expect(res.answer).toContain('**S1: Kinetics.pdf, Page 4**');
     expect(res.sources).toEqual([{ title: 'S1: Kinetics.pdf', url: '#/library/r1' }]);
     await expect(ai.solve({ ...question, text: 'zzz' })).rejects.toThrow(/offline/);

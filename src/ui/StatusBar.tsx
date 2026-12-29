@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore, useState } from 'react';
-import { ArrowLeft, ArrowRight, CloudOff, Database, KeyRound, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleCheck, CloudOff, Database, KeyRound, TriangleAlert } from 'lucide-react';
 import { keySource, onKey } from '../lib/ai/key';
 import { onStorageState, storageState } from '../lib/db';
 import { href } from '../state/router';
@@ -47,19 +47,19 @@ export function AiPill() {
   const online = useOnline();
   if (!online)
     return (
-      <span className={cx(pill, 'bg-warn/15 text-warn')} title="Everything on this device keeps working; AI resumes when you reconnect.">
+      <span className={cx(pill, 'bg-warn/15 text-warn')} title="Everything on this device keeps working; the assistant is back when you reconnect.">
         <CloudOff className="h-3.5 w-3.5" /> Offline
       </span>
     );
   if (source === 'none')
     return (
       <a href={href('/settings', { tab: 'ai' })} className={cx(pill, 'bg-panel2 text-muted hover:text-ink')}>
-        <KeyRound className="h-3.5 w-3.5" /> Add a Gemini key
+        <KeyRound className="h-3.5 w-3.5" /> Add a Google key
       </a>
     );
   return (
-    <a href={href('/settings', { tab: 'ai' })} title={source === 'own' ? 'Google Gemini, with your own key' : 'Google Gemini is built in'} className={cx(pill, 'bg-good/10 text-good')}>
-      <Sparkles className="h-3.5 w-3.5" /> AI ready
+    <a href={href('/settings', { tab: 'ai' })} title={source === 'own' ? 'The assistant works with your own Google key' : 'The assistant is ready'} className={cx(pill, 'bg-good/10 text-good')}>
+      <CircleCheck className="h-3.5 w-3.5" /> Assistant ready
     </a>
   );
 }

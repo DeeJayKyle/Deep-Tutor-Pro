@@ -40,7 +40,7 @@ test('a paper is written as a task that can be left and paused', async ({ page }
   await page.goto('/#/assessments/new?unit=u1');
   await page.getByRole('button', { name: 'Write the paper' }).click();
   await expect(page.getByLabel('Paper title')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/^AI: /)).toBeVisible();
+  await expect(page.getByText('First draft by the app')).toBeVisible();
 });
 
 test('removed questions come back, and marks by question reach the sheet', async ({ page }) => {

@@ -27,7 +27,7 @@ const SCREENS: [string, RegExp][] = [
   ['/assessments', /Exams, coursework & assignments/],
   ['/bank', /Question bank/],
   ['/students', /Students & marks/],
-  ['/solve', /Deep Solve/],
+  ['/solve', /Solve & mark/],
   ['/research', /Assistant/],
   ['/settings', /Settings/],
 ];
@@ -42,8 +42,8 @@ async function importCurriculum(page: Page) {
   page.on('console', (m) => process.env.DEBUG_E2E && console.log('console:', m.text()));
   await page.goto('/#/curriculum?import=1');
   await page.locator('main input[type=file]').first().setInputFiles(fixture('curriculum.pdf'));
-  await expect(page.getByText(/curriculum\.pdf — [\d,]+ characters/)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Analyse with AI' }).click();
+  await expect(page.getByText(/curriculum\.pdf, [\d,]+ characters/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Read the curriculum' }).click();
   await expect(page.getByText('Review the analysis')).toBeVisible();
   await page.getByRole('button', { name: /Create programme, classes & units/ }).click();
   await expect(page.getByRole('heading', { name: 'Year 1 Semester 1' })).toBeVisible();
@@ -113,10 +113,10 @@ test('Autopilot: documents dropped on any screen are read, sorted and organised'
     return dt;
   }, names.map((name) => ({ name, data: readFileSync(fixture(name)).toString('base64') })));
   await page.dispatchEvent('main', 'dragenter', { dataTransfer: data });
-  await expect(page.getByText('Drop for Autopilot')).toBeVisible();
+  await expect(page.getByText('Drop to add your documents')).toBeVisible();
   await page.dispatchEvent('main', 'drop', { dataTransfer: data });
 
-  await expect(page.getByRole('heading', { name: /Autopilot finished/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: /Documents added/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(/Certificate in Pharmacy: 3 course units/)).toBeVisible();
   await expect(page.getByText(/Exam format saved/)).toBeVisible();
   // The scan was read by the built-in reader, not the reserve.
@@ -164,10 +164,10 @@ test('lecture notes are generated per topic, edited, and exported to Word, PDF a
   }
 
   // AI edit with undo.
-  await page.getByLabel('AI instruction').fill('Add an example');
+  await page.getByLabel('What to change').fill('Add an example');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByRole('heading', { name: 'Added by AI' })).toBeVisible();
-  await page.getByRole('button', { name: 'Undo AI edit' }).click();
+  await page.getByRole('button', { name: 'Undo the change' }).click();
   await expect(page.getByRole('heading', { name: 'Added by AI' })).toHaveCount(0);
 });
 
@@ -268,8 +268,8 @@ test('AI works on first start with nothing to set up, and moves on when a model 
   const gemini = await installFakeGemini(page);
   gemini.usedUp = ['gemini-3.8-flash'];
   await page.goto('/#/');
-  await expect(page.getByRole('link', { name: 'AI ready' })).toBeVisible();
-  await expect(page.getByText(/Sign in|account|Gemini key/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Assistant ready' })).toBeVisible();
+  await expect(page.getByText(/Sign in|account|Google key/)).toHaveCount(0);
   await page.goto('/#/solve');
   await page.getByLabel('Your question').fill('Explain pharmacokinetics');
   await page.getByRole('button', { name: 'Send' }).click();
@@ -281,7 +281,7 @@ test('a tutor can use their own Gemini key, kept after a restart, and go back', 
   const gemini = await installFakeGemini(page);
   await page.goto('/#/settings');
   await expect(page.getByText('Built in', { exact: true })).toBeVisible();
-  const field = page.getByLabel(/Use your own Gemini key/);
+  const field = page.getByLabel(/Use your own Google key/);
   await field.fill('wrong');
   await page.getByRole('button', { name: 'Check and use' }).click();
   await expect(page.getByText(/Google does not accept this key/)).toBeVisible();
@@ -382,7 +382,7 @@ test('the Android app offers a newer release from GitHub', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('units without topics stay pending, and can get an outline suggested by AI', async ({ page }) => {
+test('units without topics stay pending, and can get an outline suggested by the app', async ({ page }) => {
   const server = await installFakeGemini(page);
   server.noTopics = true;
   const errors = collectErrors(page);
@@ -394,16 +394,16 @@ test('units without topics stay pending, and can get an outline suggested by AI'
   // One unit, from its own page.
   await page.locator('main').getByRole('link', { name: /Pharmacology I/ }).click();
   await page.getByRole('button', { name: 'Suggest an outline' }).click();
-  await expect(page.getByText(/suggested by AI. They are not from your curriculum/)).toBeVisible();
+  await expect(page.getByText(/suggested by the app. They are not from your curriculum/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /3 topics, 60 of 60 contact hours/ })).toBeVisible();
   await page.getByRole('button', { name: 'I have checked them' }).click();
-  await expect(page.getByText(/suggested by AI. They are not from your curriculum/)).toHaveCount(0);
+  await expect(page.getByText(/suggested by the app. They are not from your curriculum/)).toHaveCount(0);
 
   // The rest of the programme together.
   await page.goBack();
   await page.getByRole('button', { name: 'Suggest outlines' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Suggest outlines' }).click();
-  await expect(page.getByText('suggested by AI', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('suggested by the app', { exact: true })).toHaveCount(2);
   await expect(page.getByText('outline pending')).toHaveCount(0);
   expect(server.calls.filter((c) => c.task === 'suggest')).toHaveLength(3);
   expect(errors).toEqual([]);

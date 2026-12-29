@@ -203,7 +203,7 @@ async function readOne({ id, unitIds, plain }: AutoItem, source: Incoming, signa
     if (same) return change(id, { stage: 'done', message: 'Already in the library' });
     set({ references: [...run.references, ref.id] });
     if (plain || !ORGANISED.includes(ref.category)) return change(id, { stage: 'done', message: filed(ref) });
-    change(id, { stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting for the AI…` });
+    change(id, { stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting its turn…` });
     void startJob({ id: JOB, kind: JOB, label: 'Organising documents', link: '/', payload: null, items: [ref.id] });
   } catch (err) {
     say({ stage: 'error', message: (err as Error).message || String(err), fraction: undefined });
@@ -308,7 +308,7 @@ defineJob<null>(JOB, 3, async (_payload, refId, ctx) => {
 export function organise(refId: string): void {
   const ref = store.get().references.find((r) => r.id === refId);
   if (!ref || !ORGANISED.includes(ref.category)) return;
-  const item: AutoItem = { id: uid('a-'), name: ref.name, stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting for the AI…`, notes: [], refId, link: `/library/${refId}` };
+  const item: AutoItem = { id: uid('a-'), name: ref.name, stage: 'organising', message: `${CATEGORY_LABEL[ref.category]}: waiting its turn…`, notes: [], refId, link: `/library/${refId}` };
   if (!isActive(run)) {
     run = EMPTY;
     files = new Map();

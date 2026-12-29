@@ -6,7 +6,7 @@ import { fitStages, hoursOf, isPlanned, lessonMarkdown, lessonTitle, objectivesO
 import { unitsIn, unitTerm, type Scope } from '../lib/scope';
 import { dayName } from '../lib/timetable';
 import { unitLabel } from '../lib/workspace';
-import { plural, programmeTitle } from '../state/helpers';
+import { docMeta, plural, programmeTitle } from '../state/helpers';
 import { useJobs } from '../state/jobs';
 import { navigate, useRoute } from '../state/router';
 import { planLessons, savePlan } from '../state/scheme';
@@ -85,7 +85,7 @@ export function SchemeTab({ unit }: { unit: Unit }) {
   const chosen = lessons.find((l) => l.number === Number(route.query.get('lesson')));
   const missing = lessons.filter((l) => !isPlanned(l) && l.plan?.status !== 'final').length;
   const pace = paceOf(unit);
-  const meta = (title: string) => ({ title, subtitle: programmeTitle(ws, unit), institution: ws.settings.institution });
+  const meta = (title: string) => docMeta(ws, title, programmeTitle(ws, unit), 'draft', true);
   const saved = (res: { saved: boolean; name: string }) => res.saved && toast(`Saved ${res.name}`);
   /** What is still a draft says so on paper. */
   const stateOf = (list: SchemeLesson[]) => ({ status: list.every((l) => l.plan?.status === 'final') ? ('final' as const) : ('draft' as const) });
@@ -245,7 +245,7 @@ function LessonView({ unit, lesson: l, count, open, working }: { unit: Unit; les
   };
   const exportAs = (format: 'docx' | 'pdf') =>
     run(format, async () => {
-      const res = await exportDocument(format, lessonMarkdown(l, unitLabel(unit), classNameOf(store.get(), unit)), { title: `Lesson plan ${l.number} ${unitLabel(unit)}`, institution: ws.settings.institution, status: plan?.status ?? 'draft' });
+      const res = await exportDocument(format, lessonMarkdown(l, unitLabel(unit), classNameOf(store.get(), unit)), docMeta(ws, `Lesson plan ${l.number} ${unitLabel(unit)}`, '', plan?.status, true));
       if (res.saved) toast(`Saved ${res.name}`);
     });
   const lines = (label: string, value: string[], set: (v: string[]) => void, placeholder?: string) =>

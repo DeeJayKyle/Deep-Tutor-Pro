@@ -281,6 +281,7 @@ test('a tutor can use their own Gemini key, kept after a restart, and go back', 
   const gemini = await installFakeGemini(page);
   await page.goto('/#/settings');
   await expect(page.getByText('Built in', { exact: true })).toBeVisible();
+  await page.getByText('Advanced: use your own Google key').click();
   const field = page.getByLabel(/Use your own Google key/);
   await field.fill('wrong');
   await page.getByRole('button', { name: 'Check and use' }).click();

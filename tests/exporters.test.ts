@@ -148,3 +148,24 @@ describe('fileName / saveBlob', () => {
     await expect(saveBlob(new Blob([]), 'x.pdf')).rejects.toThrow('empty');
   });
 });
+
+describe('letterhead', () => {
+  const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFElEQVR4nGOQ96s8QQxmGFVIX4UAH6Cn+ZuszGcAAAAASUVORK5CYII=';
+  const meta = { title: 'T', institution: 'Test School', department: 'Pharmacy', contact: 'Box 1', logo, signatures: ['Prepared by', 'Checked by'] };
+  const damaged = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+  it('is in Word, PDF and PowerPoint files', async () => {
+    const zip = await JSZip.loadAsync(await bytes(await exportDocx('Text', meta)));
+    const xml = await zip.file('word/document.xml')!.async('string');
+    for (const t of ['Pharmacy', 'Box 1', 'Prepared by: ', 'Checked by: ', '<w:drawing>']) expect(xml).toContain(t);
+    const pdf = new TextDecoder('latin1').decode(await bytes(await exportPdf('Text', meta)));
+    for (const t of ['(Pharmacy)', '(Prepared by:)', '/Subtype /Image']) expect(pdf).toContain(t);
+    const pptx = await JSZip.loadAsync(await bytes(await exportPptx('# A\n\n- b', meta)));
+    expect(Object.keys(pptx.files).some((f) => /^ppt\/media\/.*\.png$/.test(f))).toBe(true);
+  });
+  it('a damaged logo does not stop a document', async () => {
+    for (const bad of ['data:image/png;base64,iVBORw0KGgo=', 'data:image/png;base64,%%%', 'https://example.org/x.png', damaged]) {
+      expect((await exportDocx('Text', { ...meta, logo: bad })).size).toBeGreaterThan(1000);
+      expect((await exportPdf('Text', { ...meta, logo: bad })).size).toBeGreaterThan(1000);
+    }
+  });
+});

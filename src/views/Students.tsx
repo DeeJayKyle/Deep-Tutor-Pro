@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MoreButton } from '../ui/MoreButton';
 import { Download, FileSpreadsheet, GraduationCap, Plus, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
 import { readTable } from '../lib/table';
@@ -538,15 +539,19 @@ function StudentPage({ id }: { id: string }) {
           <Button icon={<GraduationCap className="h-4 w-4" />} busy={busy === 'transcript'} onClick={() => gate.check({ students: [s], units: allResults.map((r) => r.unit) }, () => void transcript())}>
             Transcript (PDF)
           </Button>
-          <Button
-            variant="danger"
-            aria-label="Delete student"
-            icon={<Trash2 className="h-4 w-4" />}
-            onClick={async () => {
-              if (!(await confirm(`Delete ${fullName(s)}?`, { danger: true, ok: 'Delete', detail: 'Their biodata and all their marks are deleted.' }))) return;
-              update((w) => ({ ...w, students: w.students.filter((x) => x.id !== s.id), marks: w.marks.filter((m) => m.studentId !== s.id) }));
-              navigate(cls ? `/students/class/${cls.id}` : '/students');
-            }}
+          <MoreButton
+            items={[
+              {
+                label: 'Delete student',
+                icon: <Trash2 />,
+                danger: true,
+                onSelect: async () => {
+                  if (!(await confirm(`Delete ${fullName(s)}?`, { danger: true, ok: 'Delete', detail: 'Their biodata and all their marks are deleted.' }))) return;
+                  update((w) => ({ ...w, students: w.students.filter((x) => x.id !== s.id), marks: w.marks.filter((m) => m.studentId !== s.id) }));
+                  navigate(cls ? `/students/class/${cls.id}` : '/students');
+                },
+              },
+            ]}
           />
         </>
       }

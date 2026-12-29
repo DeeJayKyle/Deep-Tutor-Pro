@@ -1,7 +1,7 @@
 import type { ExamFormat, FormatSection, Paper, PaperKind, PaperSection, QuestionType, Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText } from '../lib/ai/types';
 import { ai } from '../lib/ai/router';
-import { aiMayRead } from '../lib/private';
+import { aiMayRead, namesStudents } from '../lib/private';
 import { relevantExcerpt } from '../lib/extract';
 import { defineJob, startJob } from './jobs';
 import { formatTotal, fromServerQuestion, fromServerSections, KIND_LABEL, paperToMarkdown, toBank, toPlain } from '../lib/papers';
@@ -42,7 +42,11 @@ const cut = (text: string) => (text.length > EXAMPLE_LENGTH ? `${text.slice(0, E
 /** The tutor's own notes, or ones they approved or rewrote: how they like notes to be. */
 export function noteExamples(ws: Workspace, unit: Unit, topicId?: string): SourceText[] {
   const own = ws.notes.filter((n) => n.topicId !== topicId && n.markdown.length > 600 && (n.status === 'final' || !n.model || (n.written && n.written !== fingerprint(n.markdown)))).sort(nearest(ws, unit));
-  return own.slice(0, EXAMPLES).map((n, i) => ({ id: `E${i + 1}`, title: n.title, text: cut(n.markdown.replace(/ ?\[Source: S\d+(?:, ?S\d+)*\]/g, '')) }));
+  // Samples the tutor gave for this come first. One that names a student stays here.
+  const given = (ws.settings.samples ?? []).filter((s) => !namesStudents(s.text, s.title));
+  return [...given.map((s) => ({ title: s.title, text: s.text })), ...own.map((n) => ({ title: n.title, text: n.markdown.replace(/ ?\[Source: S\d+(?:, ?S\d+)*\]/g, '') }))]
+    .slice(0, Math.max(EXAMPLES, given.length))
+    .map((e, i) => ({ id: `E${i + 1}`, title: e.title, text: cut(e.text) }));
 }
 
 /** Approved papers and the unit's past papers: how questions are set here. */

@@ -1,4 +1,5 @@
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
+import { MoreButton } from '../ui/MoreButton';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanText, Shuffle, Trash2, Undo2, Upload } from 'lucide-react';
 import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
@@ -582,7 +583,7 @@ function PaperEditor({ id }: { id: string }) {
     run(`${mode}-${format}`, async () => {
       const md = paperToMarkdown(paper, ctx, mode, print);
       const title = mode === 'paper' ? paper.title : `${paper.title} — Marking scheme`;
-      const res = await exportDocument(format, md, docMeta(ws, title, `${KIND_LABEL[paper.kind]} · ${paper.academicYear}`, paper.status));
+      const res = await exportDocument(format, md, docMeta(ws, title, `${KIND_LABEL[paper.kind]} · ${paper.academicYear}`, paper.status, mode === 'scheme' || print.signatures));
       if (res.saved) toast(`Saved ${res.name} to ${res.method}`);
     });
 
@@ -656,20 +657,23 @@ function PaperEditor({ id }: { id: string }) {
           <Button icon={<Shuffle className="h-4 w-4" />} onClick={variants} title="Make two versions of this paper with shuffled multiple-choice questions and matching marking schemes">
             Versions A & B
           </Button>
-          <Button icon={<Copy className="h-4 w-4" />} onClick={duplicate}>
-            Duplicate
-          </Button>
-          <Button
-            variant="danger"
-            aria-label="Delete paper"
-            icon={<Trash2 className="h-4 w-4" />}
-            onClick={async () => {
-              if (await confirm('Delete this paper?', { danger: true, ok: 'Delete', detail: 'Questions already saved in the question bank are kept.' })) {
-                remove('papers', paper.id);
-                binned(paper.title);
-                navigate('/assessments');
-              }
-            }}
+          <MoreButton
+            items={[
+              { label: 'Duplicate', icon: <Copy />, onSelect: duplicate },
+              null,
+              {
+                label: 'Delete paper',
+                icon: <Trash2 />,
+                danger: true,
+                onSelect: async () => {
+                  if (await confirm('Delete this paper?', { danger: true, ok: 'Delete', detail: 'Questions already saved in the question bank are kept.' })) {
+                    remove('papers', paper.id);
+                    binned(paper.title);
+                    navigate('/assessments');
+                  }
+                },
+              },
+            ]}
           />
         </>
       }
@@ -842,6 +846,7 @@ function PaperEditor({ id }: { id: string }) {
               <Checkbox checked={!!print.candidate} onChange={(v) => setPrint({ ...print, candidate: v })} label={<span className="text-xs">Candidate’s name and number</span>} />
               <Checkbox checked={!!print.space} onChange={(v) => setPrint({ ...print, space: v })} label={<span className="text-xs">Lines to write answers on</span>} />
               <Checkbox checked={!!print.sheet} onChange={(v) => setPrint({ ...print, sheet: v })} label={<span className="text-xs">Answer sheet for multiple choice</span>} />
+              {!!ws.settings.letterhead?.signatures.length && <Checkbox checked={!!print.signatures} onChange={(v) => setPrint({ ...print, signatures: v })} label={<span className="text-xs">Signature lines at the end (always on the marking scheme)</span>} />}
               <div className="flex gap-2">
                 <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} busy={busy === 'paper-docx'} onClick={() => void doExport('paper', 'docx')}>
                   Word

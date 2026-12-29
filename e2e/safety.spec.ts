@@ -70,7 +70,8 @@ test('with a PIN, students are not readable in the storage, and come back after 
 
 test('deleted things come back from the recycle bin', async ({ page }) => {
   await page.goto('/#/units/u1');
-  await page.getByRole('button', { name: 'Delete unit' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete unit' }).click();
   await expect(page.getByText(/lecture notes.*marks go with it/)).toBeVisible();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.goto('/#/units/u1');
@@ -124,5 +125,5 @@ test('an earlier version of a note comes back', async ({ page }) => {
   await page.getByRole('button', { name: /^Until/ }).click();
   await expect(page.getByRole('dialog').getByText('Something else')).toBeVisible();
   await page.getByRole('button', { name: 'Bring this version back' }).click();
-  await expect(page.getByLabel('Note text')).toHaveValue(/Pharmacokinetics/);
+  await expect(page.getByLabel('Note text')).toContainText(/Pharmacokinetics/);
 });

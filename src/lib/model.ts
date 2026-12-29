@@ -469,6 +469,23 @@ export interface LessonPlan extends Tracked {
   updatedAt: string;
 }
 
+/** What documents carry besides the name of the institution. */
+export interface Letterhead {
+  /** A PNG picture as a data address; empty = none. */
+  logo: string;
+  /** Under the name: address, telephone or motto. */
+  line: string;
+  /** Who signs at the end, e.g. "Prepared by". */
+  signatures: string[];
+}
+
+/** Something the tutor wrote, to show how they write. */
+export interface WritingSample {
+  id: ID;
+  title: string;
+  text: string;
+}
+
 export interface Settings extends Tracked {
   institution: string;
   tutorName: string;
@@ -477,6 +494,8 @@ export interface Settings extends Tracked {
   provider: 'gemini'; // the only AI; kept because version 2.2 devices sharing this workspace read it
   noteDetail: 'brief' | 'standard' | 'comprehensive';
   guidance: Guidance;
+  letterhead?: Letterhead;
+  samples?: WritingSample[];
   components: GradeComponent[];
   bands: GradeBand[];
   passMark: number;

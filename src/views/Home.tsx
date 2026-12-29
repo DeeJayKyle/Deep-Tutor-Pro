@@ -15,6 +15,7 @@ import { SHARED_DAILY } from '../state/steward';
 import { AskBar } from '../ui/AskBar';
 import { Guide } from '../ui/Guide';
 import { completionOf } from '../state/completion';
+import { useAutopilot } from '../state/autopilot';
 import { AutopilotCard } from '../ui/Autopilot';
 import { StewardCard } from '../ui/StewardCard';
 import { usePrefs, writesAlone, type DevicePrefs } from '../lib/prefs';
@@ -50,7 +51,7 @@ export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '
     .filter((x) => x.missing > 0);
   if (gaps.length && !(byItself && writesAlone(autoAi))) {
     const g = gaps[0];
-    steps.push({ icon: FileText, title: `Write notes for ${g.u.code || g.u.title}`, detail: `${plural(g.missing, 'topic')} in this unit ${g.missing === 1 ? 'has' : 'have'} no lecture notes${gaps.length > 1 ? `; ${plural(gaps.length - 1, 'other unit')} too` : ''}.`, to: `/units/${g.u.id}?tab=notes`, action: 'Generate' });
+    steps.push({ icon: FileText, title: `Write notes for ${g.u.code || g.u.title}`, detail: `${plural(g.missing, 'topic')} in this unit ${g.missing === 1 ? 'has' : 'have'} no lecture notes${gaps.length > 1 ? `; ${plural(gaps.length - 1, 'other unit')} too` : ''}.`, to: `/units/${g.u.id}?tab=notes`, action: 'Write' });
   }
   const updates = ws.notes.filter((n) => n.proposal);
   if (updates.length) steps.push({ icon: FilePenLine, title: `Look at ${plural(updates.length, 'proposed update')}`, detail: 'New references or advances online add to notes you approved or edited.', to: `/notes/${updates[0].id}`, action: 'Review' });
@@ -60,7 +61,7 @@ export function nextSteps(ws: Workspace, { hasKey, sharedKey = false, backup = '
   if (draftNotes.length) steps.push({ icon: CheckCircle2, title: `Approve ${plural(draftNotes.length, 'draft note')}`, detail: 'They stay marked as drafts on exports until you approve them.', to: `/notes/${draftNotes[0].id}`, action: 'Review' });
   if (ws.classes.length && !ws.students.length) steps.push({ icon: Users, title: 'Add your students', detail: 'Import a class list from Excel or CSV, or add students one by one.', to: `/students/class/${ws.classes[0].id}`, action: 'Add' });
   const toWrite = gaps.reduce((n, g) => n + g.missing, 0);
-  if (sharedKey && toWrite > SHARED_DAILY) steps.push({ icon: KeyRound, title: 'Go faster with your own key', detail: `${toWrite} topics have no notes yet. The built-in key is shared by everybody; your own is free and takes two minutes.`, to: '/settings?tab=ai', action: 'Show me how' });
+  if (sharedKey && toWrite > SHARED_DAILY) steps.push({ icon: KeyRound, title: 'Go faster with your own key', detail: `${toWrite} topics have no notes yet. The built-in key is shared by everybody; your own is free and takes two minutes.`, to: '/settings?tab=ai&key=1', action: 'Show me how' });
   return steps.slice(0, 4);
 }
 
@@ -84,6 +85,8 @@ export default function Home() {
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 6);
+  const empty = !ws.units.length;
+  const adding = useAutopilot().items.length > 0;
   const terms = termsOf(ws, ws.units);
   const complete = completionOf(ws);
   const kindIcon = { note: FileText, paper: ClipboardList, chat: MessageSquare };
@@ -91,8 +94,10 @@ export default function Home() {
   return (
     <Page title={greeting} subtitle={`${today}${ws.settings.institution ? ` · ${ws.settings.institution}` : ''}`}>
       <AskBar ws={ws} />
-      <Guide ws={ws} needsKey={source === 'none'} />
-      <AutopilotCard />
+      {/* Until there is something to teach, the first steps are what matters. */}
+      {empty && <Guide ws={ws} needsKey={source === 'none'} />}
+      {(empty || adding) && <AutopilotCard />}
+      <NextLessons />
       <section className="mb-6" aria-labelledby="next-steps">
         <h2 id="next-steps" className="mb-2 text-sm font-semibold text-muted">
           What needs you
@@ -126,7 +131,8 @@ export default function Home() {
           </ul>
         )}
       </section>
-      <NextLessons />
+      {!empty && <Guide ws={ws} needsKey={source === 'none'} />}
+      {!empty && !adding && <AutopilotCard />}
       {terms.length > 0 && (
         <section className="mb-6" aria-labelledby="terms">
           <h2 id="terms" className="mb-2 text-sm font-semibold text-muted">

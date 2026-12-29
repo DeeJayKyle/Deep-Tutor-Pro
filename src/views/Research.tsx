@@ -47,7 +47,7 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   const base = `/research/${kind === 'research' ? 'research' : 'chat'}`;
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth' });
+    if (chat?.messages.length) bottom.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chat?.messages.length, busy]);
 
   useEffect(() => {
@@ -92,11 +92,12 @@ function AgentChat({ kind }: { kind: 'tutor' | 'research' }) {
   const list = { kind, activeId: chatId, hrefOf: (id: string) => `#${base}?chat=${id}`, newLabel: kind === 'research' ? 'New research' : 'New chat', onNew: () => navigate(base) };
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-      <aside aria-label="Conversations" className="space-y-3">
+      <ChatHistory {...list} className="justify-self-start lg:hidden" />
+      {/* On phones the conversation comes first, its options below. */}
+      <aside aria-label="Conversations" className="order-last space-y-3 lg:order-none">
         <div className="hidden max-h-[60vh] lg:flex">
           <ChatList {...list} />
         </div>
-        <ChatHistory {...list} className="lg:hidden" />
         <Card title="Use these sources">
           <div className="space-y-2">
           <Checkbox checked={web} onChange={setWeb} label={<span className="text-xs">Web search</span>} />

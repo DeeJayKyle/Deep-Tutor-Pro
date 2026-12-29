@@ -591,7 +591,7 @@ export async function carryOut(step: PlanStep): Promise<{ result: string; link?:
       const mode = get<boolean>('scheme') ? 'scheme' : 'paper';
       const title = note ? note.title : `${paper!.title}${mode === 'scheme' ? ' — Marking scheme' : ''}`;
       const markdown = note ? note.markdown : paperToMarkdown(paper!, { unit: u, programme: programmeTitle(ws, u), institution: ws.settings.institution }, mode);
-      const res = await exportDocument(format, markdown, docMeta(ws, title, u ? unitLabel(u) : '', (note ?? paper)!.status));
+      const res = await exportDocument(format, markdown, docMeta(ws, title, u ? unitLabel(u) : '', (note ?? paper)!.status, !!note || mode === 'scheme'));
       return { result: res.saved ? `Saved ${res.name}.` : 'Not saved.' };
     }
     case 'open': {

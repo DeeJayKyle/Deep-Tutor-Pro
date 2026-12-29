@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calculator, Camera, Library } from 'lucide-react';
 import { addReference } from '../state/library';
 import { sendPhotos } from '../state/photos';
 import { navigate } from '../state/router';
 import { Button, Modal, useAction } from './kit';
 
-/** Floating camera button on phones: photograph a question, a script or a page of a book. */
+/** Camera button at the top on phones: photograph a question, a script or a page of a book. */
 export function CameraButton() {
   const input = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -17,10 +18,12 @@ export function CameraButton() {
         type="button"
         aria-label="Take a photo"
         onClick={() => input.current?.click()}
-        className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-accent-solid text-accent-ink shadow-xl lg:hidden"
+        title="Take a photo"
+        className="no-print rounded-md p-1.5 hover:bg-panel2 lg:hidden"
       >
-        <Camera className="h-6 w-6" />
+        <Camera className="h-5 w-5" />
       </button>
+      {createPortal(<>
       <input
         ref={input}
         type="file"
@@ -64,6 +67,7 @@ export function CameraButton() {
           {busy && <p className="text-xs text-muted">{step}</p>}
         </div>
       </Modal>
+      </>, document.body)}
     </>
   );
 }

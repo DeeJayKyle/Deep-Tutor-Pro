@@ -1,4 +1,5 @@
 import { assertAiMayRead } from '../lib/private';
+import { MoreButton } from '../ui/MoreButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GraduationCap, ListTree, Plus, RefreshCw, ScanText, Trash2, Upload } from 'lucide-react';
 import type { Programme, Reference } from '../lib/model';
@@ -484,9 +485,7 @@ function ProgrammePage({ id }: { id: string }) {
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/units', { add: '1', programme: p.id })}>
             Add unit
           </Button>
-          <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()}>
-            Delete
-          </Button>
+          <MoreButton items={[{ label: 'Delete programme', icon: <Trash2 />, danger: true, onSelect: () => void del() }]} />
         </>
       }
     >

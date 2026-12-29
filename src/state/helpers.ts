@@ -1,3 +1,4 @@
+import type { DocMeta } from '../lib/exportFormats';
 import type { Reference, Topic, Unit, Workspace } from '../lib/model';
 import type { SourceText, TopicCtx, UnitCtx } from '../lib/ai/types';
 import { setGuidance, setLibrary } from '../lib/ai/router';
@@ -33,8 +34,10 @@ export function programmeTitle(ws: Workspace, unit?: Unit): string {
   return ws.programmes.find((p) => p.id === unit?.programmeId)?.title ?? '';
 }
 
-export function docMeta(ws: Workspace, title: string, subtitle: string, status: 'draft' | 'final' = 'draft') {
-  return { title, subtitle, institution: ws.settings.institution, author: ws.settings.tutorName || 'Deep Tutor Pro', status };
+/** `signed`: with the lines to sign on, if the tutor wants any. */
+export function docMeta(ws: Workspace, title: string, subtitle: string, status: 'draft' | 'final' = 'draft', signed = false): DocMeta {
+  const { institution, department, tutorName, letterhead: l } = ws.settings;
+  return { title, subtitle, institution, author: tutorName || 'Deep Tutor Pro', status, department, contact: l?.line, logo: l?.logo, signatures: signed ? l?.signatures : undefined };
 }
 
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;

@@ -301,6 +301,16 @@ const normGuidance = (v: unknown): Settings['guidance'] => {
   const g = isObj(v) ? v : {};
   return { all: str(g.all), notes: str(g.notes), papers: str(g.papers), questions: str(g.questions) };
 };
+/** Pictures come from outside too: only a PNG of a sensible size is kept. */
+export const LOGO_MAX = 300_000;
+export const SAMPLES_MAX = 3;
+export const SAMPLE_LENGTH = 12_000;
+export const isLogo = (v: unknown): v is string => typeof v === 'string' && v.length <= LOGO_MAX && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(v);
+const normLetterhead = (v: unknown): Settings['letterhead'] =>
+  isObj(v) ? { logo: isLogo(v.logo) ? v.logo : '', line: str(v.line).slice(0, 300), signatures: strs(v.signatures).map((s) => s.trim().slice(0, 80)).filter(Boolean).slice(0, 4) } : undefined;
+const normSamples = (v: unknown): Settings['samples'] =>
+  Array.isArray(v) ? arr(v).filter((s) => str(s.text).trim()).slice(0, SAMPLES_MAX).map((s) => ({ id: id(s.id, 'ws-'), title: str(s.title, 'Sample').slice(0, 200), text: str(s.text).slice(0, SAMPLE_LENGTH) })) : undefined;
+
 const normProposal = (v: unknown): NoteProposal | undefined =>
   isObj(v) && str(v.markdown) ? { markdown: str(v.markdown), reason: oneOf(v.reason, ['references', 'online', 'edit'] as const, 'references'), summary: str(v.summary), base: str(v.base), sourceIds: strs(v.sourceIds), model: str(v.model), createdAt: str(v.createdAt) } : undefined;
 
@@ -347,6 +357,8 @@ function normalizeFields(input: unknown): Workspace {
     provider: 'gemini',
     noteDetail: oneOf(s.noteDetail, ['brief', 'standard', 'comprehensive'] as const, 'standard'),
     guidance: normGuidance(s.guidance),
+    letterhead: normLetterhead(s.letterhead),
+    samples: normSamples(s.samples),
     components: components.length ? components : base.settings.components,
     bands: bands.length ? bands : base.settings.bands,
     passMark: num(s.passMark, 50),

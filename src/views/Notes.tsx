@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Columns2, Download, Eye, FileText, Lock, LockOpen, Pencil, PenLine, Presentation, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, Eye, FileText, Lock, LockOpen, Pencil, PenLine, Presentation, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
 import type { Note, NoteVersion, Unit } from '../lib/model';
 import { citationMap, verifyCitations, type CitationReport } from '../lib/schemas';
 import { exportDocument, type DocFormat } from '../lib/exporters';
@@ -14,13 +14,16 @@ import { Differences } from '../ui/Differences';
 import { NoteVersions } from '../ui/NoteVersions';
 import { Markdown, Toc } from '../ui/Markdown';
 import { formattingShortcut, MarkdownToolbar } from '../ui/MarkdownToolbar';
+import { MoreButton } from '../ui/MoreButton';
 import { ApprovalBadge } from '../ui/previews';
 import { ScopeFilter, UnitOptions } from '../ui/ScopeFilter';
 import { inScope, termsOf, type Scope } from '../lib/scope';
 import { acceptProposal, dismissProposal, refreshNotes } from '../state/freshness';
 import { isRunning, useJobs } from '../state/jobs';
 import { useBinned } from '../ui/binned';
-import { A,  Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Textarea, cx, useAction, useUi } from '../ui/kit';
+import { A,  Button, Card, EditableText, Empty, Input, LinkButton, Page, Select, Spinner, Textarea, cx, useAction, useUi } from '../ui/kit';
+
+const RichEditor = lazy(() => import('../ui/RichEditor'));
 
 export default function NotesView() {
   const route = useRoute();
@@ -129,7 +132,7 @@ function NoteEditor({ id }: { id: string }) {
   const { busy, run } = useAction();
   const note = ws.notes.find((n) => n.id === id);
   const [draft, setDraft] = useState(note?.markdown ?? '');
-  const [mode, setMode] = useState<'preview' | 'edit' | 'split'>(() => (window.innerWidth >= 1280 ? 'split' : 'preview'));
+  const [mode, setMode] = useState<'preview' | 'edit' | 'plain'>('preview');
   const [instruction, setInstruction] = useState('');
   const [comparing, setComparing] = useState(false);
   useJobs(); // the update button follows its job
@@ -176,7 +179,7 @@ function NoteEditor({ id }: { id: string }) {
   const view = locked ? 'preview' : mode;
   const citations = citationMap(note.sourceIds, ws.references);
   const audit = verifyCitations(draft, citations);
-  const meta = docMeta(ws, note.title, [unit ? unitLabel(unit) : '', formatHours(note.hourStart, note.hourEnd)].filter(Boolean).join(' · '), note.status);
+  const meta = docMeta(ws, note.title, [unit ? unitLabel(unit) : '', formatHours(note.hourStart, note.hourEnd)].filter(Boolean).join(' · '), note.status, true);
 
   const doExport = (format: DocFormat) =>
     run(`export-${format}`, async () => {
@@ -244,20 +247,25 @@ function NoteEditor({ id }: { id: string }) {
       }
       actions={
         <>
-          <Button variant={note.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={working} onClick={() => void approve()}>
+          <Button variant={note.status === 'final' ? 'secondary' : 'primary'} icon={locked ? <LockOpen className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} disabled={working} onClick={() => { if (locked) setMode('edit'); void approve(); }}>
             {locked ? 'Unlock to edit' : 'Approve as final'}
           </Button>
-          <Button
-            variant="danger"
-            aria-label="Delete note"
-            icon={<Trash2 className="h-4 w-4" />}
-            onClick={async () => {
-              if (await confirm('Delete these notes?', { danger: true, ok: 'Delete', detail: 'They stay in the recycle bin for 30 days.' })) {
-                remove('notes', note.id);
-                binned(note.title);
-                navigate(unit ? `/units/${unit.id}` : '/notes', unit ? { tab: 'notes' } : undefined);
-              }
-            }}
+          <MoreButton
+            items={[
+              ...(locked ? [] : [{ label: mode === 'plain' ? 'Edit with formatting' : 'Edit as plain text', icon: <FileText />, onSelect: () => setMode(mode === 'plain' ? 'edit' : 'plain') }, null]),
+              {
+                label: 'Delete note',
+                icon: <Trash2 />,
+                danger: true,
+                onSelect: async () => {
+                  if (await confirm('Delete these notes?', { danger: true, ok: 'Delete', detail: 'They stay in the recycle bin for 30 days.' })) {
+                    remove('notes', note.id);
+                    binned(note.title);
+                    navigate(unit ? `/units/${unit.id}` : '/notes', unit ? { tab: 'notes' } : undefined);
+                  }
+                },
+              },
+            ]}
           />
         </>
       }
@@ -273,10 +281,9 @@ function NoteEditor({ id }: { id: string }) {
             [
               ['preview', Eye, 'Read'],
               ['edit', Pencil, 'Edit'],
-              ['split', Columns2, 'Side by side'],
             ] as const
           ).map(([m, Icon, label]) => (
-            <button key={m} onClick={() => setMode(m)} className={cx('flex items-center gap-1 rounded-md px-2.5 py-1 text-xs', mode === m ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
+            <button key={m} aria-pressed={m === 'edit' ? mode !== 'preview' : mode === m} onClick={() => setMode(m)} className={cx('flex items-center gap-1 rounded-md px-2.5 py-1 text-xs', (m === 'edit' ? mode !== 'preview' : mode === m) ? 'bg-accent-solid text-accent-ink' : 'text-muted hover:text-ink')}>
               <Icon className="h-3.5 w-3.5" /> {label}
             </button>
           ))}
@@ -336,8 +343,13 @@ function NoteEditor({ id }: { id: string }) {
       )}
 
       <div className="grid gap-4 xl:grid-cols-[1fr_260px]">
-        <div className={cx('grid gap-4', view === 'split' && 'lg:grid-cols-2')}>
-          {view !== 'preview' && (
+        <div className="min-w-0">
+          {view === 'edit' && (
+            <Suspense fallback={<Spinner label="Opening the editor…" />}>
+              <RichEditor label="Note text" value={draft} onChange={setDraft} />
+            </Suspense>
+          )}
+          {view === 'plain' && (
             <div className="min-w-0">
               <MarkdownToolbar target={editor} onChange={setDraft} />
               <Textarea
@@ -350,7 +362,7 @@ function NoteEditor({ id }: { id: string }) {
               />
             </div>
           )}
-          {view !== 'edit' && (
+          {view === 'preview' && (
             <Card className="min-w-0">
               <Markdown source={draft} citations={citations} />
             </Card>
@@ -383,7 +395,7 @@ function NoteEditor({ id }: { id: string }) {
           </Card>
           <NoteVersions note={note} text={draft} onRestore={setText} />
           <Card title="Contents">
-            <Toc source={draft} onJump={() => mode === 'edit' && setMode('preview')} />
+            <Toc source={draft} onJump={() => mode === 'plain' && setMode('preview')} />
           </Card>
           {(note.sourceIds.length > 0 || audit.invalid.length > 0) && (
             <Card title="Source check">

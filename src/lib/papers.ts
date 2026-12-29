@@ -56,6 +56,8 @@ export interface PrintOptions {
   space?: boolean;
   /** A sheet to mark the letters of multiple-choice questions on. */
   sheet?: boolean;
+  /** Lines for those who set and checked it to sign on. */
+  signatures?: boolean;
 }
 
 const isTable = (line: string) => line.trim().startsWith('|');

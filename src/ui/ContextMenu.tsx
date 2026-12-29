@@ -21,7 +21,7 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItems; label: string; back: Element | null } | null>(null);
   const open = useCallback((e: React.MouseEvent, items: MenuItems, label: string) => {
     // Text fields and selected text keep the system's own copy/paste menu.
-    if ((e.target as Element).closest('input,textarea,select') || window.getSelection()?.toString()) return;
+    if (e.type === 'contextmenu' && ((e.target as Element).closest('input,textarea,select') || window.getSelection()?.toString())) return;
     e.preventDefault();
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();

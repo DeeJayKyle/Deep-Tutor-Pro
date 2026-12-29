@@ -124,7 +124,8 @@ export function Markdown({ source, className, citations }: { source: string; cla
 
 /** Table of contents with links to each heading of the rendered document. */
 export function Toc({ source, onJump }: { source: string; onJump?: () => void }) {
-  const items = outline(source).filter((x) => x.level <= 3);
+  const all = outline(source);
+  const items = all.filter((x) => x.level <= 3);
   if (items.length < 2) return null;
   return (
     <nav aria-label="Contents" className="space-y-0.5 text-sm">
@@ -132,7 +133,8 @@ export function Toc({ source, onJump }: { source: string; onJump?: () => void })
         <button
           key={x.slug}
           onClick={() => {
-            document.getElementById(`sec-${x.slug}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            // In the editor the headings have no ids: there it is the same one in order.
+            (document.getElementById(`sec-${x.slug}`) ?? document.querySelectorAll('.tiptap :is(h1, h2, h3, h4, h5, h6)')[all.indexOf(x)])?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             onJump?.();
           }}
           className="block min-h-6 w-full truncate py-0.5 text-left text-muted hover:text-accent"

@@ -25,6 +25,8 @@ import { useRequestsToday } from '../lib/ai/usage';
 import { PastTasks } from '../ui/PastTasks';
 import { TermsPicker } from '../ui/StewardCard';
 import { AccountSettings } from '../ui/Accounts';
+import { LetterheadFields } from '../ui/LetterheadFields';
+import { WritingSamples } from '../ui/WritingSamples';
 import { AutoBackup } from '../ui/AutoBackup';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
@@ -65,6 +67,7 @@ function Ai() {
   const { busy, run } = useAction();
   const source = useSyncExternalStore(onKey, keySource, keySource);
   const [key, setKey] = useState('');
+  const route = useRoute();
   const requests = useRequestsToday();
   const [past, setPast] = useState(false);
   const { ownDaily } = usePrefs();
@@ -75,9 +78,7 @@ function Ai() {
           <Badge tone={source === 'none' ? 'bad' : 'good'}>{source === 'own' ? 'Your own key' : source === 'built-in' ? 'Built in' : 'No key'}</Badge>
           {source === 'none' ? (AI_BY_CLOUD ? 'Sign in under “Accounts & cloud” to use the assistant, or add a free key of your own below.' : 'This copy of the app has no built-in key. Add a free one below.') : 'The assistant is ready to use.'}
         </div>
-        <p className="mt-3 text-xs text-muted">
-          The assistant answers questions and prepares drafts. When today’s allowance is used up or you are offline, long tasks wait and continue by themselves, and questions are answered with matching passages from your library.
-        </p>
+        <p className="mt-3 text-xs text-muted">If today’s allowance runs out or you are offline, long tasks wait and continue by themselves.</p>
         <p className="mt-2 text-xs text-muted"><strong>Where your text goes:</strong> the assistant is Google’s Gemini, an AI service. What you ask, and the documents or photos a task needs, are sent to it, and its answers can be wrong. On free keys Google may use them to improve its products, so leave out students’ names and other personal details.</p>
         <p className="mt-2 text-xs text-muted">Requests sent today from this device: {requests}. Google sets how many are free.</p>
         {source === 'own' && (
@@ -92,8 +93,10 @@ function Ai() {
             </Select>
           </Field>
         )}
+        <details className="mt-4 border-t border-line pt-3" open={source !== 'built-in' || route.query.has('key')}>
+          <summary className="cursor-pointer text-sm font-medium">Advanced: use your own Google key</summary>
         <form
-          className="mt-4 grid gap-2 border-t border-line pt-4"
+          className="mt-3 grid gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             void run(
@@ -130,6 +133,7 @@ function Ai() {
             {source === 'own' && <Button onClick={() => void run('remove-key', () => setOwnKey(''), 'Your key was removed from this device')}>Remove my key</Button>}
           </div>
         </form>
+        </details>
       </Card>
       <Card title="What the app prepares by itself">
         <AutoAiSelect />
@@ -139,17 +143,17 @@ function Ai() {
         </Button>
         {past && <PastTasks onClose={() => setPast(false)} />}
         <div className="mt-3">
-          <Field label="Keep notes up to date" hint="Drafts are updated directly. For notes you approved or edited, an update is proposed and you decide.">
+          <Field label="Keep notes up to date" hint="Notes you approved or edited are never changed: you get a proposal.">
             <FreshNotesSelect />
           </Field>
         </div>
         <div className="mt-3">
-          <Field label="Documents from the library that suit a task" hint="For each topic the library is searched, also for documents that are not linked to the unit. Every note names the documents it used.">
+          <Field label="Documents from the library that suit a task" hint="Every note names the documents it used.">
             <MatchLibrarySelect />
           </Field>
         </div>
         <p className="mt-3 text-xs text-muted">
-          The app completes the outlines of programmes made from a curriculum, and then drafts notes and questions for every topic of theirs and of every unit that has reference documents. It only fills gaps, and never changes your own work. Tests and exams are written by themselves only if you choose “Everything” above. All of it is a draft: approving stays with you.
+          It only fills gaps and never changes your own work. Everything stays a draft until you approve it.
           {source === 'built-in' && ` With the built-in key it writes up to ${SHARED_DAILY} notes or question sets a day.`}
         </p>
       </Card>
@@ -168,8 +172,9 @@ function Ai() {
             </Field>
           ))}
         </div>
-        <p className="mt-3 text-xs text-muted">These are followed in every task. The app also learns from the notes and papers you approved or wrote yourself, and from past papers in the library.</p>
+        <p className="mt-3 text-xs text-muted">The app also follows notes and papers you approved or wrote yourself.</p>
       </Card>
+      <WritingSamples />
       <Card title="Lecture notes">
         <Field label="Default detail level">
           <Select value={ws.settings.noteDetail} onChange={(e) => setSettings({ noteDetail: e.target.value as Workspace['settings']['noteDetail'] })}>
@@ -178,7 +183,7 @@ function Ai() {
             <option value="comprehensive">Comprehensive (≈4,500 words per topic)</option>
           </Select>
         </Field>
-        <p className="mt-3 text-xs text-muted">What the app prepares is always marked as drafts until you approve them. Statements taken from your references are tagged [Source: S#].</p>
+        <p className="mt-3 text-xs text-muted">Statements taken from your references carry a tag such as [Source: S1].</p>
       </Card>
     </div>
   );
@@ -232,6 +237,7 @@ function Institution() {
           <EditableText value={s.academicYear} onCommit={(v) => setSettings({ academicYear: v })} />
         </Field>
       </div>
+      <LetterheadFields />
     </Card>
   );
 }

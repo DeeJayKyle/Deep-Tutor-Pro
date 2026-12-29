@@ -62,15 +62,15 @@ const NAV: { to: string; label: string; short?: string; icon: typeof Home; group
   { to: '/timetable', label: 'Timetable', icon: CalendarDays, group: 'Courses' },
   { to: '/curriculum', label: 'Curriculum', icon: GraduationCap, group: 'Courses' },
   { to: '/units', label: 'Classes & units', short: 'Units', icon: BookOpen, group: 'Courses' },
-  { to: '/scheme', label: 'Schemes & lesson plans', icon: Table2, group: 'Courses' },
+  { to: '/scheme', label: 'Schemes & lesson plans', short: 'Schemes', icon: Table2, group: 'Courses' },
   { to: '/library', label: 'Reference library', short: 'Library', icon: Library, group: 'Courses' },
   { to: '/notes', label: 'Lecture notes', short: 'Notes', icon: FileText, group: 'Create' },
   { to: '/bank', label: 'Question bank', icon: ListChecks, group: 'Create' },
-  { to: '/assessments', label: 'Exams & coursework', icon: ClipboardList, group: 'Create' },
-  { to: '/students', label: 'Students & marks', icon: Users, group: 'Students' },
-  { to: '/department', label: 'Department overview', icon: ChartColumn, group: 'Students' },
+  { to: '/assessments', label: 'Exams & coursework', short: 'Exams', icon: ClipboardList, group: 'Create' },
+  { to: '/students', label: 'Students & marks', short: 'Students', icon: Users, group: 'Students' },
+  { to: '/department', label: 'Department overview', short: 'Overview', icon: ChartColumn, group: 'Students' },
   { to: '/share', label: 'Share', icon: Share2, group: 'App' },
-  { to: '/bin', label: 'Recycle bin', icon: Trash2, group: 'App' },
+  { to: '/bin', label: 'Recycle bin', short: 'Bin', icon: Trash2, group: 'App' },
   { to: '/settings', label: 'Settings', icon: SettingsIcon, group: 'App' },
 ];
 
@@ -155,7 +155,7 @@ function Shell() {
   }, [route.path, sideBySide]);
   const iconBtn = 'rounded-md p-1.5 hover:bg-panel2';
 
-  /** With the unit tree open the menu shrinks to icons. */
+  /** With the unit tree open the menu is narrower, with shorter names. */
   const navList = (slim: boolean) => (
     <nav aria-label="Main" className={cx('flex flex-col gap-0.5', slim ? 'p-2' : 'p-3')}>
       {NAV.map((item, i) => {
@@ -169,10 +169,11 @@ function Shell() {
               href={href(item.to)}
               aria-current={isActive(item.to) ? 'page' : undefined}
               title={slim ? item.label : undefined}
-              className={cx('flex items-center gap-2.5 rounded-lg py-2 text-sm transition', slim ? 'justify-center px-2' : 'px-3', isActive(item.to) ? 'bg-accent/15 font-medium text-accent' : 'text-ink/85 hover:bg-panel2')}
+              aria-label={slim ? item.label : undefined}
+              className={cx('flex items-center gap-2.5 rounded-lg py-2 text-sm transition', slim ? 'px-2' : 'px-3', isActive(item.to) ? 'bg-accent/15 font-medium text-accent' : 'text-ink/85 hover:bg-panel2')}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className={slim ? 'sr-only' : undefined}>{item.label}</span>
+              <span className={slim ? 'truncate' : undefined}>{(slim && item.short) || item.label}</span>
             </a>
           </React.Fragment>
         );
@@ -182,11 +183,11 @@ function Shell() {
 
   return (
     <div className="flex h-full">
-      <aside className={cx('no-print hidden shrink-0 flex-col border-r border-line bg-panel lg:flex', treeOpen ? 'w-14' : 'w-60')}>
-        <a href="#/" className={cx('flex items-center gap-2 border-b border-line py-4 no-underline', treeOpen ? 'justify-center' : 'px-5')}>
+      <aside className={cx('no-print hidden shrink-0 flex-col border-r border-line bg-panel lg:flex', treeOpen ? 'w-40' : 'w-60')}>
+        <a href="#/" className={cx('flex items-center gap-2 border-b border-line py-4 no-underline', treeOpen ? 'px-4' : 'px-5')}>
           <GraduationCap className="h-5 w-5 shrink-0 text-accent" />
-          <div className={treeOpen ? 'sr-only' : undefined}>
-            <div className="font-bold leading-tight">Deep Tutor Pro</div>
+          <div>
+            <div className={cx('font-bold leading-tight', treeOpen && 'text-sm')}>Deep Tutor Pro</div>
             <div className="text-[11px] text-muted">Version {APP_VERSION}</div>
           </div>
         </a>
@@ -236,6 +237,7 @@ function Shell() {
           <button onClick={() => window.dispatchEvent(new Event('dtp-open-palette'))} className="rounded-md p-1.5 hover:bg-panel2 md:hidden" aria-label="Search everything">
             <Search className="h-5 w-5" />
           </button>
+          {!wide && active !== '/solve' && <CameraButton />}
           <div className="ml-auto flex items-center gap-2">
             <Activity />
             <StoragePill />
@@ -250,12 +252,11 @@ function Shell() {
         <PathBar />
         {saveError && <div className="no-print border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">{saveError}</div>}
         <UpdateBanner />
-        <main className="flex-1 overflow-y-auto pb-36 lg:pb-0" id="main">
+        <main className="flex-1 overflow-y-auto pb-20 lg:pb-0" id="main">
           <ErrorBoundary resetKey={route.path}>
             <Suspense fallback={<div className="p-8"><Spinner label="Loading…" /></div>}>{routeView(route.parts[0])}</Suspense>
           </ErrorBoundary>
         </main>
-        {!wide && active !== '/solve' && <CameraButton />}
         <nav aria-label="Quick" className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel lg:hidden">
           {NAV.filter((n) => MOBILE_NAV.includes(n.to)).map((item) => {
             const Icon = item.icon;

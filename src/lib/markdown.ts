@@ -22,20 +22,36 @@ export interface Run {
 }
 
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+export const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
 function splitRow(line: string): string[] {
   let s = line.trim();
   if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|')) s = s.slice(0, -1);
-  return s.split('|').map((c) => c.trim());
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  // A bar that belongs to the text of a cell is written \|.
+  return s.split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'));
 }
 
 export function parseMarkdown(src: string): Block[] {
-  const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
+  return parseLines(String(src ?? '').replace(/\r\n?/g, '\n').split('\n'));
+}
+
+/** Every block with the lines it was written in: [first, one after the last]. */
+export function blocksWithLines(lines: string[]): { block: Block; from: number; to: number }[] {
+  const ranges: [number, number][] = [];
+  return parseLines(lines, ranges).map((block, k) => ({ block, from: ranges[k][0], to: ranges[k][1] }));
+}
+
+function parseLines(lines: string[], ranges: [number, number][] = []): Block[] {
   const blocks: Block[] = [];
   let i = 0;
+  let start = 0;
+  const note = () => {
+    if (blocks.length > ranges.length) ranges.push([start, i]);
+    start = i;
+  };
   while (i < lines.length) {
+    note();
     const line = lines[i];
     const trimmed = line.trim();
     if (!trimmed) {
@@ -113,6 +129,7 @@ export function parseMarkdown(src: string): Block[] {
     }
     blocks.push({ type: 'para', text: body.join(' ') });
   }
+  note();
   return blocks;
 }
 

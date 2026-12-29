@@ -8,6 +8,13 @@ export interface DocMeta {
   subtitle?: string;
   author?: string;
   institution?: string;
+  department?: string;
+  /** Address, telephone or motto. */
+  contact?: string;
+  /** A PNG picture as a data address. */
+  logo?: string;
+  /** Lines to sign on at the end, e.g. "Prepared by". */
+  signatures?: string[];
   status?: 'draft' | 'final';
   /** Wide pages, for a table with many columns. */
   landscape?: boolean;
@@ -43,6 +50,24 @@ export function isNativeApp(): boolean {
 
 export const fileName = (title: string | undefined, ext: string) => `${slugify(title || 'document') || 'document'}.${ext}`;
 
+/** The logo with its size, at most this wide and high; null when it is no usable PNG. */
+export function logoOf(meta: DocMeta, maxWidth: number, maxHeight: number): { bytes: Uint8Array; width: number; height: number } | null {
+  const data = /^data:image\/png;base64,(.+)$/.exec(meta.logo ?? '')?.[1];
+  if (!data) return null;
+  try {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const [w, h] = [view.getUint32(16), view.getUint32(20)];
+    if (!w || !h) return null;
+    const scale = Math.min(maxWidth / w, maxHeight / h);
+    return { bytes, width: Math.round(w * scale), height: Math.round(h * scale) };
+  } catch {
+    return null; // a damaged picture must not stop the document
+  }
+}
+
+const under = (meta: DocMeta) => [meta.department, meta.contact].map((x) => x?.trim()).filter((x): x is string => !!x);
+
 export function footerText(meta: DocMeta): string {
   return [meta.institution, meta.subtitle, meta.status === 'final' ? 'Reviewed by tutor' : 'DRAFT, not yet reviewed']
     .filter(Boolean)
@@ -61,7 +86,7 @@ export function withoutRepeatedTitle(markdown: string, title?: string): string {
 
 export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<Blob> {
   const d = await import('docx');
-  const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Footer, PageBreak, PageNumber, ExternalHyperlink, BorderStyle, ShadingType, LevelFormat, LeaderType, TabStopType } = d;
+  const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, Footer, PageBreak, PageNumber, ExternalHyperlink, BorderStyle, ShadingType, LevelFormat, LeaderType, TabStopType, ImageRun } = d;
   type Extra = { bold?: boolean; italics?: boolean; color?: string; size?: number };
   const runsFor = (text: string, extra: Extra = {}) =>
     inlineRuns(text).map((r) =>
@@ -78,7 +103,10 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
     );
   const levels = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
   const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];
+  const logo = logoOf(meta, 220, 80);
+  if (logo) children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new ImageRun({ type: 'png', data: logo.bytes, transformation: { width: logo.width, height: logo.height }, altText: { name: 'Logo', title: 'Logo', description: `Logo of ${meta.institution || 'the institution'}` } })] }));
   if (meta.institution) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: meta.institution.toUpperCase(), bold: true, size: 26 })] }));
+  for (const line of under(meta)) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: line, size: 20, color: '444444' })] }));
   if (meta.title) children.push(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun(meta.title)] }));
   if (meta.subtitle) children.push(new Paragraph({ children: [new TextRun({ text: meta.subtitle, italics: true, color: '555555' })], spacing: { after: 200 } }));
   let listCounter = 0;
@@ -135,6 +163,16 @@ export async function exportDocx(markdown: string, meta: DocMeta = {}): Promise<
       );
     }
   }
+  for (const [i, who] of (meta.signatures ?? []).entries())
+    children.push(
+      new Paragraph({
+        spacing: { before: i ? 280 : 560 },
+        keepLines: true,
+        keepNext: i < meta.signatures!.length - 1,
+        tabStops: [{ type: TabStopType.RIGHT, position: 6000, leader: LeaderType.UNDERSCORE }, { type: TabStopType.LEFT, position: 6200 }, { type: TabStopType.RIGHT, position: 9000, leader: LeaderType.UNDERSCORE }],
+        children: [new TextRun(`${who}: \t\tDate: \t`)],
+      }),
+    );
   const doc = new Document({
     creator: meta.author || 'Deep Tutor Pro',
     title: meta.title || 'Document',
@@ -195,6 +233,12 @@ export async function exportPptx(markdown: string, meta: DocMeta = {}): Promise<
   titleSlide.background = { color: accent };
   titleSlide.addText(meta.title || slides[0]?.title || 'Presentation', { x: 0.6, y: 2.2, w: 12, h: 1.4, fontSize: 40, bold: true, color: 'FFFFFF' });
   if (meta.subtitle) titleSlide.addText(meta.subtitle, { x: 0.6, y: 3.7, w: 12, h: 0.8, fontSize: 20, color: 'DCE6F2' });
+  const logo = logoOf(meta, 220, 100);
+  if (logo) {
+    // On white, because most logos are made for paper.
+    titleSlide.addShape('rect', { x: 0.6, y: 0.5, w: logo.width / 72 + 0.3, h: logo.height / 72 + 0.3, fill: { color: 'FFFFFF' } });
+    titleSlide.addImage({ data: meta.logo!, x: 0.75, y: 0.65, w: logo.width / 72, h: logo.height / 72, altText: 'Logo' });
+  }
   if (meta.institution) titleSlide.addText(meta.institution, { x: 0.6, y: 4.5, w: 12, h: 0.6, fontSize: 16, color: 'DCE6F2' });
   for (const s of slides) {
     if (meta.title && s === slides[0] && s.title === meta.title && !s.bullets.length) continue;
@@ -325,7 +369,17 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
     });
     y += gap;
   };
-  if (meta.institution) write(meta.institution.toUpperCase(), { size: 13, style: 'bold', align: 'center', gap: 4 });
+  const logo = logoOf(meta, 170, 60);
+  if (logo) {
+    try {
+      pdf.addImage(logo.bytes, 'PNG', (W - logo.width) / 2, y, logo.width, logo.height, undefined, 'FAST');
+      y += logo.height + 8;
+    } catch {
+      // Damaged inside: the document goes without it.
+    }
+  }
+  if (meta.institution) write(meta.institution.toUpperCase(), { size: 13, style: 'bold', align: 'center', gap: under(meta).length ? 1 : 4 });
+  under(meta).forEach((line, i, all) => write(line, { size: 10, align: 'center', color: [70, 70, 70], gap: i < all.length - 1 ? 1 : 8 }));
   if (meta.title) write(meta.title, { size: 20, style: 'bold', color: [31, 78, 121], gap: 4 });
   if (meta.subtitle) write(meta.subtitle, { size: 10, style: 'italic', color: [90, 90, 90], gap: 14 });
   const sizes = [18, 15, 13, 12, 11, 11];
@@ -385,6 +439,23 @@ export async function exportPdf(markdown: string, meta: DocMeta = {}): Promise<B
         y += rh;
       }
       y += 10;
+    }
+  }
+  if (meta.signatures?.length) {
+    ensure(24 + meta.signatures.length * 30);
+    y += 24;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(11);
+    pdf.setTextColor(30, 30, 30);
+    pdf.setDrawColor(90);
+    for (const who of meta.signatures) {
+      const [label] = pdf.splitTextToSize(`${who}:`, width * 0.4) as string[];
+      const date = M + width * 0.7;
+      pdf.text(label, M, y + 11);
+      pdf.line(M + pdf.getTextWidth(label) + 6, y + 13, date - 10, y + 13);
+      pdf.text('Date:', date, y + 11);
+      pdf.line(date + pdf.getTextWidth('Date:') + 6, y + 13, W - M, y + 13);
+      y += 30;
     }
   }
   const pages = pdf.getNumberOfPages();

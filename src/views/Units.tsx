@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { MoreButton } from '../ui/MoreButton';
 import { ArrowDown, ArrowUp, BookOpen, CheckCircle2, ChevronDown, ClipboardList, FileText, GripVertical, ListChecks, ListTree, PenLine, Plus, Search, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import type { Topic, Unit } from '../lib/model';
 import { ACCEPT } from '../lib/extract';
@@ -246,7 +247,7 @@ function UnitPage({ id }: { id: string }) {
             </Button>
           )}
           <CreateAllButton scope={{ unitId: unit.id }} variant="secondary" />
-          <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => void del()} aria-label="Delete unit" />
+          <MoreButton items={[{ label: 'Delete unit', icon: <Trash2 />, danger: true, onSelect: () => void del() }]} />
         </>
       }
     >

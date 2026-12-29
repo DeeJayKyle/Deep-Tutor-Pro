@@ -125,7 +125,7 @@ export default function TeachView() {
           </aside>
         )}
       </div>
-      <footer className="flex flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2">
+      <footer className="flex flex-wrap items-center gap-1 border-t sm:gap-2 border-line bg-panel px-3 py-2">
         <Button className={tool} aria-label="Section before" icon={<ChevronLeft className="h-5 w-5" />} disabled={at === 0} onClick={() => go(-1)} />
         <Button className={tool} aria-label="Next section" icon={<ChevronRight className="h-5 w-5" />} disabled={at >= parts.length - 1} onClick={() => go(1)} />
         <span className="order-last w-full truncate text-sm text-muted sm:order-none sm:w-auto sm:flex-1" aria-live="polite">
@@ -140,8 +140,8 @@ export default function TeachView() {
         {stages.length > 0 && (
           <Button className={tool} aria-label="My steps" aria-pressed={panel} title="The steps of your lesson plan. The class sees them too when the screen is shared." icon={<ListChecks className="h-5 w-5" />} onClick={() => setPanel(!panel)} />
         )}
-        <Button className={tool} icon={<X className="h-4 w-4" />} onClick={finish}>
-          Finish
+        <Button className={cx(tool, 'ml-auto sm:ml-0')} aria-label="Finish" icon={<X className="h-4 w-4" />} onClick={finish}>
+          <span className="hidden sm:inline">Finish</span>
         </Button>
       </footer>
       {recording && session && (

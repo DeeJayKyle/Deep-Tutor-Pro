@@ -1,4 +1,4 @@
-import type { Picture } from './model';
+import type { Picture, Workspace } from './model';
 
 // Pictures in notes and questions. The text only names one, on a line of its
 // own: ![Caption](pic:ID?w=60), where w is its share of the page's width in
@@ -49,3 +49,8 @@ export const picturesFor = (all: Picture[], text: string): Picture[] => {
   const ids = picturesOf({ text });
   return ids.size ? all.filter((p) => ids.has(p.id)) : [];
 };
+/** Pictures that nothing shows any more, not even what is in the recycle bin or an earlier version. */
+export function unusedPictures(ws: Workspace): Picture[] {
+  const used = picturesIn([...ws.notes, ...ws.papers, ...ws.bank, ...ws.plans, ...ws.chats, ...ws.trash, ...ws.versions]);
+  return ws.pictures.filter((p) => !used.has(p.id));
+}

@@ -22,8 +22,8 @@ const APP_ORIGIN = `${SCHEME}://${HOST}`;
 const START_URL = `${APP_ORIGIN}/index.html`;
 const WEB_ROOT = path.join(__dirname, 'web');
 
-// Only these permissions are ever granted: microphone (voice notes) and
-// sanitized clipboard writes. Everything else is denied.
+// Only these permissions are ever granted: microphone (voice notes),
+// sanitized clipboard writes and notifications (lesson reminders). Everything else is denied.
 const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write', 'notifications']);
 
 // Must run before the app is ready.

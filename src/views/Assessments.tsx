@@ -724,7 +724,7 @@ function PaperEditor({ id }: { id: string }) {
                   <Select aria-label="Question" className="min-w-0 flex-1" value={only.number - 1} onChange={(e) => setAt(Number(e.target.value))}>
                     {all.map((x) => (
                       <option key={x.question.id} value={x.number - 1}>
-                        {x.number} of {all.length}: {x.question.prompt.slice(0, 50) || 'Empty question'}
+                        {x.number} of {all.length}: {plainText(x.question.prompt).slice(0, 50) || 'Empty question'}
                       </option>
                     ))}
                   </Select>

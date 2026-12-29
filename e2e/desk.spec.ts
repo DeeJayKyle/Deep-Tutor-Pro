@@ -23,7 +23,8 @@ test('notes are typed as formatted text, and kept', async ({ page }) => {
   await expect(note).toContainText('Pharmacokinetics');
   await expect(note).not.toContainText('##');
   await note.getByText('Half-life sets the dosing interval').click();
-  await page.keyboard.press('End');
+  // Held as long as a quick typist holds a key: the editor hears of the moved cursor a few milliseconds later.
+  await page.keyboard.press('End', { delay: 50 });
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Subheading' }).click();
   await page.keyboard.type('Typed by hand');

@@ -5,7 +5,7 @@ import { outgoing, withLocalRemarks } from '../src/lib/cloudRules';
 import { toIcs } from '../src/lib/ics';
 import { mergeWorkspaces } from '../src/lib/merge';
 import type { TaughtLesson } from '../src/lib/model';
-import { keepPictures } from '../src/lib/pictures';
+import { keepPictures, unusedPictures } from '../src/lib/pictures';
 import { recordMarkdown, recordOf, recordRows, unrecorded } from '../src/lib/record';
 import { remindersOf } from '../src/lib/reminders';
 import { planLookup, planMinutes, schemeOf } from '../src/lib/scheme';
@@ -93,6 +93,14 @@ describe('pictures', () => {
     const picture = (id: string) => ({ id, name: id, data: PNG, width: 300, height: 180, createdAt: '' });
     const ws = base({ pictures: [picture('p1'), picture('p2')], notes: [{ id: 'n1', unitId: 'u1', topicId: 'a', title: 'N', markdown: 'x\n\n![A](pic:p1?w=60)', status: 'draft' }] });
     expect(courseOf(ws, {}, { title: 'C', papers: false }).items.pictures.map((p) => p.id)).toEqual(['p1']);
+  });
+  it('count as used while the bin or an earlier version shows them', () => {
+    const picture = (id: string) => ({ id, name: id, data: PNG, width: 300, height: 180, createdAt: '' });
+    const note = { id: 'n1', unitId: 'u1', topicId: 'a', title: 'N', markdown: '![A](pic:p1?w=60)', status: 'draft' };
+    const ws = base({ pictures: ['p1', 'p2', 'p3', 'p4'].map(picture), notes: [note] });
+    const versions = [{ id: 'v', noteId: 'n1', markdown: '![A](pic:p2?w=60)' }] as never;
+    const trash = [{ id: 't', items: { notes: [{ ...note, markdown: '![A](pic:p3?w=60)' }] } }] as never;
+    expect(unusedPictures({ ...ws, versions, trash }).map((p) => p.id)).toEqual(['p4']);
   });
   it('are not lost when a text is rewritten', () => {
     const before = 'a\n\n![A](pic:p1?w=60)\n\nb\n\n![B](pic:p2?w=60)';

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, KeyRound, Upload } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
@@ -16,7 +16,7 @@ import { GradingEditor, useGradingChange } from '../ui/GradingEditor';
 import { runTask } from '../lib/engine/client';
 import { normalizeWorkspace } from '../lib/workspace';
 import { navigate, useRoute } from '../state/router';
-import { replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
+import { remove, replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
@@ -26,6 +26,7 @@ import { PastTasks } from '../ui/PastTasks';
 import { TermsPicker } from '../ui/StewardCard';
 import { AccountSettings } from '../ui/Accounts';
 import { LetterheadFields } from '../ui/LetterheadFields';
+import { unusedPictures } from '../lib/pictures';
 import { WordForms } from '../ui/WordForms';
 import { WritingSamples } from '../ui/WritingSamples';
 import { AutoBackup } from '../ui/AutoBackup';
@@ -279,6 +280,7 @@ function Data() {
   const [safety, setSafety] = useState('');
   useEffect(() => void safetyCopyDate().then(setSafety), []);
   const { backupDays } = usePrefs();
+  const unused = useMemo(() => unusedPictures(ws), [ws]);
   const backup = () =>
     run('backup', async () => {
       const workspace = store.get();
@@ -432,6 +434,22 @@ function Data() {
             </div>
           ))}
         </div>
+        {!!unused.length && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <span>{plural(unused.length, 'picture is', 'pictures are')} not shown in any note or question ({formatBytes(unused.reduce((n, p) => n + p.data.length * 0.75, 0))}).</span>
+            <Button
+              size="sm"
+              onClick={async () => {
+                if (!(await confirm('Remove unused pictures?', { ok: 'Remove', detail: 'They cannot be put back. Pictures in the recycle bin or in earlier versions of a note are kept.' }))) return;
+                const now = unusedPictures(store.get());
+                remove('pictures', now.map((p) => p.id));
+                toast(`${plural(now.length, 'picture')} removed`);
+              }}
+            >
+              Remove them
+            </Button>
+          </div>
+        )}
         {usage && (
           <p className="mt-3 text-xs text-muted">
             Storage used: {formatBytes(usage.usage)} of {formatBytes(usage.quota)} available to the app.

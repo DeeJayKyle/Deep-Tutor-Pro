@@ -68,13 +68,13 @@ The app opens in full screen on Windows and Android. On Windows, `F11` or the bu
 
 Signed in under **Settings › Accounts & cloud**, a tutor finds their work on every device. Devices work without a connection and are combined, field by field, when it is back.
 
-- **Goes to the cloud:** programmes, classes, units, the text of library documents, notes, exams, questions, the timetable and settings.
-- **Stays on the device:** students, marks, remarks about a class, conversations and the Gemini key; also any document, note or paper that names a student entered on that device or looks like a class list. Use a backup file for these. A document about somebody who is not in the student list cannot be recognised.
+- **Goes to the cloud:** programmes, classes, units, the text of library documents, notes, exams, questions, pictures in them, the timetable, which lessons were taught, and settings.
+- **Stays on the device:** students, marks, remarks about a class or lesson, conversations, your own Word forms and the Gemini key; also any document, note or paper that names a student entered on that device or looks like a class list. Use a backup file for these. A document about somebody who is not in the student list cannot be recognised.
 
 ### Connecting it (once, by the owner)
 
 1. Create a project at [supabase.com](https://supabase.com) in a region near you.
-2. In the **SQL Editor**, run the files of [`supabase/migrations`](supabase/migrations) one after the other, oldest first: paste all of `20261225090000_cloud_copy.sql`, run it, then the same with `20261226090000_timetable_and_shared_courses.sql` and `20261228100000_lesson_plans.sql`. Leave out those you ran earlier. `20261228090000_ai_requests.sql` is only for “AI through the cloud” below.
+2. In the **SQL Editor**, run the files of [`supabase/migrations`](supabase/migrations) one after the other, oldest first: paste all of `20261225090000_cloud_copy.sql`, run it, then the same with `20261226090000_timetable_and_shared_courses.sql`, `20261228100000_lesson_plans.sql` and `20261229090000_records_and_pictures.sql`. Leave out those you ran earlier. `20261228090000_ai_requests.sql` is only for “AI through the cloud” below.
 3. Copy the project URL, and from **Settings › API Keys** the **publishable** key (`sb_publishable_…`). Never use the secret key.
 4. In this GitHub repository, under **Settings › Secrets and variables › Actions**, add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The next release has the cloud copy built in. For a build of your own, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`.
 5. E-mails: Supabase's own sender only reaches members of your Supabase team, 2 messages an hour. For other tutors, set up your own SMTP sender under **Authentication**. That also lets you edit the “Reset password” template on the free plan: put `{{ .Token }}` in it, because the app asks for that code. Until then you can switch off “Confirm email” under **Authentication › Providers**, but addresses are then not checked and forgotten passwords cannot be reset.
@@ -87,6 +87,14 @@ On the free plan a project holds 500 MB and is paused after a week without use; 
 - **Timetable:** add each weekly lesson once, with the first and last day of the semester. The topics of the unit are spread over the lessons by their contact hours, and move on when a lesson is not given. Each topic shows whether its notes are ready; one button drafts the missing ones for the week. Home shows the next lessons.
 - **Share with colleagues:** course units with their notes and questions (exams only if you tick them), as a file, or with a code when both use the cloud copy. Students, marks, classes and conversations are never included, items that name a student are left out, and of library documents only the titles go along. What arrives is a draft, and never replaces what the receiver changed or approved. Whoever has a code and a cloud account can open the course until you stop sharing it.
 - **Backups:** Home reminds you every week when something changed; change this under **Settings › Backup & data**.
+
+## Teaching
+
+- **Record of work:** after a lesson, say “Taught”, “Partly” or “Not taught”, with a remark. What was not taught moves to the next lessons. The record is under **Scheme & lesson plans** of a unit, to save as Word, PDF or Excel.
+- **Teach:** shows a note full screen in large text, part by part, with the steps of the lesson plan and a clock.
+- **Reminders:** a notification before each lesson, switched on for each device under **Timetable › Reminders**. On a computer they come only while the app is open; Android may show them some minutes late.
+- **Pictures and equations:** in notes and questions, from the buttons above the text. They are in Word, PDF and PowerPoint files too.
+- **Your own Word forms:** add your institution's form for exams or lesson plans under **Settings › Institution**, and it is filled in. The sample form there shows how to mark places.
 
 ### AI through the cloud (optional)
 

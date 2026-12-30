@@ -1,3 +1,4 @@
+import { rubricTable } from './rubric';
 import type { BankQuestion, ExamFormat, Paper, PaperSection, Question, QuestionType, Unit } from './model';
 import { normQuestion, uid } from './workspace';
 
@@ -182,6 +183,7 @@ export function paperToMarkdown(p: Paper, ctx: PaperContext, mode: 'paper' | 'sc
           for (const mp of q.markingPoints) out.push(`| ${mp.point.replace(/\|/g, '/').replace(/\n+/g, ' ')} | ${fmt(mp.marks)} |`);
           out.push('');
         }
+        if (q.rubric?.length) out.push(...rubricTable(q.rubric));
         if (q.solution) out.push(...solutionLines(q.solution));
       }
     }

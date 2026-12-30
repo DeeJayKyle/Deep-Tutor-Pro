@@ -379,7 +379,8 @@ jobs:
           # but only permissions declared in the manifest can be granted.
           manifest = Path('app/src/main/AndroidManifest.xml')
           xml = manifest.read_text()
-          wanted = ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS']
+          # ACCESS_NETWORK_STATE: updates are fetched by themselves over Wi-Fi only.
+          wanted = ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.ACCESS_NETWORK_STATE']
           lines = ''.join(f'    <uses-permission android:name="{p}" />\n' for p in wanted if p not in xml)
           if lines:
               xml = xml.replace('</manifest>', lines + '</manifest>', 1)

@@ -7,7 +7,7 @@ import type { WorkspaceDelta } from './engine/protocol';
 // one of them the items cannot be read, by the app or by anybody else.
 
 /** The workspace parts that are sealed. */
-export const SEALED: Collection[] = ['students', 'marks', 'results', 'attendance', 'chats', 'taught', 'trash'];
+export const SEALED: Collection[] = ['students', 'marks', 'results', 'attendance', 'handins', 'second', 'placements', 'chats', 'taught', 'trash'];
 const ROUNDS = 310_000;
 
 export interface Wrapped {

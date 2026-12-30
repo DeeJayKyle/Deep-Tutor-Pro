@@ -77,7 +77,7 @@ export function Markdown({ source, className, citations }: { source: string; cla
           case 'table': {
             const [head, ...rows] = b.rows;
             return (
-              <div key={i} className="overflow-x-auto">
+              <div key={i} tabIndex={0} className="overflow-x-auto">
                 <table>
                   <thead>
                     <tr>

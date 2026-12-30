@@ -356,7 +356,7 @@ function OutlineReview({
       <div className="mb-2 text-sm font-medium">
         {plural(outline.units.length, 'course unit')} in {plural(years.length, 'year')}. Correct anything that is wrong:
       </div>
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="text-left text-xs text-muted">
             <tr>

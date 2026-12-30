@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { practiceWorkspace } from '../src/lib/practice';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Database, Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import init from '@sqlite.org/sqlite-wasm';
@@ -45,6 +46,13 @@ describe('workspace storage', () => {
     saveDelta(db, diffWorkspace(null, ws));
     expect(reload()).toEqual(ws);
     expect(reload().units.map((u) => u.id)).toEqual(['u2', 'u1']);
+  });
+
+  it('keeps the whole practice workspace: hand-ins, levels, second marks, exams and placements', () => {
+    const ws = practiceWorkspace('2026-12-29');
+    saveDelta(db, diffWorkspace(null, ws));
+    expect(ws.marks.some((m) => m.levels)).toBe(true);
+    expect(reload()).toEqual(ws);
   });
 
   it('keeps marks as whole hundredths', () => {

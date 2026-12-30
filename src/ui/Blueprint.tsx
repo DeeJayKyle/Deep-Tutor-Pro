@@ -47,7 +47,7 @@ export function Blueprint({ paper, unit }: { paper: Paper; unit: Unit }) {
     >
       <p className="mb-3 text-xs text-muted">Marks by topic and by what is asked of the candidate. The skill is estimated from the wording of each question, so check it.</p>
       {missing.length > 0 && <p className="mb-3 rounded-lg bg-warn/10 p-2 text-xs text-warn">Not examined: {missing.map((r) => r.topic).join(', ')}</p>}
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-xs text-muted">
             <tr>

@@ -25,7 +25,7 @@ export function useOnline() {
 const pill = 'flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs';
 
 /** Where the work is stored on this device. */
-export function StoragePill() {
+export function StoragePill({ room = true }: { room?: boolean }) {
   const s = useSyncExternalStore(onStorageState, storageState, storageState);
   if (s.status !== 'ready') return null;
   if (s.kind === 'memory')
@@ -34,6 +34,7 @@ export function StoragePill() {
         <TriangleAlert className="h-3.5 w-3.5" /> Not being saved
       </span>
     );
+  if (!room) return null;
   return (
     <span className={cx(pill, 'hidden bg-good/10 text-good md:flex')} title={s.kind === 'sqlite' ? 'All work is saved in a SQLite database on this device and opens without a connection.' : `Saved on this device in IndexedDB; SQLite could not be used here${s.reason ? ` (${s.reason})` : ''}.`}>
       <Database className="h-3.5 w-3.5" /> Saved on this device
@@ -42,7 +43,7 @@ export function StoragePill() {
 }
 
 /** Whether Google Gemini can be used now. */
-export function AiPill() {
+export function AiPill({ room = true }: { room?: boolean }) {
   const source = useSyncExternalStore(onKey, keySource, keySource);
   const online = useOnline();
   if (!online)
@@ -54,12 +55,12 @@ export function AiPill() {
   if (source === 'none')
     return (
       <a href={href('/settings', { tab: 'ai' })} className={cx(pill, 'bg-panel2 text-muted hover:text-ink')}>
-        <KeyRound className="h-3.5 w-3.5" /> Add a Google key
+        <KeyRound className="h-3.5 w-3.5" /> <span className={room ? undefined : 'sr-only'}>Add a Google key</span>
       </a>
     );
   return (
     <a href={href('/settings', { tab: 'ai' })} title={source === 'own' ? 'The assistant works with your own Google key' : 'The assistant is ready'} className={cx(pill, 'bg-good/10 text-good')}>
-      <CircleCheck className="h-3.5 w-3.5" /> Assistant ready
+      <CircleCheck className="h-3.5 w-3.5" /> <span className={room ? undefined : 'sr-only'}>Assistant ready</span>
     </a>
   );
 }

@@ -4,6 +4,8 @@ import { addSample, hasSample, removeSample } from '../lib/sample';
 import { setPrefs, usePrefs } from '../lib/prefs';
 import { useLastBackup } from '../state/backups';
 import { update } from '../state/store';
+import { inPractice } from '../lib/profiles';
+import { PracticeButton } from './PracticeBar';
 import { A, Button, Card, useUi } from './kit';
 
 /** The first steps, until they are done or put away. */
@@ -51,7 +53,7 @@ export function Guide({ ws, needsKey }: { ws: Workspace; needsKey: boolean }) {
           </li>
         ))}
       </ol>
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-start gap-2">
         {removal || (
           <Button
             size="sm"
@@ -63,6 +65,7 @@ export function Guide({ ws, needsKey }: { ws: Workspace; needsKey: boolean }) {
             Try it with a sample course
           </Button>
         )}
+        {!inPractice() && <PracticeButton />}
       </div>
     </Card>
   );

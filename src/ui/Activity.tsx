@@ -58,7 +58,7 @@ function JobRow({ job: j }: { job: Job }) {
         </span>
       </div>
       <Bar value={j.total ? j.done / j.total : 1} label={j.label} />
-      <div className="mt-1 text-[11px] text-muted">
+      <div className="mt-1 text-[0.6875rem] text-muted">
         {j.done}/{j.total} · {j.message}
         {j.status === 'running' && timeLeft(j, from.current) && ` · ${timeLeft(j, from.current)}`}
         {live && known.length > 0 && <span className="text-bad"> · {plural(known.length, 'problem')}</span>}
@@ -68,7 +68,7 @@ function JobRow({ job: j }: { job: Job }) {
           {known.slice(0, 5).map((f, i) => (
             <Problem key={i} message={f.message} where={f.where} />
           ))}
-          {known.length > 5 && <p className="text-[11px] text-muted">and {known.length - 5} more like these</p>}
+          {known.length > 5 && <p className="text-[0.6875rem] text-muted">and {known.length - 5} more like these</p>}
         </div>
       )}
     </li>
@@ -180,7 +180,7 @@ export function Activity() {
                 {reading
                   .filter((i) => i.stage === 'reading')
                   .map((i) => (
-                    <div key={i.id} className="mt-1 truncate text-[11px] text-muted">
+                    <div key={i.id} className="mt-1 truncate text-[0.6875rem] text-muted">
                       {i.name}: {i.message}
                     </div>
                   ))}

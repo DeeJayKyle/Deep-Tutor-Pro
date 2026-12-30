@@ -128,7 +128,7 @@ export function Badge({ children, tone = 'muted', title }: { children: React.Rea
     bad: 'bg-bad/15 text-bad',
   };
   return (
-    <span title={title} className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium', tones[tone])}>
+    <span title={title} className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium', tones[tone])}>
       {children}
     </span>
   );
@@ -180,7 +180,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
           className={cx('-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition', value === t.id ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink')}
         >
           {t.label}
-          {t.count !== undefined && <span className="ml-1.5 rounded-full bg-panel2 px-1.5 text-[11px] text-muted">{t.count}</span>}
+          {t.count !== undefined && <span className="ml-1.5 rounded-full bg-panel2 px-1.5 text-[0.6875rem] text-muted">{t.count}</span>}
         </button>
       ))}
     </div>
@@ -199,8 +199,8 @@ export function Field({ label, hint, error, children, className }: { label: Reac
         {label}
       </label>
       {React.cloneElement(children, { id })}
-      {error && <div role="alert" className="mt-1 text-[11px] text-bad">{error}</div>}
-      {hint && <div className="mt-1 text-[11px] text-muted">{hint}</div>}
+      {error && <div role="alert" className="mt-1 text-[0.6875rem] text-bad">{error}</div>}
+      {hint && <div className="mt-1 text-[0.6875rem] text-muted">{hint}</div>}
     </div>
   );
 }

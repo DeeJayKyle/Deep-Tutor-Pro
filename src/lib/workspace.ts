@@ -1,5 +1,6 @@
 import type {
   Attendance,
+  HandIn, Placement, SecondMarking, Sitting,
   Collection,
   GradingScheme,
   Lesson, LessonPlan,
@@ -157,6 +158,10 @@ export function emptyWorkspace(): Workspace {
     forms: [],
     results: [],
     attendance: [],
+    handins: [],
+    second: [],
+    sittings: [],
+    placements: [],
     trash: [],
     versions: [],
     settings: defaultSettings(),
@@ -221,6 +226,7 @@ export function normQuestion(r: Raw): Question {
     topic: str(r.topic),
     difficulty: str(r.difficulty, 'moderate'),
     outcome: str(r.outcome),
+    ...(arr(r.rubric).length ? { rubric: arr(r.rubric).map((c) => ({ title: str(c.title), levels: arr(c.levels).map((l) => ({ title: str(l.title), marks: Math.max(0, score(l.marks) || 0) })) })) } : {}),
   };
 }
 
@@ -249,6 +255,9 @@ function normScheme(v: unknown): GradingScheme | undefined {
 }
 const SPECIAL = ['absent', 'exempt', 'withheld'] as const;
 const score = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : fromScaled(toScaled(num(v, NaN))));
+const DECIDED = ['first', 'second', 'middle'] as const;
+const day = (v: unknown): string => (isDate(str(v)) ? str(v) : '');
+const scores = (v: unknown): Record<string, number> => (isObj(v) ? Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (Number.isFinite(score(x)) && score(x) !== null ? [[k, score(x)!]] : []))) : {});
 const cellValue = (v: unknown) => SPECIAL.find((s) => s === v) ?? score(v);
 
 const normOutline = (p: Raw): OutlineProposal => ({
@@ -506,6 +515,7 @@ function normalizeFields(input: unknown): Workspace {
         formatId: str(p.formatId) || undefined,
         status: oneOf(p.status, ['draft', 'final'] as const, 'draft'),
         model: str(p.model),
+        ...(day(p.due) ? { due: day(p.due) } : {}),
         ...(arr(p.reviews).length ? { reviews: arr(p.reviews).map(normReview) } : {}),
         createdAt: str(p.createdAt, t),
         updatedAt: str(p.updatedAt, t),
@@ -539,6 +549,7 @@ function normalizeFields(input: unknown): Workspace {
           ...(str(m.year) ? { year: str(m.year) } : {}),
           ...(arr(m.history).length ? { history: arr(m.history).map((h): MarkChange => ({ at: str(h.at), from: cellValue(h.from), to: cellValue(h.to) })) } : {}),
           ...(isObj(m.items) ? { items: Object.fromEntries(Object.entries(m.items).filter((e): e is [string, number] => Number.isFinite(score(e[1]))).map(([k, v]) => [k, score(v)!])) } : {}),
+          ...(isObj(m.levels) ? { levels: Object.fromEntries(Object.entries(m.levels).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => (Number.isInteger(x) && x >= 0 ? x : 0)) : []])) } : {}),
           ...(isObj(m.steps) ? { steps: Object.fromEntries(Object.entries(m.steps).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x >= 0) : []])) } : {}),
           paperId: str(m.paperId) || undefined,
           remark: str(m.remark),
@@ -633,6 +644,42 @@ function normalizeFields(input: unknown): Workspace {
     attendance: arr(r.attendance)
       .map((a): Attendance => ({ id: id(a.id, 'at-'), unitId: str(a.unitId), classId: str(a.classId), date: str(a.date), lessonId: str(a.lessonId) || undefined, absent: strs(a.absent), excused: strs(a.excused), createdAt: str(a.createdAt, t), updatedAt: str(a.updatedAt) || undefined }))
       .filter((a) => a.unitId && /^\d{4}-\d\d-\d\d$/.test(a.date)),
+    handins: arr(r.handins)
+      .map((h): HandIn => ({ id: id(h.id, 'hi-'), paperId: str(h.paperId), unitId: str(h.unitId), studentId: str(h.studentId), on: day(h.on), until: day(h.until), excused: h.excused === true, createdAt: str(h.createdAt, t), updatedAt: str(h.updatedAt, t) }))
+      .filter((h) => h.paperId && h.studentId),
+    second: arr(r.second)
+      .map((x): SecondMarking => ({
+        id: id(x.id, 'sm-'),
+        paperId: str(x.paperId),
+        unitId: str(x.unitId),
+        componentId: str(x.componentId),
+        by: str(x.by),
+        tolerance: Math.min(100, Math.max(0, num(x.tolerance, 10))),
+        scripts: arr(x.scripts)
+          .map((s) => ({ no: Math.round(num(s.no, 0)), studentId: str(s.studentId), items: scores(s.items), ...(DECIDED.includes(s.decided as 'first') ? { decided: s.decided as 'first' } : {}), ...(isObj(s.first) ? { first: scores(s.first) } : {}) }))
+          .filter((s) => s.no > 0 && s.studentId),
+        createdAt: str(x.createdAt, t),
+        updatedAt: str(x.updatedAt, t),
+      }))
+      .filter((x) => x.paperId && x.scripts.length),
+    sittings: arr(r.sittings)
+      .map((x): Sitting => ({ id: id(x.id, 'ex-'), unitId: str(x.unitId), classId: str(x.classId), title: str(x.title), date: str(x.date), start: str(x.start), end: str(x.end), room: str(x.room), invigilators: strs(x.invigilators), createdAt: str(x.createdAt, t), updatedAt: str(x.updatedAt, t) }))
+      .filter((x) => isDate(x.date) && minutes(x.end) > minutes(x.start)),
+    placements: arr(r.placements)
+      .map((p): Placement => ({
+        id: id(p.id, 'cp-'),
+        studentId: str(p.studentId),
+        site: str(p.site),
+        supervisor: str(p.supervisor),
+        from: day(p.from),
+        until: day(p.until),
+        needed: Math.max(0, Math.round(num(p.needed, 0))),
+        log: arr(p.log).map((l) => ({ id: id(l.id, 'ph-'), date: day(l.date), minutes: Math.max(0, Math.round(num(l.minutes, 0))), note: str(l.note) })).filter((l) => l.date && l.minutes),
+        skills: arr(p.skills).map((s) => ({ id: id(s.id, 'ps-'), name: str(s.name), on: day(s.on), by: str(s.by) })).filter((s) => s.name),
+        createdAt: str(p.createdAt, t),
+        updatedAt: str(p.updatedAt, t),
+      }))
+      .filter((p) => p.studentId),
     trash: arr(r.trash)
       .map((x): TrashEntry => ({ id: id(x.id, 'tr-'), label: str(x.label, 'Deleted'), items: normKept(x.items), createdAt: str(x.createdAt, t) }))
       .filter((x) => x.createdAt > daysAgo(TRASH_DAYS) && Object.keys(x.items).length),

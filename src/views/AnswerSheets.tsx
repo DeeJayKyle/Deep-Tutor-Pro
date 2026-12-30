@@ -6,6 +6,7 @@ import type { Paper, Student } from '../lib/model';
 import { bubble, markAnswers, onPhoto, pageItems, readSheet, sheetItems, sheetPages, sheetsPdf, studentCode, toGray, type Answer, type ReadSheet } from '../lib/omr';
 import { isLocked } from '../lib/results';
 import { entryOf, putItems } from '../lib/scripts';
+import { inPractice } from '../lib/profiles';
 import { fullName, uid, unitLabel } from '../lib/workspace';
 import { plural } from '../state/helpers';
 import { store, undoable, useWorkspace } from '../state/store';
@@ -100,6 +101,34 @@ export function AnswerSheets({ id }: { id: string }) {
       }
     });
 
+  /** Practice mode: photos of filled sheets, drawn here, go through the same reading as real ones. */
+  const practise = () =>
+    run('read', async () => {
+      const { photo } = await import('../lib/sheetPhoto');
+      const without = active.filter((s) => !Object.keys(entryOf(ws.marks, s.id, at)?.items ?? {}).length && !reads.some((r) => r.studentId === s.id)).slice(0, 3);
+      if (!without.length) throw new Error('Every student has a mark or a sheet already.');
+      for (const [n, s] of without.entries()) {
+        const name = `Practice sheet ${n + 1}`;
+        setStep(`Reading ${name}…`);
+        await new Promise((done) => setTimeout(done, 0));
+        const filled: Record<number, [number, number][]> = {};
+        pageItems(paper, 0).forEach(({ question: q }, i) => {
+          const right = q.answerIndex ?? 0;
+          filled[i] = [[(i + n) % 4 ? right : (right + 1) % q.options.length, n === 1 && i === 1 ? 0.3 : 0.9]];
+        });
+        const p = photo(paper, s.id, filled, { shade: 0.2 + n * 0.1 });
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [p.width, p.height];
+        const c = canvas.getContext('2d')!;
+        const image = c.createImageData(p.width, p.height);
+        p.data.forEach((v, i) => image.data.set([v, v, v, 255], i * 4));
+        c.putImageData(image, 0, 0);
+        const found = readOne(canvas, name, family, students);
+        setReads((all) => [...all, found]);
+      }
+      setStep('');
+    });
+
   const change = (rid: string, c: Partial<Read>) => setReads((all) => all.map((r) => (r.id === rid ? { ...r, ...c, saved: false } : r)));
   const twice = (r: Read) => !!r.studentId && reads.some((x) => x.id !== r.id && !x.error && x.studentId === r.studentId && (x.sheet!.page === r.sheet!.page || x.paperId !== r.paperId));
   const problem = (r: Read): string => {
@@ -162,6 +191,14 @@ export function AnswerSheets({ id }: { id: string }) {
               Photos or PDF
             </FileButton>
           </div>
+          {inPractice() && (
+            <div className="mt-3 rounded-lg bg-panel2 p-3 text-sm">
+              <p className="mb-2">No printer at hand? These sheets are filled in for you, for students without a mark. One answer is not clear, so you see what the app asks.</p>
+              <Button busy={busy === 'read'} onClick={() => void practise()}>
+                Read practice sheets
+              </Button>
+            </div>
+          )}
           <p role="status" className="mt-2 min-h-5 text-sm text-muted">
             {step}
           </p>

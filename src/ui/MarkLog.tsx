@@ -19,7 +19,7 @@ export function MarkLog({ cls, unit, onClose }: { cls: ClassGroup; unit: Unit; o
       {!changes.length ? (
         <Empty title="No mark was changed">When a mark that was already saved is changed or removed, the old value is listed here.</Empty>
       ) : (
-        <div className="overflow-x-auto">
+        <div tabIndex={0} className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
             <thead className="bg-panel2 text-left text-xs text-muted">
               <tr>

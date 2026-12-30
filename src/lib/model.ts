@@ -177,6 +177,12 @@ export interface MarkingPoint {
   marks: number;
 }
 
+/** One line of a marking guide: what is judged, and how well it can be done. */
+export interface RubricCriterion {
+  title: string;
+  levels: { title: string; marks: number }[];
+}
+
 export interface Question {
   id: ID;
   type: QuestionType;
@@ -190,6 +196,7 @@ export interface Question {
   topic: string;
   difficulty: string;
   outcome: string;
+  rubric?: RubricCriterion[]; // marking guide, for essays and reports (lib/rubric.ts)
 }
 
 export interface PaperSection {
@@ -218,6 +225,7 @@ export interface Paper extends Tracked {
   formatId?: ID;
   status: 'draft' | 'final';
   model: string;
+  due?: string; // last day to hand it in (lib/handins.ts)
   reviews?: PaperReview[]; // what colleagues said about it
   createdAt: string;
   updatedAt: string;
@@ -344,6 +352,7 @@ export interface MarkEntry extends Tracked {
   paperId?: ID; // the paper it was given for
   items?: Record<ID, number>; // marks for each question of that paper
   steps?: Record<ID, number[]>; // steps ticked in a practical: places in the question's marking points
+  levels?: Record<ID, number[]>; // marking guide: the level chosen for each criterion, from 1; 0 = none yet
   remark: string;
   updatedAt: string;
 }
@@ -376,6 +385,62 @@ export interface Attendance extends Tracked {
   excused: ID[];
   createdAt: string;
   updatedAt?: string;
+}
+
+/** What a student did about a piece of work with a deadline (lib/handins.ts). */
+export interface HandIn extends Tracked {
+  id: ID; // made from the paper and the student
+  paperId: ID;
+  unitId: ID;
+  studentId: ID;
+  on: string; // day it was handed in; '' = not yet
+  until: string; // more time for this student; '' = none
+  excused: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Scripts a colleague marks as well (lib/secondMarks.ts). The colleague sees numbers, never names. */
+export interface SecondMarking extends Tracked {
+  id: ID;
+  paperId: ID;
+  unitId: ID;
+  componentId: ID;
+  by: string;
+  tolerance: number; // percent of the marks of the paper the two may differ by
+  scripts: { no: number; studentId: ID; items: Record<ID, number>; decided?: 'first' | 'second' | 'middle'; first?: Record<ID, number> }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An exam in the exam timetable (lib/sittings.ts). */
+export interface Sitting extends Tracked {
+  id: ID;
+  unitId: ID;
+  classId: ID; // '' = none chosen
+  title: string;
+  date: string;
+  start: string;
+  end: string;
+  room: string;
+  invigilators: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Where a student practises, with the hours and skills (lib/placements.ts). */
+export interface Placement extends Tracked {
+  id: ID;
+  studentId: ID;
+  site: string;
+  supervisor: string;
+  from: string;
+  until: string;
+  needed: number; // minutes to complete; 0 = not set
+  log: { id: ID; date: string; minutes: number; note: string }[];
+  skills: { id: ID; name: string; on: string; by: string }[]; // on: day it was signed off, '' = not yet
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Deleted together, and kept for a while so that it can be put back. */
@@ -578,6 +643,10 @@ export interface Workspace {
   forms: WordForm[];
   results: ResultSheet[];
   attendance: Attendance[];
+  handins: HandIn[];
+  second: SecondMarking[];
+  sittings: Sitting[];
+  placements: Placement[];
   trash: TrashEntry[];
   versions: NoteVersion[];
   settings: Settings;
@@ -588,4 +657,4 @@ export interface Workspace {
 
 export type Collection = Exclude<keyof Workspace, 'schema' | 'settings' | 'updatedAt' | 'deleted'>;
 
-export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'plans', 'taught', 'pictures', 'forms', 'results', 'attendance', 'trash', 'versions'];
+export const COLLECTIONS: Collection[] = ['programmes', 'classes', 'units', 'notes', 'references', 'papers', 'formats', 'bank', 'students', 'marks', 'chats', 'lessons', 'plans', 'taught', 'pictures', 'forms', 'results', 'attendance', 'handins', 'second', 'sittings', 'placements', 'trash', 'versions'];

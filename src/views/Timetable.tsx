@@ -1,3 +1,6 @@
+import { TimetableTabs } from '../ui/TimetableTabs';
+import { ExamTimetable } from './ExamTimetable';
+import { TeachingHours } from './TeachingHours';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CalendarDays, CalendarOff, CalendarPlus, Bell, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileText, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Lesson } from '../lib/model';
@@ -22,6 +25,11 @@ import { useBinned } from '../ui/binned';
 import { A, Button, Empty, Field, Input, LinkButton, Modal, Page, Select, useAction, useUi } from '../ui/kit';
 
 export default function TimetableView() {
+  const { parts } = useRoute();
+  return parts[1] === 'exams' ? <ExamTimetable /> : parts[1] === 'hours' ? <TeachingHours /> : <Week />;
+}
+
+function Week() {
   const ws = useWorkspace();
   const route = useRoute();
   const { toast, confirm } = useUi();
@@ -89,6 +97,7 @@ export default function TimetableView() {
         )
       }
     >
+      <TimetableTabs value="week" />
       {semester && ws.units.length > 0 && <NewSemester onClose={() => (setSemester(false), route.query.get('semester') && navigate('/timetable', {}, true))} />}
       {!ws.units.length ? (
         <Empty icon={<CalendarDays className="h-8 w-8" />} title="First your course units" action={<LinkButton to="/curriculum" query={{ import: '1' }} variant="primary">Import a curriculum</LinkButton>}>

@@ -13,7 +13,7 @@ export const isDark = (theme: Settings['theme']) => theme === 'dark' || (theme =
 
 /** Applies the chosen theme and this device's density to the page. */
 export function useTheme(theme: Settings['theme']): void {
-  const { density } = usePrefs();
+  const { density, textSize } = usePrefs();
   useEffect(() => {
     const apply = () => {
       const dark = isDark(theme);
@@ -28,4 +28,8 @@ export function useTheme(theme: Settings['theme']): void {
   useEffect(() => {
     document.documentElement.dataset.density = density;
   }, [density]);
+  // Everything is measured in rem, so the whole page grows with its text.
+  useEffect(() => {
+    document.documentElement.style.fontSize = textSize === 100 ? '' : `${textSize}%`;
+  }, [textSize]);
 }

@@ -87,7 +87,7 @@ export function ChatList({ kind, activeId, hrefOf, newLabel, onNew }: Props) {
               <>
                 <a href={hrefOf(c.id)} aria-current={c.id === activeId ? 'page' : undefined} className={cx('min-w-0 flex-1 rounded-lg px-3 py-2 text-sm', c.id === activeId ? 'bg-accent/15 text-accent' : 'hover:bg-panel2')}>
                   <div className="truncate">{c.title}</div>
-                  <div className="text-[11px] text-muted">{formatDate(c.updatedAt)}</div>
+                  <div className="text-[0.6875rem] text-muted">{formatDate(c.updatedAt)}</div>
                 </a>
                 <button type="button" aria-label={`More for ${c.title}`} aria-haspopup="menu" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink" onClick={(e) => openMenu(e, menu(c), c.title)}>
                   <MoreVertical className="h-4 w-4" />

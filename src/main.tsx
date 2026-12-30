@@ -8,12 +8,21 @@ import { anyRunning } from './state/jobs';
 import { flush } from './state/store';
 import { isNativeApp } from './lib/exportFormats';
 import { requestsInFlight } from './lib/net';
+import { getPrefs } from './lib/prefs';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+const show = () =>
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+// Android: a new version that was fetched is started before any work is opened.
+if (isNativeApp())
+  void import('./state/androidUpdate')
+    .then((a) => a.beforeStart(getPrefs().autoUpdate))
+    .catch(() => false)
+    .then((gone) => !gone && show());
+else show();
 
 // After an update, a screen of the previous build may ask for a file that no
 // longer exists; load the new build instead. Not again within a minute, so a
@@ -66,9 +75,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && impor
     // without a connection from the first time on.
     void navigator.serviceWorker.ready.then((reg) => setTimeout(() => reg.active?.postMessage('fetch-ocr'), 5000));
     // A new build has taken over (the first install of the worker is not an
-    // update). It is used the next time the app is opened; the banner offers
-    // to switch now. Never reloads by itself, so unsaved typing and AI answers
-    // still on their way are not lost.
+    // update). It is used the next time the app is opened, or when the tutor
+    // comes back after a while (state/updates.ts); the banner offers to switch now.
     let controlled = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (controlled) window.dispatchEvent(new Event('dtp-web-update'));

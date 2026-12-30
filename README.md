@@ -105,6 +105,15 @@ On the free plan a project holds 500 MB and is paused after a week without use; 
 - **Result slips.** One page for each student with marks, topics and your comment, as PDF or Word.
 - **Checked by a colleague.** Save a paper as a file to check; the colleague opens it under *Share*, comments on the questions and sends a reply file back.
 - **New semester.** *Timetable › New semester* uses last semester's weekly lessons again with new dates, and lists notes and papers to renew.
+- **Hand-ins:** give an assignment a deadline and tick each piece of work as it comes in. Who is late or missing shows on Home and under **May need support**. One student can get more time or be excused.
+- **Marking guides:** give an essay question criteria with levels, then tap one level for each while marking. The total is worked out and saved at once.
+- **Second marker:** a colleague marks some scripts by number, without names or your marks, from a file or on your device. Where the two differ too much, you choose your mark, theirs or the middle.
+- **Exam timetable** (Timetable › Exams): days, rooms and invigilators, with a warning when a class, a room or a person is needed twice.
+- **Placements** (Students & marks › Placements): where each student is posted, hours completed and skills signed off.
+- **Teaching hours** (Timetable › Teaching hours): planned and taught by unit and month, from the record of work.
+- Hand-ins, second marks, the exam timetable and placements stay on the device; the backup file has them.
+
+**Practice mode:** *Practise with a made-up class*, on Home or under **Settings › Accounts & cloud**, opens invented students, marks and answer sheets to try everything on. It is kept apart from your work and deleted when you leave.
 
 ## AI through the cloud (optional)
 
@@ -135,12 +144,13 @@ Right-click (or long-press) units, topics, students and questions for their acti
 
 Every copy follows the latest GitHub release:
 
-- **Windows** checks for updates on start and every 6 hours, downloads them in the background, and installs when you choose **Restart now** or the next time the app closes.
-- **Android** shows a banner when a newer release exists. **Download update** fetches the new APK, which Android installs over the current one. If that release was signed with a temporary key, the banner says so and asks you to back up first.
-- **Web** (`/pro/`) checks for a new build every hour and whenever it comes back to the foreground. The new build is used the next time the app is opened. A banner offers **Update now** to switch straight away. It never reloads by itself, so nothing you are typing is lost.
-- **Windows "Restart now"** saves pending edits first and warns if an AI task is still running.
+- **Windows** checks for updates when it starts and every 6 hours, downloads them in the background, and installs when you choose **Restart now** or the next time the app closes. **Restart now** saves pending edits first and warns if a task is still running.
+- **Android** (from version 3.8.0) checks when it starts and every 6 hours, fetches the new pages of the app over Wi-Fi, checks them against the checksum of the release, and uses them the next time the app opens. Nothing is installed and your work stays. If a new version does not start, the app goes back to the one before. Only when the native part of the app has changed does a banner offer the new APK.
+- **Web** (`/pro/`) checks every hour and whenever it comes back to the foreground. The new build is used the next time the app is opened, or when you come back after 20 minutes or more and nothing is being typed or worked on.
 
-Android only installs an update over the existing app when both are signed with the same key. Make a permanent key once. On Windows, in PowerShell:
+Switch this off, or look for a new version by hand, under **Settings › Appearance**. A banner then offers **Update now**.
+
+Android only installs an APK over the existing app when both are signed with the same key. Make a permanent key once. On Windows, in PowerShell:
 
 ```powershell
 winget install EclipseAdoptium.Temurin.21.JDK   # Java; then close PowerShell and open it again

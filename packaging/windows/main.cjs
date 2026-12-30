@@ -129,6 +129,17 @@ let mainWindow = null;
 // chooses "Restart now".
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 
+let updates = null;
+/** Asked by the page: look now, or fetch new versions by itself or not. */
+async function handleUpdates(action) {
+  if (!updates) return 'This copy does not update itself.';
+  if (action === 'on' || action === 'off') {
+    updates.setAuto(action === 'on');
+    return '';
+  }
+  return action === 'check' ? updates.look() : '';
+}
+
 function startAutoUpdates() {
   if (!app.isPackaged) return;
   let autoUpdater;
@@ -154,8 +165,32 @@ function startAutoUpdates() {
       prompting = false;
     }
   });
-  const check = () => autoUpdater.checkForUpdates().catch(() => undefined);
-  check();
+  let auto = true;
+  const check = () => auto && autoUpdater.checkForUpdates().catch(() => undefined);
+  updates = {
+    setAuto(on) {
+      auto = on;
+      autoUpdater.autoDownload = on;
+      autoUpdater.autoInstallOnAppQuit = on;
+    },
+    async look() {
+      try {
+        const found = await autoUpdater.checkForUpdates();
+        const version = found && found.updateInfo && found.updateInfo.version;
+        if (!found || !found.isUpdateAvailable) return 'You have the newest version.';
+        // Asked for by hand: fetched also when that is not done by itself.
+        if (!auto) {
+          autoUpdater.autoInstallOnAppQuit = true;
+          autoUpdater.downloadUpdate().catch(() => undefined);
+        }
+        return `Version ${version} is being fetched. It is installed when you close the app.`;
+      } catch {
+        return 'The new versions could not be reached. Check the connection and try again.';
+      }
+    },
+  };
+  // The page says first whether the tutor wants this.
+  setTimeout(check, 30 * 1000);
   setInterval(check, UPDATE_CHECK_MS);
 }
 
@@ -291,6 +326,10 @@ function start() {
       if (action !== 'save') return folder;
       if (!folder) throw new Error('No backup folder was chosen.');
       return saveBackup(folder, name, text);
+    });
+    ipcMain.handle('dtp:updates', (event, action) => {
+      if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) throw new Error('Not allowed.');
+      return handleUpdates(action);
     });
     // Without a title bar the page has the window's buttons, for the app's own page only.
     ipcMain.handle('dtp:window', (event, action) => {

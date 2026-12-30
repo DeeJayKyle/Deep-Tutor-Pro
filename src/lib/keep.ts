@@ -13,7 +13,7 @@ const PAUSE = 10 * 60_000;
 export const VERSIONS = 20;
 
 /** The collection a deletion is named after, most telling first. */
-const TELLING: Collection[] = ['programmes', 'classes', 'units', 'students', 'references', 'papers', 'notes', 'formats', 'results', 'bank', 'chats', 'lessons', 'plans', 'taught', 'forms', 'pictures', 'attendance', 'marks'];
+const TELLING: Collection[] = ['programmes', 'classes', 'units', 'students', 'references', 'papers', 'notes', 'formats', 'results', 'bank', 'chats', 'lessons', 'plans', 'taught', 'forms', 'pictures', 'sittings', 'placements', 'attendance', 'second', 'marks', 'handins'];
 export const KIND_NAME: Record<Collection, [string, string]> = {
   programmes: ['programme', 'programmes'],
   classes: ['class', 'classes'],
@@ -33,6 +33,10 @@ export const KIND_NAME: Record<Collection, [string, string]> = {
   forms: ['Word form', 'Word forms'],
   results: ['approved results', 'approved results'],
   attendance: ['attendance list', 'attendance lists'],
+  handins: ['hand-in', 'hand-ins'],
+  second: ['second marking', 'second markings'],
+  sittings: ['exam date', 'exam dates'],
+  placements: ['placement', 'placements'],
   trash: ['', ''],
   versions: ['version', 'versions'],
 };

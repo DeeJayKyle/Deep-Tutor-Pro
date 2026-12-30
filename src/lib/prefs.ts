@@ -29,12 +29,18 @@ export interface DevicePrefs {
   teachSize: number;
   /** Minutes before a lesson to be reminded of it; 0 = never (state/reminders.ts). */
   remindBefore: number;
+  /** Percent of the normal size of all text. */
+  textSize: 100 | 112 | 125 | 140;
+  /** New versions are fetched and used without being asked for (state/updates.ts). */
+  autoUpdate: boolean;
 }
+export type TextSize = DevicePrefs['textSize'];
+export const TEXT_SIZES = { 100: 'Normal', 112: 'Large', 125: 'Larger', 140: 'Largest' } as const;
 
 /** Notes and questions are written without being asked. */
 export const writesAlone = (mode: DevicePrefs['autoAi']): boolean => mode === 'all' || mode === 'full';
 
-const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'outlines', autoAsked: false, autoTerms: [], ownDaily: 100, keepFiles: false, guideClosed: false, matchLibrary: 'auto', freshNotes: 'web', backupDays: 7, teachSize: 2, remindBefore: 0 };
+const DEFAULTS: DevicePrefs = { density: 'comfortable', treeOpen: null, inspectorOpen: null, autoAi: 'outlines', autoAsked: false, autoTerms: [], ownDaily: 100, keepFiles: false, guideClosed: false, matchLibrary: 'auto', freshNotes: 'web', backupDays: 7, teachSize: 2, remindBefore: 0, textSize: 100, autoUpdate: true };
 const KEY = 'dtp-device-prefs';
 const ID_KEY = 'dtp-device-id';
 
@@ -72,6 +78,8 @@ function load(): DevicePrefs {
       backupDays: raw.backupDays === 0 || raw.backupDays === 30 ? raw.backupDays : 7,
       teachSize: typeof raw.teachSize === 'number' && raw.teachSize >= 0 && raw.teachSize < 6 ? Math.round(raw.teachSize) : 2,
       remindBefore: [10, 15, 30, 60].includes(raw.remindBefore as number) ? raw.remindBefore! : 0,
+      textSize: raw.textSize && raw.textSize in TEXT_SIZES ? raw.textSize : 100,
+      autoUpdate: raw.autoUpdate !== false,
     };
   } catch {
     return DEFAULTS;

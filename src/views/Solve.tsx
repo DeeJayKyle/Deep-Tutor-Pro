@@ -260,14 +260,14 @@ export default function SolveView() {
                     {m.attachments.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
                         {m.attachments.map((a, j) => (
-                          <span key={j} className="rounded bg-black/15 px-1.5 py-0.5 text-[11px]">
+                          <span key={j} className="rounded bg-black/15 px-1.5 py-0.5 text-[0.6875rem]">
                             {a.kind === 'image' ? '🖼' : a.kind === 'voice' ? '🎙' : '📄'} {a.name}
                           </span>
                         ))}
                       </div>
                     )}
                     {m.role === 'assistant' && !m.error && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
+                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[0.6875rem] text-muted">
                         {m.model && <span>Check before use</span>}
                         <button className="flex min-h-6 items-center gap-1 hover:text-ink" onClick={() => void navigator.clipboard?.writeText(m.content).then(() => toast('Copied'))}>
                           <Copy className="h-3 w-3" /> Copy
@@ -353,7 +353,7 @@ export default function SolveView() {
               <Button variant={recorder ? 'danger' : 'ghost'} aria-label={recorder ? 'Stop recording' : 'Record a voice note'} icon={recorder ? <Square className="h-4 w-4" /> : busy === 'transcribing' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />} onClick={() => void toggleVoice()} disabled={busy === 'transcribing'} />
               <Button variant="primary" aria-label="Send" icon={<Send className="h-4 w-4" />} disabled={!!busy || !!recorder || (!text.trim() && !pending.images.length && !pending.documents.length)} onClick={() => void send()} />
             </div>
-            <div className="mt-1 flex items-center gap-1 text-[11px] text-muted">
+            <div className="mt-1 flex items-center gap-1 text-[0.6875rem] text-muted">
               <ImagePlus className="h-3 w-3" /> {mode === 'mark' ? 'The script is sent to Google. Cover or crop the student’s name and number first.' : 'Your question, photos, recordings and the text of attached documents are sent to Google to be answered.'}
               {busy === 'reading' && <span className="ml-2">Reading attachment…</span>}
             </div>

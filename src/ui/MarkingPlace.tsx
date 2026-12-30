@@ -6,12 +6,13 @@ import { useWorkspace } from '../state/store';
 import { Field, Select } from './kit';
 
 /** Which class is marked for a paper, and into which column. */
-export function useMarkingPlace(paper: Paper | undefined): { unit?: Unit; classId: string; students: Student[]; at: Place; pickers: React.ReactNode } {
+export function useMarkingPlace(paper: Paper | undefined, column = true): { unit?: Unit; classId: string; students: Student[]; at: Place; pickers: React.ReactNode } {
   const ws = useWorkspace();
   const unit = ws.units.find((u) => u.id === paper?.unitId);
   const classes = ws.classes.filter((c) => !unit || !c.programmeId || c.programmeId === unit.programmeId);
+  const handed = ws.handins.find((h) => !!paper && h.paperId === paper.id)?.studentId;
   const linked = ws.marks.find((m) => !!paper && m.paperId === paper.id);
-  const linkedClass = ws.students.find((s) => s.id === linked?.studentId)?.classId;
+  const linkedClass = ws.students.find((s) => s.id === (linked?.studentId ?? handed))?.classId;
   const [classId, setClassId] = useState(linkedClass ?? classes.find((c) => c.year === unit?.year)?.id ?? classes[0]?.id ?? '');
   const components = schemeOf(ws.settings, unit).components;
   const fits = paper?.kind === 'exam' ? /exam/i : paper?.kind === 'practical' ? /practical|osce|ospe/i : null;
@@ -34,7 +35,7 @@ export function useMarkingPlace(paper: Paper | undefined): { unit?: Unit; classI
             ))}
           </Select>
         </Field>
-        <Field label="Column of the marks sheet">
+        {column && <Field label="Column of the marks sheet">
           <Select value={componentId} onChange={(e) => setComponentId(e.target.value)}>
             {components.map((c) => (
               <option key={c.id} value={c.id}>
@@ -42,7 +43,7 @@ export function useMarkingPlace(paper: Paper | undefined): { unit?: Unit; classI
               </option>
             ))}
           </Select>
-        </Field>
+        </Field>}
       </div>
     ),
   };

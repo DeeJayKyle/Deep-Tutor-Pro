@@ -7,7 +7,7 @@ import { unitTerm } from '../lib/scope';
 import { unitLabel } from '../lib/workspace';
 import { formatDate, plural } from '../state/helpers';
 import { useWorkspace } from '../state/store';
-import { A, Badge, Button, Card, Empty, Page, useAction, useUi } from '../ui/kit';
+import { A, Badge, Button, Card, Empty, LinkButton, Page, useAction, useUi } from '../ui/kit';
 
 const STATE: Record<ClassResults['state'], { text: string; tone: 'muted' | 'good' | 'accent' }> = {
   open: { text: 'Not approved', tone: 'muted' },
@@ -73,9 +73,12 @@ export default function DepartmentView() {
       subtitle="Units covered, papers waiting for approval and results by class, from the work in this account."
       actions={
         ws.units.length > 0 && (
-          <Button icon={<Download className="h-4 w-4" />} busy={busy === 'export'} onClick={() => void save()}>
-            Excel
-          </Button>
+          <>
+            <LinkButton to="/timetable/hours">Teaching hours</LinkButton>
+            <Button icon={<Download className="h-4 w-4" />} busy={busy === 'export'} onClick={() => void save()}>
+              Excel
+            </Button>
+          </>
         )
       }
     >
@@ -86,7 +89,7 @@ export default function DepartmentView() {
       ) : (
         <div className="space-y-5">
           <Card title="Units covered" padded={false}>
-            <div className="overflow-x-auto">
+            <div tabIndex={0} className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-sm">
                 <thead className={head}>
                   <tr>
@@ -138,7 +141,7 @@ export default function DepartmentView() {
             {!d.results.length ? (
               <p className="p-4 text-sm text-muted">No marks entered yet.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead className={head}>
                     <tr>

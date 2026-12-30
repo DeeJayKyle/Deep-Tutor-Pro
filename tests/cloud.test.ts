@@ -80,6 +80,15 @@ describe('the cloud copy', () => {
     expect(a.store.get().chats).toHaveLength(1);
   });
 
+  it('keeps hand-ins, second marks, the exam timetable and placements on the device', async () => {
+    const { practiceWorkspace } = await import('../src/lib/practice');
+    const p = practiceWorkspace();
+    await device(base({ handins: p.handins, second: p.second, sittings: p.sittings, placements: p.placements }));
+    expect(server.items.length).toBeGreaterThan(0);
+    for (const kind of ['handins', 'second', 'sittings', 'placements']) expect(server.items.some((i) => (i.kind as string) === kind), kind).toBe(false);
+    for (const secret of ['Practice Hospital', 'B. Example', p.handins[0].id]) expect(server.sent.join('\n')).not.toContain(secret);
+  });
+
   it('keeps documents that name a student, or are a class list, on the device', async () => {
     const list = ['Reg No, Name', ...[11, 12, 13, 14, 15, 16].map((n) => `DIP/PHA/2025/0${n}, Somebody Else`)].join('\n');
     const a = await device(

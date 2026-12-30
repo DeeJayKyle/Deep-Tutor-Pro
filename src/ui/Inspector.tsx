@@ -160,9 +160,9 @@ function AskPanel({ refs, about }: { refs: Reference[]; about: string }) {
         {answers.map((a, i) => (
           <div key={i} className="rounded-lg border border-line p-3">
             <p className="mb-1 text-xs font-medium">{a.question}</p>
-            <Markdown source={a.text} citations={a.sources} className="!text-[13px]" />
+            <Markdown source={a.text} citations={a.sources} className="!text-[0.8125rem]" />
             {a.plan && <PlanCard plan={a.plan} onChange={(plan) => setAnswers((list) => list.map((x, k) => (k === i ? { ...x, plan } : x)))} />}
-            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+            <div className="mt-2 flex items-center justify-between gap-2 text-[0.6875rem] text-muted">
               <span>Check before use</span>
               <button type="button" className="hover:text-accent" onClick={() => void navigator.clipboard.writeText(a.text).then(() => toast('Answer copied', 'info'), () => toast('The answer could not be copied.', 'bad'))}>
                 Copy

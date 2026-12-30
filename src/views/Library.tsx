@@ -343,7 +343,7 @@ export default function LibraryView() {
                 {r.unitIds.map((id) => {
                   const u = ws.units.find((x) => x.id === id);
                   return u ? (
-                    <a key={id} href={`#/units/${u.id}`} className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent">
+                    <a key={id} href={`#/units/${u.id}`} className="rounded-full bg-accent/10 px-2 py-0.5 text-[0.6875rem] text-accent">
                       {u.code || u.title}
                     </a>
                   ) : null;

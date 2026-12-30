@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('dtpDesktop', {
   /** Automatic backups: the chosen folder, choosing it, and saving a file into it.
    * @param {'folder' | 'choose' | 'save'} action @returns {Promise<string>} the folder, or the saved file */
   backup: (action, name, text) => ipcRenderer.invoke('dtp:backup', action, name, text),
+  /** Look for a new version, or switch fetching them by itself on or off.
+   * @param {'check' | 'on' | 'off'} action @returns {Promise<string>} what was found, in words */
+  updates: (action) => ipcRenderer.invoke('dtp:updates', action),
   /** @param {(full: boolean) => void} listener */
   onFullScreen: (listener) => {
     const on = (_event, full) => listener(Boolean(full));

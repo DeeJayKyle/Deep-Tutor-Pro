@@ -273,7 +273,7 @@ function Finder() {
                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:text-accent">
                   {r.title} <ExternalLink className="inline h-3 w-3" />
                 </a>
-                <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-muted">
+                <div className="mt-1 flex flex-wrap gap-1.5 text-[0.6875rem] text-muted">
                   {r.provider && <Badge>{r.provider}</Badge>}
                   {r.date && <span>{r.date}</span>}
                   {r.authors?.length ? <span className="truncate">{r.authors.slice(0, 3).join(', ')}</span> : null}

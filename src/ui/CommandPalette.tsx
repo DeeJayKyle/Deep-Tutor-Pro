@@ -1,3 +1,5 @@
+import { inPractice } from '../lib/profiles';
+import { startPractice } from '../state/practice';
 import { plainText } from '../lib/markdown';
 import { unitTerm } from '../lib/scope';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -76,6 +78,9 @@ const SCREENS: [string, string][] = [
   ['Solve & mark', '/solve'],
   ['Assistant', '/research'],
   ['Timetable', '/timetable'],
+  ['Exam timetable', '/timetable/exams'],
+  ['Teaching hours', '/timetable/hours'],
+  ['Placements', '/students/placements'],
   ['Schemes of work & lesson plans', '/scheme'],
   ['Share with colleagues or students', '/share'],
   ['Department overview', '/department'],
@@ -84,7 +89,7 @@ const SCREENS: [string, string][] = [
   ['Grading settings', '/settings?tab=grading'],
   ['Accounts & cloud', '/settings?tab=accounts'],
   ['Backup & data', '/settings?tab=data'],
-  ['Appearance', '/settings?tab=look'],
+  ['Appearance, text size and updates', '/settings?tab=look'],
 ];
 
 /** Another dialog (a form, a question) is open: leave it in charge of the keyboard. */
@@ -132,6 +137,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     command('New course unit', 'add create', () => navigate('/units', { add: '1' }));
     command(isDark(ws.settings.theme) ? 'Switch to the light look' : 'Switch to the dark look', 'theme light dark mode appearance', () => setSettings({ theme: isDark(ws.settings.theme) ? 'light' : 'dark' }));
     command(getPrefs().density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing', 'density', () => setPrefs({ density: getPrefs().density === 'compact' ? 'comfortable' : 'compact' }));
+    if (!inPractice()) command('Try the app in practice mode', 'sample demo trial learn made up', () => void startPractice());
     command('Show the course unit tree', 'curriculum pane left', () => setPrefs({ treeOpen: true }));
     command('Show sources and questions', 'inspector pane right references', () => setPrefs({ inspectorOpen: true }));
     command('Print this page', '', () => setTimeout(() => window.print(), 50));
@@ -218,7 +224,7 @@ function Palette({ onClose }: { onClose: () => void }) {
             aria-activedescendant={results[active] ? `pal-${results[active].id}` : undefined}
             className="w-full bg-transparent py-3.5 text-sm text-ink placeholder:text-muted focus:outline-none"
           />
-          <kbd className="hidden rounded border border-line px-1.5 text-[11px] text-muted sm:block">Esc</kbd>
+          <kbd className="hidden rounded border border-line px-1.5 text-[0.6875rem] text-muted sm:block">Esc</kbd>
         </div>
         <ul id="palette-results" role="listbox" className="max-h-[50vh] overflow-y-auto p-2">
           {results.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">Nothing matches “{q}”.</li>}

@@ -11,6 +11,8 @@ export interface Profile {
   createdAt: string;
   /** Set when it opens with a PIN only (lib/pin.ts). */
   lock?: Lock;
+  /** Made-up work to try the app with (lib/practice.ts); deleted when the tutor leaves it. */
+  practice?: boolean;
 }
 
 /** The workspace that was there before there were accounts. */
@@ -62,16 +64,17 @@ export const useProfiles = (): Profile[] =>
 const chosen = read(CURRENT);
 const opened = list.some((p) => p.id === chosen) ? chosen : FIRST;
 export const currentProfile = (): string => opened;
+export const inPractice = (): boolean => !!list.find((p) => p.id === opened)?.practice;
 export const isFirst = (): boolean => opened === FIRST;
 
 /** A storage key of the open account; those of the first one are what they always were. */
 export const ownKey = (key: string, id = opened): string => (id === FIRST ? key : `@${id}/${key}`);
 
-export function addProfile(name: string): Profile {
+export function addProfile(name: string, practice = false): Profile {
   const clean = name.trim().slice(0, 60);
   if (!clean) throw new Error('Give the account a name.');
   if (list.some((p) => p.name.toLowerCase() === clean.toLowerCase())) throw new Error(`There is already an account “${clean}”.`);
-  const profile = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: clean, createdAt: new Date().toISOString() };
+  const profile = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: clean, createdAt: new Date().toISOString(), ...(practice ? { practice } : {}) };
   save([...list, profile]);
   return profile;
 }

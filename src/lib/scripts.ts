@@ -19,20 +19,23 @@ export function itemsOf(marks: MarkEntry[], studentId: ID, at: Place): Record<ID
 }
 
 /** Change the marks of some questions; null takes one away. Approved results stay as they are. */
-export function putItems(w: Workspace, studentId: ID, at: Place, changes: Record<ID, number | null>, steps: Record<ID, number[]> = {}): Workspace {
+export function putItems(w: Workspace, studentId: ID, at: Place, changes: Record<ID, number | null>, steps: Record<ID, number[]> = {}, levels: Record<ID, number[]> = {}): Workspace {
   if (isLocked(w, studentId, at.unitId)) return w;
   const was = entryOf(w.marks, studentId, at);
   const mine = was?.paperId === at.paperId;
   const items = { ...(mine ? was.items : {}) };
+  const chosen = { ...(mine ? was.levels : {}) };
   const ticked = { ...(mine ? was.steps : {}) };
   for (const [id, v] of Object.entries(changes)) {
     if (v === null) delete items[id];
     else items[id] = v;
     delete ticked[id]; // another mark for it: the ticks no longer explain it
+    delete chosen[id];
   }
   Object.assign(ticked, steps);
-  const { steps: _steps, ...rest } = was ?? { id: uid('m-'), studentId, unitId: at.unitId, componentId: at.componentId, score: null, remark: '', updatedAt: '' };
-  const entry: MarkEntry = { ...rest, paperId: at.paperId, items, ...(Object.keys(ticked).length ? { steps: ticked } : {}), updatedAt: now() };
+  Object.assign(chosen, levels);
+  const { steps: _steps, levels: _levels, ...rest } = was ?? { id: uid('m-'), studentId, unitId: at.unitId, componentId: at.componentId, score: null, remark: '', updatedAt: '' };
+  const entry: MarkEntry = { ...rest, paperId: at.paperId, items, ...(Object.keys(ticked).length ? { steps: ticked } : {}), ...(Object.keys(chosen).length ? { levels: chosen } : {}), updatedAt: now() };
   return { ...w, marks: was ? w.marks.map((m) => (m === was ? entry : m)) : [...w.marks, entry] };
 }
 

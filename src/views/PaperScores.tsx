@@ -72,7 +72,7 @@ function Sheet({ paper, at, students }: { paper: Paper; at: Place; students: Stu
           The column is out of {component.maxScore}, so each total is multiplied by {component.maxScore}/{of}.
         </p>
       )}
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="text-sm">
           <thead>
             <tr className="text-xs text-muted">
@@ -95,7 +95,7 @@ function Sheet({ paper, at, students }: { paper: Paper; at: Place; students: Stu
                 <tr key={s.id} className="border-t border-line">
                   <th scope="row" className="sticky left-0 whitespace-nowrap bg-panel p-1.5 text-left font-normal">
                     {fullName(s)}
-                    {locked && <span className="block text-[11px] text-muted">{sheetOf(ws, s.id, unitId)?.status === 'published' ? 'Published' : 'Approved'}</span>}
+                    {locked && <span className="block text-[0.6875rem] text-muted">{sheetOf(ws, s.id, unitId)?.status === 'published' ? 'Published' : 'Approved'}</span>}
                   </th>
                   {questions.map(({ question: q, number }) => {
                     const error = errors[`${s.id}|${q.id}`];
@@ -118,7 +118,7 @@ function Sheet({ paper, at, students }: { paper: Paper; at: Place; students: Stu
                   })}
                   <td className="whitespace-nowrap p-1.5 text-right font-semibold">
                     {Object.keys(items).length ? scriptTotal(paper, items) : '—'}
-                    {Object.keys(items).length > 0 && left > 0 && <span className="block text-[11px] font-normal text-warn">{left} to mark</span>}
+                    {Object.keys(items).length > 0 && left > 0 && <span className="block text-[0.6875rem] font-normal text-warn">{left} to mark</span>}
                   </td>
                 </tr>
               );
@@ -138,7 +138,7 @@ function Analysis({ paper, marks }: { paper: Paper; marks: MarkEntry[] }) {
       <p className="mb-3 text-sm text-muted">
         From {plural(scripts, 'script')}. {scripts < ENOUGH && `With fewer than ${ENOUGH} scripts, only the averages are shown: judging questions from so few would mislead.`}
       </p>
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-xs text-muted">
             <tr>

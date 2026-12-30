@@ -1,3 +1,4 @@
+import { rubricTop } from './rubric';
 import { z } from 'zod';
 import type { Paper, Reference, Unit } from './model';
 import { parseMarkdown } from './markdown';
@@ -169,8 +170,9 @@ export function verifyPaper(paper: Pick<Paper, 'sections' | 'totalMarks'>): Find
       const points = q.markingPoints.reduce((a, p) => a + toScaled(p.marks), 0);
       if (!q.prompt.trim()) out.push({ level: 'error', message: `Question ${n} is empty.` });
       if (q.markingPoints.length && points !== toScaled(q.marks)) out.push({ level: 'error', message: `Question ${n}: the marking scheme allocates ${points / 100} of ${q.marks} marks.` });
+      if (q.rubric?.length && rubricTop(q) !== toScaled(q.marks)) out.push({ level: 'error', message: `Question ${n}: the best levels of the marking guide add up to ${rubricTop(q) / 100} of ${q.marks} marks.` });
       if ((q.type === 'mcq' || q.type === 'true_false') && q.answerIndex === null) out.push({ level: 'error', message: `Question ${n} has no correct option selected.` });
-      else if (q.type !== 'mcq' && q.type !== 'true_false' && !q.markingPoints.length && !q.answer.trim()) out.push({ level: 'warning', message: `Question ${n} has no marking scheme.` });
+      else if (q.type !== 'mcq' && q.type !== 'true_false' && !q.markingPoints.length && !q.rubric?.length && !q.answer.trim()) out.push({ level: 'warning', message: `Question ${n} has no marking scheme.` });
     }
   }
   return out;

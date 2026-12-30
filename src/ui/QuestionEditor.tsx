@@ -4,6 +4,7 @@ import type { Question, QuestionType } from '../lib/model';
 import { alone, blocksOf, questionLines, TYPE_LABEL, withAnswer } from '../lib/papers';
 import { Button, EditableText, Field, Select, cx } from './kit';
 import { Inline, Markdown } from './Markdown';
+import { RubricEditor } from './RubricEditor';
 import { LineText, QuestionText } from './QuestionText';
 
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -41,7 +42,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
               ))}
             </ol>
           )}
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.6875rem] text-muted">
             <span>{TYPE_LABEL[q.type]}</span>
             {q.topic && <span>· {q.topic}</span>}
             <span>· {q.difficulty}</span>
@@ -138,6 +139,7 @@ export function QuestionEditor({ q, number, onChange, actions, handle, locked = 
               Add marking point
             </Button>
           </div>
+          {!hasOptions && q.type !== 'practical' && <RubricEditor q={q} onChange={(rubric) => set({ rubric })} />}
           <QuestionText label="Worked solution / model answer" disabled={locked} value={q.solution} onChange={(solution) => set({ solution })} />
         </fieldset>
       )}

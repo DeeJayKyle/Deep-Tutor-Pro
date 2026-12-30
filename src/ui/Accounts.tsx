@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Lock, Pencil, Trash2, UserPlus, UserRound } from 'lucide-react';
-import { addProfile, currentProfile, renameProfile, useProfiles, type Profile } from '../lib/profiles';
+import { PracticeButton } from './PracticeBar';
+import { addProfile, currentProfile, inPractice, renameProfile, useProfiles, type Profile } from '../lib/profiles';
 import { deleteAccount, profileName, switchTo } from '../state/accounts';
 import { otherWork } from '../state/jobs';
 import { href } from '../state/router';
@@ -89,7 +90,7 @@ export function AccountSettings() {
   const [name, setName] = useState('');
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <CloudCard />
+      {!inPractice() && <CloudCard />}
       <Card title="People who use this device">
         <ul className="divide-y divide-line">
           {list.map((p) => {
@@ -146,7 +147,13 @@ export function AccountSettings() {
           </Button>
         </form>
       </Card>
-      <PinCard />
+      {!inPractice() && <PinCard />}
+      {!inPractice() && (
+        <Card title="Practice mode">
+          <p className="mb-3 text-sm text-muted">Try everything on a made-up class: marks, answer sheets, hand-ins, marking guides, placements. It is kept apart from your work and deleted when you leave.</p>
+          <PracticeButton />
+        </Card>
+      )}
       <Card title="Several people on one device">
         <ul className="list-disc space-y-2 pl-4 text-sm text-muted">
           <li>Each person has a library, programmes, notes, exams, students, marks, settings and Google key of their own. Nothing is shared between accounts.</li>

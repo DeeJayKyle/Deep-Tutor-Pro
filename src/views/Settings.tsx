@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Download, KeyRound, Upload } from 'lucide-react';
+import { Download, KeyRound, Upload, RefreshCw } from 'lucide-react';
 import type { Workspace } from '../lib/model';
 import { checkKey } from '../lib/ai/gemini';
 import { AI_BY_CLOUD, keySource, onKey, setOwnKey } from '../lib/ai/key';
@@ -19,6 +19,9 @@ import { navigate, useRoute } from '../state/router';
 import { remove, replaceWorkspace, setSettings, store, useWorkspace } from '../state/store';
 import { formatBytes } from '../state/library';
 import { APP_VERSION } from '../lib/version';
+import { TEXT_SIZES, type TextSize } from '../lib/prefs';
+import { isNativeApp } from '../lib/exportFormats';
+import { desktopUpdates, getUpdate, lookForUpdate, useNewVersion, useUpdateState } from '../state/updates';
 import { DENSITY_LABEL, THEME_LABEL } from '../ui/theme';
 import { SHARED_DAILY } from '../state/steward';
 import { useRequestsToday } from '../lib/ai/usage';
@@ -32,7 +35,7 @@ import { WritingSamples } from '../ui/WritingSamples';
 import { AutoBackup } from '../ui/AutoBackup';
 import { AutoAiSelect, FreshNotesSelect, MatchLibrarySelect } from '../ui/StewardCard';
 import { setPrefs, usePrefs } from '../lib/prefs';
-import { Badge, Button, Card, EditableText, Field, FileButton, Input, LinkButton, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
+import { Badge, Button, Checkbox, Card, EditableText, Field, FileButton, Input, LinkButton, Modal, Page, Select, Tabs, useAction, useUi } from '../ui/kit';
 
 const TABS = [
   { id: 'ai', label: 'Assistant & notes' },
@@ -64,7 +67,12 @@ export default function SettingsView() {
       {tab === 'grading' && <Grading />}
       {tab === 'accounts' && <AccountSettings />}
       {tab === 'data' && <Data />}
-      {tab === 'look' && <Appearance />}
+      {tab === 'look' && (
+        <div className="space-y-5">
+          <Appearance />
+          <Updates />
+        </div>
+      )}
     </Page>
   );
 }
@@ -220,6 +228,62 @@ function Appearance() {
             ))}
           </Select>
         </Field>
+        <Field label="Text size" hint="This device only. Try it: the page changes at once.">
+          <Select value={prefs.textSize} onChange={(e) => setPrefs({ textSize: Number(e.target.value) as TextSize })}>
+            {Object.entries(TEXT_SIZES).map(([size, name]) => (
+              <option key={size} value={size}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+    </Card>
+  );
+}
+
+function Updates() {
+  const prefs = usePrefs();
+  const state = useUpdateState();
+  const { busy, run } = useAction();
+  const [said, setSaid] = useState('');
+  const desktop = !!desktopUpdates();
+  return (
+    <Card title="New versions">
+      <p className="mb-3 text-sm">You have version {APP_VERSION}.</p>
+      <Checkbox
+        checked={prefs.autoUpdate}
+        onChange={(autoUpdate) => {
+          setPrefs({ autoUpdate });
+          void desktopUpdates()?.(autoUpdate ? 'on' : 'off').catch(() => undefined);
+        }}
+        label="Update the app by itself"
+      />
+      <p className="mt-2 text-xs text-muted">
+        {desktop
+          ? 'A new version is fetched in the background and installed when you close the app.'
+          : isNativeApp()
+            ? 'A new version is fetched over Wi-Fi and used the next time the app opens. Now and then a version has to be installed by hand; the app says so.'
+            : 'A new version is fetched in the background and used the next time you open the app.'}{' '}
+        Your work stays as it is.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button icon={<RefreshCw className="h-4 w-4" />} busy={busy === 'look'} onClick={() => void run('look', async () => setSaid(await lookForUpdate(true)))}>
+          Look for a new version
+        </Button>
+        {state.phase === 'offered' && (
+          <Button variant="primary" onClick={() => void getUpdate()}>
+            Fetch it now
+          </Button>
+        )}
+        {state.phase === 'ready' && (
+          <Button variant="primary" busy={busy === 'use'} onClick={() => void run('use', useNewVersion)}>
+            Update now
+          </Button>
+        )}
+        <span role="status" className="text-sm text-muted">
+          {state.problem || (state.phase === 'fetching' ? `Fetching… ${state.percent}%` : said)}
+        </span>
       </div>
     </Card>
   );

@@ -2,7 +2,7 @@ import { plainText } from '../lib/markdown';
 import { assertAiMayRead, HELD_BACK, namesStudents } from '../lib/private';
 import { MoreButton } from '../ui/MoreButton';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanLine, ScanText, Shuffle, Trash2, Undo2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkPlus, CheckCircle2, ClipboardList, Copy, Download, GripVertical, ListChecks, Lock, LockOpen, PenLine, Plus, Redo2, RefreshCw, ScanLine, ScanText, Shuffle, Trash2, Undo2, Upload, Inbox, LayoutGrid, Users } from 'lucide-react';
 import type { BankQuestion, ExamFormat, FormatSection, Paper, PaperKind, PaperSection, Question, QuestionType } from '../lib/model';
 import { ai, requireAi } from '../lib/ai/router';
 import { ACCEPT } from '../lib/extract';
@@ -38,6 +38,9 @@ import { useJobs } from '../state/jobs';
 import { PaperScores } from './PaperScores';
 import { AnswerSheets } from './AnswerSheets';
 import { Checklist } from './Checklist';
+import { HandIns } from './HandIns';
+import { MarkByGuide } from './MarkByGuide';
+import { SecondMarks } from './SecondMarks';
 import { ReviewsCard } from '../ui/Reviews';
 import { NewChecklist } from '../ui/NewChecklist';
 import { sheetItems } from '../lib/omr';
@@ -48,6 +51,9 @@ export default function AssessmentsView() {
   if (route.parts[1] === 'new') return <Builder />;
   if (route.parts[1] && route.parts[2] === 'sheets') return <AnswerSheets key={route.parts[1]} id={route.parts[1]} />;
   if (route.parts[1] && route.parts[2] === 'checklist') return <Checklist key={route.parts[1]} id={route.parts[1]} />;
+  if (route.parts[1] && route.parts[2] === 'handin') return <HandIns key={route.parts[1]} id={route.parts[1]} />;
+  if (route.parts[1] && route.parts[2] === 'guide') return <MarkByGuide key={route.parts[1]} id={route.parts[1]} />;
+  if (route.parts[1] && route.parts[2] === 'second') return <SecondMarks key={route.parts[1]} id={route.parts[1]} />;
   if (route.parts[1] && route.parts[2] === 'scores') return <PaperScores id={route.parts[1]} />;
   if (route.parts[1]) return <PaperEditor id={route.parts[1]} />;
   return <PaperList />;
@@ -98,7 +104,7 @@ function PaperList() {
           The questions are drafted from your curriculum and references; you review and edit every question before using it.
         </Empty>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line">
+        <div tabIndex={0} className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-panel2 text-left text-xs text-muted">
               <tr>
@@ -446,7 +452,7 @@ function SectionsEditor({ sections, onChange }: { sections: FormatSection[]; onC
   const num = (v: string) => Math.max(0, Number(v) || 0);
   return (
     <div>
-      <div className="overflow-x-auto">
+      <div tabIndex={0} className="overflow-x-auto">
         <table className="w-full min-w-[620px] text-sm">
           <thead className="text-left text-xs text-muted">
             <tr>
@@ -721,6 +727,11 @@ function PaperEditor({ id }: { id: string }) {
               <Field label="Academic year">
                 <EditableText value={paper.academicYear} onCommit={(v) => set({ academicYear: v })} />
               </Field>
+              {(paper.kind === 'assignment' || paper.kind === 'coursework' || paper.due) && (
+                <Field label="To hand in by" hint="Then the app shows who is late">
+                  <Input type="date" value={paper.due ?? ''} onChange={(e) => set({ due: e.target.value || undefined })} />
+                </Field>
+              )}
               <Field label="Instructions to candidates" className="sm:col-span-3">
                 <EditableText multiline value={paper.instructions} onCommit={(v) => set({ instructions: v })} />
               </Field>
@@ -912,9 +923,19 @@ function PaperEditor({ id }: { id: string }) {
               </Button>
               {unit && (
                 <>
+                  {(paper.kind === 'assignment' || paper.kind === 'coursework' || paper.due || ws.handins.some((h) => h.paperId === paper.id)) && (
+                    <LinkButton className="w-full" to={`/assessments/${paper.id}/handin`} icon={<Inbox className="h-4 w-4" />}>
+                      Hand-ins{paper.due ? `: due ${paper.due}` : ''}
+                    </LinkButton>
+                  )}
                   <LinkButton className="w-full" to={`/assessments/${paper.id}/scores`}>
                     Marks and analysis by question
                   </LinkButton>
+                  {paper.sections.some((s) => s.questions.some((q) => q.rubric?.length)) && (
+                    <LinkButton className="w-full" to={`/assessments/${paper.id}/guide`} icon={<LayoutGrid className="h-4 w-4" />}>
+                      Mark by guide
+                    </LinkButton>
+                  )}
                   {sheetItems(paper).length > 0 && (
                     <LinkButton className="w-full" to={`/assessments/${paper.id}/sheets`} icon={<ScanLine className="h-4 w-4" />}>
                       Answer sheets: print and read
@@ -925,6 +946,9 @@ function PaperEditor({ id }: { id: string }) {
                       Mark by checklist
                     </LinkButton>
                   )}
+                  <LinkButton className="w-full" to={`/assessments/${paper.id}/second`} icon={<Users className="h-4 w-4" />}>
+                    Second marker
+                  </LinkButton>
                   <LinkButton className="w-full" to="/solve" query={{ unit: unit.id, mode: 'mark' }} icon={<ScanText className="h-4 w-4" />}>
                     Get help marking a script
                   </LinkButton>
@@ -986,7 +1010,7 @@ function BankDrawer({ unitId, used, onDrop }: { unitId: string; used: Paper; onD
   return (
     <Card title="Drag from the question bank">
       <Input className="mb-2 !py-1.5 !text-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a question" aria-label="Find a bank question" />
-      <ul className="max-h-72 space-y-1.5 overflow-y-auto">
+      <ul tabIndex={0} className="max-h-72 space-y-1.5 overflow-y-auto">
         {items.slice(0, 50).map((b) => (
           <li key={b.id} className="flex gap-1.5 rounded-lg border border-line p-2 text-xs">
             <DragHandle label="Drag into a section" onPointerDown={(e) => startDrag(e, { kind: 'question', label: plainText(b.prompt), onDrop: (to) => onDrop(b, to) })} />
@@ -1039,7 +1063,7 @@ function BankPicker({ unitId, type, onClose, onPick }: { unitId: string; type?: 
           {items.map((b) => (
             <li key={b.id} className="rounded-lg border border-line p-2">
               <Checkbox checked={chosen.includes(b.id)} onChange={(v) => setChosen(v ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} label={<span className="text-sm">{plainText(b.prompt)}</span>} />
-              <div className="ml-6 text-[11px] text-muted">
+              <div className="ml-6 text-[0.6875rem] text-muted">
                 {TYPE_LABEL[b.type]} · {b.marks} marks · {b.topic}
                 {b.status === 'draft' && <span className="text-warn"> · {b.source === 'ai' ? 'prepared by the app, ' : ''}not approved</span>}
               </div>

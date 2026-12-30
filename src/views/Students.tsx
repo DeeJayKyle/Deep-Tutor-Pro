@@ -1,6 +1,8 @@
+import { PlacementsView } from './Placements';
+import { doneMinutes, hoursText, PLACEMENT_LABEL, placementState, signedOff } from '../lib/placements';
 import { useMemo, useState } from 'react';
 import { MoreButton } from '../ui/MoreButton';
-import { Download, FileSpreadsheet, GraduationCap, HeartHandshake, Plus, ReceiptText, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
+import { Download, FileSpreadsheet, GraduationCap, HeartHandshake, Hospital, Plus, ReceiptText, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react';
 import type { ClassGroup, MarkEntry, Student, StudentStatus, Unit } from '../lib/model';
 import { readTable } from '../lib/table';
 import { exportDocument, buildXlsx, saveBlob, fileName } from '../lib/exporters';
@@ -32,6 +34,7 @@ export default function StudentsView() {
   const route = useRoute();
   const [a, b, c] = route.parts.slice(1);
   if (a === 'support') return <SupportView />;
+  if (a === 'placements') return <PlacementsView />;
   if (a === 'class' && b && c === 'marks') return <MarksView classId={b} />;
   if (a === 'class' && b) return <ClassPage id={b} />;
   if (a && a !== 'class') return <StudentPage id={a} />;
@@ -56,6 +59,11 @@ function Overview() {
       subtitle="Students are kept per class and year of study, with full biodata and marks for every course unit."
       actions={
         <>
+        {ws.students.length > 0 && (
+          <LinkButton to="/students/placements" icon={<Hospital className="h-4 w-4" />}>
+            Placements
+          </LinkButton>
+          )}
         {ws.students.length > 0 && (
           <LinkButton to="/students/support" icon={<HeartHandshake className="h-4 w-4" />}>
             May need support
@@ -568,7 +576,7 @@ function StudentPage({ id }: { id: string }) {
                 danger: true,
                 onSelect: async () => {
                   if (!(await confirm(`Delete ${fullName(s)}?`, { danger: true, ok: 'Delete', detail: 'Their biodata and all their marks are deleted.' }))) return;
-                  update((w) => ({ ...w, students: w.students.filter((x) => x.id !== s.id), marks: w.marks.filter((m) => m.studentId !== s.id) }));
+                  update((w) => ({ ...w, students: w.students.filter((x) => x.id !== s.id), marks: w.marks.filter((m) => m.studentId !== s.id), handins: w.handins.filter((h) => h.studentId !== s.id), placements: w.placements.filter((p) => p.studentId !== s.id) }));
                   navigate(cls ? `/students/class/${cls.id}` : '/students');
                 },
               },
@@ -630,6 +638,20 @@ function StudentPage({ id }: { id: string }) {
           </div>
         </Card>
         <div className="space-y-5">
+          {ws.placements.some((p) => p.studentId === s.id) && (
+            <Card title="Placements" actions={<LinkButton size="sm" to="/students/placements" query={{ class: s.classId }}>Open</LinkButton>}>
+              <ul className="space-y-2 text-sm">
+                {ws.placements
+                  .filter((p) => p.studentId === s.id)
+                  .map((p) => (
+                    <li key={p.id}>
+                      {p.site}
+                      <span className="block text-xs text-muted">{[PLACEMENT_LABEL[placementState(p)], `${hoursText(doneMinutes(p))}${p.needed ? ` of ${hoursText(p.needed)}` : ''}`, p.skills.length ? `${signedOff(p)} of ${plural(p.skills.length, 'skill')}` : ''].filter(Boolean).join(' · ')}</span>
+                    </li>
+                  ))}
+              </ul>
+            </Card>
+          )}
           <Card title={`Academic record, cumulative GPA ${overall ?? '—'}`}>
             {byTerm.length === 0 ? (
               <p className="text-sm text-muted">No course units for this student’s year yet.</p>

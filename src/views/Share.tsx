@@ -6,10 +6,11 @@ import { scopeLabel, unitsIn, type Scope } from '../lib/scope';
 import { courseFile, courseOf, readCode, readCourseFile, showCode, type SharedCourse } from '../lib/share';
 import { formatDate, plural } from '../state/helpers';
 import { acceptCode, leaveCourse, openCode, publish, receive, stopSharing, updateCourses, useSharing, type Subscription } from '../state/sharing';
-import { takeReview, useReviews } from '../state/reviews';
+import { takeReview, useReviews, useScriptsToMark } from '../state/reviews';
 import { navigate, useRoute } from '../state/router';
 import { useWorkspace } from '../state/store';
 import { CheckPaper } from './CheckPaper';
+import { MarkForColleague } from './MarkForColleague';
 import { useCloudSession } from '../ui/Cloud';
 import { Handout } from '../ui/Handout';
 import { ScopeFilter } from '../ui/ScopeFilter';
@@ -23,6 +24,7 @@ export default function ShareView() {
   const { parts } = useRoute();
   const session = useCloudSession();
   if (parts[1] === 'check' && parts[2]) return <CheckPaper key={parts[2]} id={parts[2]} />;
+  if (parts[1] === 'second' && parts[2]) return <MarkForColleague key={parts[2]} id={parts[2]} />;
   return (
     <Page title="Share" subtitle="Give course units to other tutors and use theirs, or give notes and practice questions to students.">
       <div className="grid gap-5 lg:grid-cols-2">
@@ -39,6 +41,7 @@ export default function ShareView() {
 /** Papers colleagues sent for a check, and their replies about this tutor's papers. */
 function ToCheck() {
   const list = useReviews();
+  const scripts = useScriptsToMark();
   const { run } = useAction();
   const { toast } = useUi();
   return (
@@ -55,8 +58,18 @@ function ToCheck() {
           })
         }
       >
-        Open a paper or reply
+        Open a file from a colleague
       </FileButton>
+      {scripts.length > 0 && (
+        <ul className="mt-4 space-y-2 border-t border-line pt-4">
+          {scripts.map((r) => (
+            <li key={r.id} className="text-sm">
+              <A to={`/share/second/${r.id}`}>{r.paper.title}</A>
+              <span className="block text-xs text-muted">{[r.from && `from ${r.from}`, `${plural(r.scripts.length, 'script')} to mark`].filter(Boolean).join(' · ')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {list.length > 0 && (
         <ul className="mt-4 space-y-2 border-t border-line pt-4">
           {list.map((r) => (

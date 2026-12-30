@@ -427,7 +427,7 @@ export default function MarksView({ classId }: { classId: string }) {
                   <tr key={s.id} className="border-t border-line" onContextMenu={(e) => openMenu(e, studentMenu(s), fullName(s))}>
                     <td className="sticky left-0 bg-panel p-2">
                       <StudentLink student={s} />
-                      <div className="font-mono text-[11px] text-muted">{s.regNo}</div>
+                      <div className="font-mono text-[0.6875rem] text-muted">{s.regNo}</div>
                     </td>
                     {components.map((c, col) => (
                       <td key={c.id} className="p-1.5 align-top">
@@ -527,7 +527,7 @@ function ScoreInput({ cell, value, readOnly, onCommit, onReset, onKey, onPasteBl
         />
         {error && <TriangleAlert aria-hidden className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-bad" />}
       </div>
-      {error && <div className="mt-0.5 max-w-28 text-[11px] text-bad">{error}</div>}
+      {error && <div className="mt-0.5 max-w-28 text-[0.6875rem] text-bad">{error}</div>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { isNativeApp } from './lib/exportFormats';
 import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BookOpen, CalendarDays, ChartColumn, ClipboardList, FileText, GraduationCap, Home, Library, ListChecks, Menu, MessageCircle, PanelLeft, PanelRight, Search, Settings as SettingsIcon, Share2, Table2, Trash2, Users, X } from 'lucide-react';
 import { useRoute, href } from './state/router';
@@ -35,6 +36,10 @@ import { DropAnywhere } from './ui/Autopilot';
 import { restoreJobs, resumeJobs } from './state/jobs';
 import { startAutoBackups } from './state/autoBackup';
 import { startReminders } from './state/reminders';
+import { clearPractice, fillPractice } from './state/practice';
+import { startUpdates } from './state/updates';
+import { inPractice } from './lib/profiles';
+import { PracticeBar } from './ui/PracticeBar';
 import { startTidying } from './state/tidy';
 import { AccountMenu } from './ui/Accounts';
 import { Activity } from './ui/Activity';
@@ -150,9 +155,11 @@ function Shell() {
   const prefs = usePrefs();
   const width = useWidth();
   const wide = width >= 1024;
-  const treeOpen = wide && (prefs.treeOpen ?? (width >= 1280 && ws.units.length > 0));
-  const inspectorOpen = prefs.inspectorOpen ?? width >= 1536;
-  const sideBySide = width >= 1280;
+  // Larger text leaves less room, as if the window were smaller.
+  const scaled = (width * 100) / prefs.textSize;
+  const treeOpen = wide && (prefs.treeOpen ?? (scaled >= 1280 && ws.units.length > 0));
+  const inspectorOpen = prefs.inspectorOpen ?? scaled >= 1536;
+  const sideBySide = scaled >= 1280;
   // Over the page (tablets), the inspector closes when the tutor moves on.
   const overlayPath = useRef(route.path);
   useEffect(() => {
@@ -170,7 +177,7 @@ function Shell() {
         return (
           <React.Fragment key={item.to}>
             {showGroup && slim && <hr className="mx-1 my-1" />}
-            {showGroup && !slim && <div className="mt-3 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
+            {showGroup && !slim && <div className="mt-3 px-3 pb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">{item.group}</div>}
             <a
               href={href(item.to)}
               aria-current={isActive(item.to) ? 'page' : undefined}
@@ -194,7 +201,7 @@ function Shell() {
           <GraduationCap className="h-5 w-5 shrink-0 text-accent" />
           <div>
             <div className={cx('font-bold leading-tight', treeOpen && 'text-sm')}>Deep Tutor Pro</div>
-            <div className="text-[11px] text-muted">Version {APP_VERSION}</div>
+            <div className="text-[0.6875rem] text-muted">Version {APP_VERSION}</div>
           </div>
         </a>
         <div className="flex-1 overflow-y-auto">{navList(treeOpen)}</div>
@@ -238,7 +245,7 @@ function Shell() {
           >
             <Search className="h-4 w-4" />
             <span className="flex-1">Search…</span>
-            <kbd className="rounded border border-line px-1.5 text-[11px]">Ctrl K</kbd>
+            <kbd className="rounded border border-line px-1.5 text-[0.6875rem]">Ctrl K</kbd>
           </button>
           <button onClick={() => window.dispatchEvent(new Event('dtp-open-palette'))} className="rounded-md p-1.5 hover:bg-panel2 md:hidden" aria-label="Search everything">
             <Search className="h-5 w-5" />
@@ -246,8 +253,8 @@ function Shell() {
           {!wide && active !== '/solve' && <CameraButton />}
           <div className="ml-auto flex items-center gap-2">
             <Activity />
-            <StoragePill />
-            <AiPill />
+            <StoragePill room={!wide || scaled - (treeOpen ? 416 : 240) >= 700} />
+            <AiPill room={scaled >= 350} />
             <AccountMenu />
             <button type="button" aria-label="Sources and questions" aria-expanded={inspectorOpen} aria-controls="inspector" title="Sources and questions" onClick={() => setPrefs({ inspectorOpen: !inspectorOpen })} className={cx(iconBtn, 'hidden md:block', inspectorOpen && 'text-accent')}>
               <PanelRight className="h-5 w-5" />
@@ -257,6 +264,7 @@ function Shell() {
         </header>
         <PathBar />
         {saveError && <div className="no-print border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">{saveError}</div>}
+        <PracticeBar />
         <UpdateBanner />
         <main className="flex-1 overflow-y-auto pb-20 lg:pb-0" id="main">
           <ErrorBoundary resetKey={route.path}>
@@ -267,7 +275,7 @@ function Shell() {
           {NAV.filter((n) => MOBILE_NAV.includes(n.to)).map((item) => {
             const Icon = item.icon;
             return (
-              <a key={item.to} href={href(item.to)} className={cx('flex flex-col items-center gap-0.5 py-2 text-[11px]', isActive(item.to) ? 'text-accent' : 'text-muted')}>
+              <a key={item.to} href={href(item.to)} className={cx('flex flex-col items-center gap-0.5 py-2 text-[0.6875rem]', isActive(item.to) ? 'text-accent' : 'text-muted')}>
                 <Icon className="h-5 w-5" />
                 {item.short ?? item.label}
               </a>
@@ -297,12 +305,14 @@ export function App() {
     if (!locked) setOpened(true);
   }, [locked]);
   useEffect(() => {
-    if (!opened) return;
+    // A new version of the Android app that gets as far as the lock screen works.
+    if (!opened) return void (isNativeApp() && import('./state/androidUpdate').then((a) => a.confirmUpdate()).catch(() => undefined));
     let cancelled = false;
     (async () => {
       try {
         if (!(await loadWorkspace())) return; // StorageGate explains and offers a way on
         await afterLoad();
+        await fillPractice();
         await Promise.all([loadKey(), loadBackups(), loadSharing(), loadReviews()]);
         if (cancelled) return;
         setReady(true);
@@ -310,8 +320,12 @@ export function App() {
         // Files of documents that are gone for good, also from the recycle bin.
         const { references, trash } = store.get();
         void dropOriginals(new Set([...references, ...trash.flatMap((x) => x.items.references ?? [])].map((r) => r.id))).catch(() => undefined);
-        startAutoBackups();
         watchIdle();
+        startUpdates();
+        // Practising touches nothing outside: no cloud, no backups, nothing written by itself.
+        if (inPractice()) return void restoreJobs();
+        void clearPractice().catch(() => undefined);
+        startAutoBackups();
         startReminders();
         // AI works by itself only after the first look at the cloud copy, so that
         // it does not write what another device has written already.

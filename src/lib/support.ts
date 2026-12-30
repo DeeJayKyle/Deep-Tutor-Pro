@@ -1,5 +1,7 @@
 import { rateOf } from './attendance';
 import { gradeFor, toScaled } from './grading';
+import { overdue } from './handins';
+import { dayName } from './timetable';
 import type { ClassGroup, Student, Unit, Workspace } from './model';
 import { resultOf, schemeOf } from './results';
 
@@ -22,6 +24,7 @@ const REGISTERS = 3;
 
 export function concerns(ws: Workspace, cls: ClassGroup, units: Unit[]): Concern[] {
   const students = ws.students.filter((s) => s.classId === cls.id && s.status === 'Active');
+  const owed = overdue(ws).filter((x) => x.classId === cls.id);
   const results = new Map(units.map((u) => [u.id, new Map(students.map((s) => [s.id, resultOf(ws, s.id, u)]))]));
   /** Columns most of the class has a mark in: only then is a gap somebody's missing work. */
   const given = new Map(units.map((u) => [u.id, new Set(schemeOf(ws.settings, u).components.filter((c) => { const n = students.filter((s) => (results.get(u.id)!.get(s.id)!.scores[c.id] ?? null) !== null).length; return n >= 3 && n * 2 >= students.length; }).map((c) => c.id))]));
@@ -46,6 +49,7 @@ export function concerns(ws: Workspace, cls: ClassGroup, units: Unit[]): Concern
           if (before - last.percent >= FALL) add('falling', `${last.c.name} ${last.percent}%, after ${before}% before`);
         }
         const missing = components.filter((c) => r.scores[c.id] === 'absent' || (given.get(unit.id)!.has(c.id) && (r.scores[c.id] ?? null) === null)).map((c) => `${c.name}${r.scores[c.id] === 'absent' ? ' (absent)' : ''}`);
+        for (const x of owed) if (x.paper.unitId === unit.id && x.missing.includes(student)) add('missing', `Has not handed in “${x.paper.title}”, due ${dayName(x.paper.due!, 'short')}`);
         if (missing.length) add('missing', `No mark for ${missing.join(', ')}`);
       }
       return { student, reasons };
